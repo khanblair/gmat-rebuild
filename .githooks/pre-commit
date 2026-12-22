@@ -1,9 +1,4 @@
 #!/bin/sh
 
-staged_files=$(git diff --cached --name-only | grep -c '^')
-
-if [ "$staged_files" -gt 15 ]; then
-    echo "Commit refused: more than 15 staged files ($staged_files)." >&2
-    echo "Split the changes into smaller commits." >&2
-    exit 1
-fi
+hook_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+sh "$hook_directory/../scripts/check-commit-size" --staged

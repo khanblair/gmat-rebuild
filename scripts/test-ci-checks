@@ -1,0 +1,174 @@
+#!/bin/sh
+
+set -eu
+
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+temporary_folder=$(mktemp -d)
+
+cleanup() {
+    rm -rf "$temporary_folder"
+}
+
+trap cleanup EXIT HUP INT TERM
+
+clippy_folder="$temporary_folder/clippy-warning"
+mkdir -p "$clippy_folder/src"
+cat > "$clippy_folder/Cargo.toml" <<'EOF'
+[package]
+name = "clippy-warning"
+version = "0.1.0"
+edition = "2024"
+EOF
+cat > "$clippy_folder/src/main.rs" <<'EOF'
+fn main() {
+    println!("clean");
+}
+EOF
+
+clippy_control_output="$temporary_folder/clippy-control.log"
+if (cd "$clippy_folder" && cargo clippy --offline -- -D warnings) >"$clippy_control_output" 2>&1; then
+    echo "Clippy clean control passed."
+else
+    cat "$clippy_control_output" >&2
+    echo "CI check test failed: clean clippy control did not pass." >&2
+    exit 1
+fi
+
+cat > "$clippy_folder/src/main.rs" <<'EOF'
+fn main() {
+    let enabled = true;
+    if enabled == true {
+        println!("enabled");
+    }
+}
+EOF
+
+clippy_fault_output="$temporary_folder/clippy-fault.log"
+if (cd "$clippy_folder" && cargo clippy --offline -- -D warnings) >"$clippy_fault_output" 2>&1; then
+    echo "CI check test failed: clippy warning was accepted." >&2
+    exit 1
+fi
+cat "$clippy_fault_output"
+if ! grep -q "bool_comparison" "$clippy_fault_output"; then
+    echo "CI check test failed: clippy output did not name bool_comparison." >&2
+    exit 1
+fi
+echo "Caught clippy lint bool_comparison."
+
+deny_folder="$temporary_folder/license-violation"
+mkdir -p "$deny_folder/bad-license/src" "$deny_folder/app/src"
+cat > "$deny_folder/Cargo.toml" <<'EOF'
+[workspace]
+members = ["app", "bad-license"]
+resolver = "3"
+EOF
+cat > "$deny_folder/bad-license/Cargo.toml" <<'EOF'
+[package]
+name = "bad-license"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+EOF
+cat > "$deny_folder/bad-license/src/lib.rs" <<'EOF'
+pub fn bad_dependency() {}
+EOF
+cat > "$deny_folder/app/Cargo.toml" <<'EOF'
+[package]
+name = "license-check-app"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+bad-license = { path = "../bad-license" }
+EOF
+cat > "$deny_folder/app/src/main.rs" <<'EOF'
+fn main() {
+    bad_license::bad_dependency();
+}
+EOF
+
+deny_control_output="$temporary_folder/license-control.log"
+if (cd "$deny_folder" && cargo deny --offline --config "$project_root/deny.toml" check licenses) >"$deny_control_output" 2>&1; then
+    echo "License clean control passed."
+else
+    cat "$deny_control_output" >&2
+    echo "CI check test failed: clean license control did not pass." >&2
+    exit 1
+fi
+
+cat > "$deny_folder/bad-license/Cargo.toml" <<'EOF'
+[package]
+name = "bad-license"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+EOF
+
+deny_fault_output="$temporary_folder/license-fault.log"
+if (cd "$deny_folder" && cargo deny --offline --config "$project_root/deny.toml" check licenses) >"$deny_fault_output" 2>&1; then
+    echo "CI check test failed: GPL-3.0-only dependency was accepted." >&2
+    exit 1
+fi
+cat "$deny_fault_output"
+if ! grep -q "GPL-3.0-only" "$deny_fault_output" || ! grep -q "rejected" "$deny_fault_output"; then
+    echo "CI check test failed: license output did not name the rejected GPL-3.0-only license." >&2
+    exit 1
+fi
+echo "Caught rejected GPL-3.0-only license."
+
+commit_folder="$temporary_folder/commit-size"
+mkdir -p "$commit_folder"
+cd "$commit_folder"
+git init -q
+git config user.name ci-check-test
+git config user.email ci-check-test@invalid
+: > base-file
+file_number=1
+while [ "$file_number" -le 15 ]; do
+    : > "rename-old-$file_number"
+    file_number=$((file_number + 1))
+done
+git add .
+git commit -qm "base commit"
+base_commit=$(git rev-parse HEAD)
+
+file_number=1
+while [ "$file_number" -le 15 ]; do
+    git mv "rename-old-$file_number" "rename-new-$file_number"
+    file_number=$((file_number + 1))
+done
+git commit -qm "rename 15 files"
+rename_commit=$(git rev-parse HEAD)
+
+rename_control_output="$temporary_folder/rename-control.log"
+if sh "$project_root/scripts/check-commit-size" "$base_commit" "$rename_commit" >"$rename_control_output" 2>&1; then
+    echo "15-file rename clean control passed."
+else
+    cat "$rename_control_output" >&2
+    echo "CI check test failed: a commit renaming 15 files was rejected." >&2
+    exit 1
+fi
+
+file_number=1
+while [ "$file_number" -le 16 ]; do
+    : > "changed-file-$file_number"
+    file_number=$((file_number + 1))
+done
+git add changed-file-*
+git commit -qm "too many files"
+head_commit=$(git rev-parse HEAD)
+
+commit_fault_output="$temporary_folder/commit-fault.log"
+if sh "$project_root/scripts/check-commit-size" "$base_commit" "$head_commit" >"$commit_fault_output" 2>&1; then
+    echo "CI check test failed: 16-file commit was accepted." >&2
+    exit 1
+fi
+cat "$commit_fault_output"
+if ! grep -q "changes 16 files" "$commit_fault_output" || ! grep -q "limit is 15" "$commit_fault_output"; then
+    echo "CI check test failed: commit output did not name the 15-file limit." >&2
+    exit 1
+fi
+echo "Caught commit limit for 16 files."
+
+echo "CI failure checks passed."

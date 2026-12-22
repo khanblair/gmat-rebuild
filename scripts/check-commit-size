@@ -1,0 +1,47 @@
+#!/bin/sh
+
+set -eu
+
+maximum_files=15
+
+count_paths() {
+    count=0
+    while IFS= read -r path; do
+        count=$((count + 1))
+    done
+    echo "$count"
+}
+
+check_staged_files() {
+    staged_files=$(git diff --cached --name-only -M | count_paths)
+
+    if [ "$staged_files" -gt "$maximum_files" ]; then
+        echo "Commit refused: more than $maximum_files staged files ($staged_files)." >&2
+        echo "Split the changes into smaller commits." >&2
+        return 1
+    fi
+}
+
+if [ "$#" -eq 1 ] && [ "$1" = "--staged" ]; then
+    check_staged_files
+    exit 0
+fi
+
+if [ "$#" -ne 2 ]; then
+    echo "Usage: $0 <base> <head>" >&2
+    exit 2
+fi
+
+base=$1
+head=$2
+git rev-parse --verify "$base^{commit}" >/dev/null
+git rev-parse --verify "$head^{commit}" >/dev/null
+
+for commit in $(git rev-list --no-merges "$base..$head"); do
+    changed_files=$(git diff-tree --root --no-commit-id --name-only -r -M "$commit" | count_paths)
+    if [ "$changed_files" -gt "$maximum_files" ]; then
+        subject=$(git show -s --format=%s "$commit")
+        echo "Commit $commit ($subject) changes $changed_files files; the limit is $maximum_files." >&2
+        exit 1
+    fi
+done
