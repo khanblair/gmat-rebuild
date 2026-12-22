@@ -1,8 +1,9 @@
 //! Pure rendering helpers for `MessageList` filter bar, rows, and feedback states.
 
 use gpui_kit::{
-    App, Context, ElementId, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Role, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    App, Context, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Role, StatefulInteractiveElement as _, Styled,
+    TestSupportExt as _,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, Theme, h_flex, spinner::Spinner, v_flex},
     div, px,
@@ -115,13 +116,20 @@ fn filter_colors(filter: MessageFilter, active: bool, theme: &Theme) -> FilterCo
     }
 }
 
+/// Count and selection state shown on one filter button.
+pub(crate) struct FilterButtonState {
+    pub count: usize,
+    pub active: bool,
+}
+
 pub(crate) fn render_filter_button(
     filter: MessageFilter,
-    count: usize,
-    active: bool,
+    state: FilterButtonState,
+    focus: &FocusHandle,
     theme: &Theme,
     cx: &mut Context<MessageList>,
 ) -> impl IntoElement + use<> {
+    let FilterButtonState { count, active } = state;
     let id = ElementId::Name(format!("messages-filter-{}", filter.label().to_lowercase()).into());
     let colors = filter_colors(filter, active, theme);
     let aria = format!("Filter {}, {count}", filter.label());
@@ -142,6 +150,7 @@ pub(crate) fn render_filter_button(
         .bg(colors.bg)
         .cursor_pointer()
         .hover(|style| style.bg(theme.list_hover))
+        .track_focus(focus)
         .tab_stop(true)
         .focus_visible(|style| style.border_2().border_color(theme.ring))
         .on_click(cx.listener(move |this, _, _, cx| this.set_filter(filter, cx)))
@@ -325,6 +334,7 @@ pub(crate) fn render_empty_state(cx: &App) -> impl IntoElement {
 pub(crate) fn render_filtered_empty(
     filter: MessageFilter,
     counts: MessageCounts,
+    focus: &FocusHandle,
     theme: &Theme,
     cx: &mut Context<MessageList>,
 ) -> impl IntoElement + use<> {
@@ -347,6 +357,7 @@ pub(crate) fn render_filtered_empty(
         .text_color(theme.foreground)
         .cursor_pointer()
         .hover(|style| style.bg(theme.list_hover))
+        .track_focus(focus)
         .tab_stop(true)
         .focus_visible(|style| style.border_2().border_color(theme.ring))
         .on_click(cx.listener(|this, _, _, cx| {

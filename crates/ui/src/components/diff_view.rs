@@ -99,7 +99,7 @@ impl DiffView {
             rows,
             max_height_px: DEFAULT_DIFF_MAX_HEIGHT_PX,
             scroll_row: 0,
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
         }
     }

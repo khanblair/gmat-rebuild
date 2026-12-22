@@ -52,7 +52,7 @@ impl OutputTree {
             rows: Vec::new(),
             selected: None,
             focused_index: None,
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
         };
         tree.set_state(state, cx);

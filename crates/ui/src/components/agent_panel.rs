@@ -96,10 +96,10 @@ impl AgentPanel {
             entry_views: Vec::new(),
             scroller_state,
             input_state,
-            panel_focus: cx.focus_handle(),
-            send_focus: cx.focus_handle(),
-            stop_focus: cx.focus_handle(),
-            settings_focus: cx.focus_handle(),
+            panel_focus: cx.focus_handle().tab_stop(true),
+            send_focus: cx.focus_handle().tab_stop(true),
+            stop_focus: cx.focus_handle().tab_stop(true),
+            settings_focus: cx.focus_handle().tab_stop(true),
             rendered_indices: Rc::new(RefCell::new(BTreeSet::new())),
             next_message_id: 1,
             overlay: false,
@@ -415,15 +415,20 @@ impl AgentPanel {
                 .tab_stop(true)
                 .on_click(cx.listener(|this, _, _, cx| this.stop_turn(cx)))
         });
+        let send_disabled = is_running || input_empty;
         let send_btn = Button::new("agent-send")
             .small()
             .primary()
             .label("Send")
-            .accessibility_label("Send message to agent")
-            .track_focus(&self.send_focus)
-            .tab_stop(true)
-            .disabled(is_running || input_empty)
-            .on_click(cx.listener(|this, _, window, cx| this.submit_input(window, cx)));
+            .accessibility_label("Send message to agent");
+        // A disabled Send button is not a Tab stop, so its handle is not tracked.
+        let send_btn = if send_disabled {
+            send_btn
+        } else {
+            send_btn.track_focus(&self.send_focus).tab_stop(true)
+        }
+        .disabled(send_disabled)
+        .on_click(cx.listener(|this, _, window, cx| this.submit_input(window, cx)));
 
         render_composer_frame(
             textarea.into_any_element(),

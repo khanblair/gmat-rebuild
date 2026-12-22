@@ -4,8 +4,8 @@ use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
     Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Render, Role, ScrollStrategy, StatefulInteractiveElement as _, Styled,
-    TestSupportExt as _, Window,
+    ParentElement, Pixels, Render, Role, ScrollStrategy, Size, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{ActiveTheme as _, Theme, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list},
     div, px, size,
@@ -18,7 +18,7 @@ use crate::{
             MessageListState, flatten_message_rows,
         },
         message_rows::{
-            render_empty_state, render_filter_button, render_filtered_empty,
+            FilterButtonState, render_empty_state, render_filter_button, render_filtered_empty,
             render_message_row_content, render_notice_bar, render_run_header_row,
             render_streaming_bar,
         },
@@ -33,12 +33,17 @@ pub struct MessageList {
     state: MessageListState,
     filter: MessageFilter,
     rows: Vec<MessageListRow>,
+    /// Row heights for the virtual list, built once per row change, not per frame.
+    item_sizes: Rc<Vec<Size<Pixels>>>,
     total_counts: MessageCounts,
     had_escaped: bool,
     wrap_cols: usize,
     focused_index: Option<usize>,
     last_rendered_range: Range<usize>,
     focus_handle: FocusHandle,
+    /// One focus handle per filter button, in `MessageFilter::ALL` order.
+    filter_focus: Vec<FocusHandle>,
+    show_all_focus: FocusHandle,
     scroll_handle: VirtualListScrollHandle,
 }
 
@@ -51,12 +56,18 @@ impl MessageList {
             state: MessageListState::Empty,
             filter: MessageFilter::All,
             rows: Vec::new(),
+            item_sizes: Rc::new(Vec::new()),
             total_counts: MessageCounts::default(),
             had_escaped: false,
             wrap_cols: MESSAGE_WRAP_COLS,
             focused_index: None,
             last_rendered_range: 0..0,
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
+            filter_focus: MessageFilter::ALL
+                .iter()
+                .map(|_| cx.focus_handle().tab_stop(true))
+                .collect(),
+            show_all_focus: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
         };
         list.set_state(state, cx);
@@ -93,6 +104,15 @@ impl MessageList {
 
     pub fn focus_handle(&self) -> &FocusHandle {
         &self.focus_handle
+    }
+
+    /// Focus handle of the filter button for `filter`.
+    pub fn filter_focus(&self, filter: MessageFilter) -> &FocusHandle {
+        let ix = MessageFilter::ALL
+            .iter()
+            .position(|f| *f == filter)
+            .unwrap_or(0);
+        &self.filter_focus[ix]
     }
 
     /// Replaces the displayed message state while keeping the current filter.
@@ -144,6 +164,7 @@ impl MessageList {
         let runs = match &self.state {
             MessageListState::Empty => {
                 self.rows = Vec::new();
+                self.item_sizes = Rc::new(Vec::new());
                 self.total_counts = MessageCounts::default();
                 self.had_escaped = false;
                 self.focused_index = None;
@@ -154,6 +175,12 @@ impl MessageList {
         };
         let flat = flatten_message_rows(runs, self.filter, self.wrap_cols);
         self.rows = flat.rows;
+        self.item_sizes = Rc::new(
+            self.rows
+                .iter()
+                .map(|row| size(px(0.0), px(row.height_px())))
+                .collect(),
+        );
         self.total_counts = flat.total_counts;
         self.had_escaped = flat.had_escaped;
         self.last_rendered_range = 0..0;
@@ -276,10 +303,12 @@ impl MessageList {
             .border_b_1()
             .border_color(theme.border);
 
-        for filter in MessageFilter::ALL {
+        for (ix, filter) in MessageFilter::ALL.iter().enumerate() {
             let count = self.total_counts.for_filter(*filter);
             let active = self.filter == *filter;
-            let button = render_filter_button(*filter, count, active, theme, cx);
+            let focus = &self.filter_focus[ix];
+            let state = FilterButtonState { count, active };
+            let button = render_filter_button(*filter, state, focus, theme, cx);
             bar = bar.child(button);
         }
 
@@ -350,12 +379,7 @@ impl MessageList {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let item_sizes = Rc::new(
-            self.rows
-                .iter()
-                .map(|row| size(px(0.0), px(row.height_px())))
-                .collect::<Vec<_>>(),
-        );
+        let item_sizes = Rc::clone(&self.item_sizes);
         let entity = cx.entity().clone();
         let focus_handle = self.focus_handle.clone();
         let scroll_handle = self.scroll_handle.clone();
@@ -419,6 +443,7 @@ impl Render for MessageList {
                 .child(render_filtered_empty(
                     self.filter,
                     self.total_counts,
+                    &self.show_all_focus,
                     &theme,
                     cx,
                 ))

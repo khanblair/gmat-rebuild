@@ -55,10 +55,12 @@ impl ApprovalCard {
             request,
             escaped,
             diff_view,
-            card_focus: cx.focus_handle(),
-            refuse_focus: cx.focus_handle(),
-            allow_focus: cx.focus_handle(),
-            session_focus: cx.focus_handle(),
+            // A handle passed to `track_focus` keeps its own tab-stop flag, so the
+            // flag is set on each handle here.
+            card_focus: cx.focus_handle().tab_stop(true),
+            refuse_focus: cx.focus_handle().tab_stop(true),
+            allow_focus: cx.focus_handle().tab_stop(true),
+            session_focus: cx.focus_handle().tab_stop(true),
             stale_focus: Vec::new(),
             request_generation: 0,
         }
@@ -91,8 +93,10 @@ impl ApprovalCard {
     pub fn set_request(&mut self, request: ApprovalRequest, cx: &mut Context<Self>) {
         if request != self.request {
             self.request_generation = self.request_generation.wrapping_add(1);
-            let old_allow = std::mem::replace(&mut self.allow_focus, cx.focus_handle());
-            let old_session = std::mem::replace(&mut self.session_focus, cx.focus_handle());
+            let old_allow =
+                std::mem::replace(&mut self.allow_focus, cx.focus_handle().tab_stop(true));
+            let old_session =
+                std::mem::replace(&mut self.session_focus, cx.focus_handle().tab_stop(true));
             self.stale_focus.push(old_allow);
             self.stale_focus.push(old_session);
         }

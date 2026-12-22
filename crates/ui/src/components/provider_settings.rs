@@ -32,6 +32,9 @@ use crate::{
     tokens::{RADIUS_OVERLAY, SPACE_3, SPACE_4},
 };
 
+#[path = "provider_settings_entry.rs"]
+mod entry;
+
 const PROVIDER_LIST_WIDTH_PX: f32 = 220.0;
 
 /// Settings dialog body for choosing an AI provider, model, optional base URL, and key.
@@ -73,7 +76,7 @@ impl ProviderSettings {
             cx.subscribe(&base_url_input, Self::on_input_change),
         ];
         let provider_focus = (0..ProviderKind::ALL.len())
-            .map(|_| cx.focus_handle())
+            .map(|_| cx.focus_handle().tab_stop(true))
             .collect();
 
         Self {
@@ -82,11 +85,11 @@ impl ProviderSettings {
             model_input,
             base_url_input,
             dialog_focus: cx.focus_handle(),
-            close_focus: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
             provider_focus,
-            save_focus: cx.focus_handle(),
-            test_focus: cx.focus_handle(),
-            remove_focus: cx.focus_handle(),
+            save_focus: cx.focus_handle().tab_stop(true),
+            test_focus: cx.focus_handle().tab_stop(true),
+            remove_focus: cx.focus_handle().tab_stop(true),
             _subs: subs,
         }
     }

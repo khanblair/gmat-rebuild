@@ -43,6 +43,7 @@ pub struct ReportViewer {
     table_state: Option<Entity<TableState<ReportTableDelegate>>>,
     plain_lines: Vec<SharedString>,
     plain_scroll: UniformListScrollHandle,
+    cut_notice: Option<String>,
 }
 
 impl ReportViewer {
@@ -53,6 +54,7 @@ impl ReportViewer {
             table_state: None,
             plain_lines: Vec::new(),
             plain_scroll: UniformListScrollHandle::new(),
+            cut_notice: None,
         };
         viewer.set_state(state, window, cx);
         viewer
@@ -60,6 +62,17 @@ impl ReportViewer {
 
     pub fn state(&self) -> &ReportViewerState {
         &self.state
+    }
+
+    /// Note shown above a filled report that was cut before it reached the viewer.
+    pub fn cut_notice(&self) -> Option<&str> {
+        self.cut_notice.as_deref()
+    }
+
+    /// Sets or clears the note that says the report was cut short.
+    pub fn set_cut_notice(&mut self, notice: Option<String>, cx: &mut Context<Self>) {
+        self.cut_notice = notice;
+        cx.notify();
     }
 
     /// Replaces the displayed report state and rebuilds the virtualized table if needed.
@@ -372,7 +385,39 @@ impl Render for ReportViewer {
                 )
                 .into_any_element()
             }
-            ReportViewerState::Filled { .. } => self.render_filled(&theme, cx).into_any_element(),
+            ReportViewerState::Filled { .. } => {
+                let filled = self.render_filled(&theme, cx).into_any_element();
+                match &self.cut_notice {
+                    Some(notice) => v_flex()
+                        .size_full()
+                        .min_h_0()
+                        .min_w_0()
+                        .child(render_cut_notice(notice, &theme))
+                        .child(div().flex_1().min_h_0().min_w_0().child(filled))
+                        .into_any_element(),
+                    None => filled,
+                }
+            }
         }
     }
+}
+
+fn render_cut_notice(notice: &str, theme: &Theme) -> impl IntoElement {
+    v_flex()
+        .id("report-viewer-cut")
+        .test_support()
+        .aria_label(notice.to_owned())
+        .w_full()
+        .flex_shrink_0()
+        .px(px(SPACE_3))
+        .py(px(SPACE_2))
+        .bg(theme.muted)
+        .border_b_1()
+        .border_color(theme.border)
+        .child(
+            div()
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(theme.warning)
+                .child(notice.to_owned()),
+        )
 }

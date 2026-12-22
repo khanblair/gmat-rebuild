@@ -40,8 +40,8 @@ impl ModeMenu {
             mode,
             open: false,
             active_index: mode.index(),
-            trigger_focus: cx.focus_handle(),
-            menu_focus: cx.focus_handle(),
+            trigger_focus: cx.focus_handle().tab_stop(true),
+            menu_focus: cx.focus_handle().tab_stop(true),
         }
     }
 
@@ -288,6 +288,7 @@ impl ModeMenu {
             .shadow_md()
             .track_focus(&self.menu_focus)
             .tab_stop(true)
+            .focus_visible(|style| style.border_2().border_color(theme.ring))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_menu(true, window, cx);
                 cx.stop_propagation();

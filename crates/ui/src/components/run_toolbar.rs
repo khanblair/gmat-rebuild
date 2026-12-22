@@ -57,9 +57,11 @@ impl RunToolbarFocus {
     /// Allocates focus handles for Run, Pause/Resume, and Stop.
     pub fn new(cx: &mut App) -> Self {
         Self {
-            run: cx.focus_handle(),
-            pause: cx.focus_handle(),
-            stop: cx.focus_handle(),
+            // A handle passed to `track_focus` keeps its own tab-stop flag, so the
+            // flag is set here; `tab_stop(true)` on the element alone does nothing.
+            run: cx.focus_handle().tab_stop(true),
+            pause: cx.focus_handle().tab_stop(true),
+            stop: cx.focus_handle().tab_stop(true),
         }
     }
 }
@@ -183,16 +185,19 @@ fn build_run_button(
         .icon(spec.icon)
         .label(spec.rule.label)
         .tooltip(tooltip)
-        .accessibility_label(aria)
-        .track_focus(focus)
-        .tab_stop(true)
-        .disabled(!enabled)
-        .on_click(move |_, _, cx| {
-            // Defense in depth: disabled controls never emit actions.
-            if enabled {
-                on_action(action, cx);
-            }
-        });
+        .accessibility_label(aria);
+    // A disabled button is not a Tab stop, so its handle is not tracked.
+    let button = if enabled {
+        button.track_focus(focus).tab_stop(true)
+    } else {
+        button
+    };
+    let button = button.disabled(!enabled).on_click(move |_, _, cx| {
+        // Defense in depth: disabled controls never emit actions.
+        if enabled {
+            on_action(action, cx);
+        }
+    });
     if spec.primary {
         button.primary()
     } else {

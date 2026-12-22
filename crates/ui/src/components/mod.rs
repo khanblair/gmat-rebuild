@@ -6,13 +6,23 @@ mod agent_panel;
 mod agent_panel_rows;
 mod approval_card;
 mod approval_parts;
+mod command_summary_view;
 mod diff_view;
+mod field_row;
 mod line_diff;
 #[cfg(test)]
 mod line_diff_tests;
 mod message_list;
 mod message_model;
 mod message_rows;
+mod mission_tree;
+mod mission_tree_actions;
+mod mission_tree_controls;
+mod mission_tree_keys;
+mod mission_tree_model;
+#[cfg(test)]
+mod mission_tree_model_tests;
+mod mission_tree_rows;
 mod mode_menu;
 mod output_model;
 mod output_rows;
@@ -25,10 +35,27 @@ mod provider_settings_rows;
 mod report_parser;
 mod report_table;
 mod report_viewer;
+mod resource_form_label;
+mod resource_form_model;
+mod resource_layout;
+mod resource_panel;
+mod resource_sections;
+mod resource_tree;
+mod resource_tree_actions;
+mod resource_tree_controls;
+mod resource_tree_keys;
+mod resource_tree_model;
+#[cfg(test)]
+mod resource_tree_model_tests;
+mod resource_tree_rows;
 mod run_outcome_badge;
 mod run_state;
 mod run_toolbar;
 mod safe_text;
+mod script_editor;
+mod script_editor_model;
+#[cfg(test)]
+mod script_editor_model_tests;
 mod tool_call_row;
 
 pub use agent_conversation_model::{
@@ -46,7 +73,12 @@ pub use agent_panel_rows::{
     AgentConversationRow, AgentEntryView,
 };
 pub use approval_card::ApprovalCard;
+pub use command_summary_view::{CommandSummaryEvent, CommandSummaryState, CommandSummaryView};
 pub use diff_view::{DIFF_WRAP_COLS, DiffView, WrappedDiffRow, wrap_diff_lines};
+pub use field_row::{
+    ERROR_LINE_CHARS, ERROR_LINE_PX, FIELD_ROW_PX, FieldRowProps, GROUP_ROW_PX, field_row,
+    field_row_height, group_header,
+};
 pub use line_diff::{
     DiffLine, DiffLineKind, LineDiff, MAX_DIFF_LINES, MAX_LCS_CELLS, compute_line_diff,
 };
@@ -55,6 +87,11 @@ pub use message_model::{
     EngineMessage, FlattenedMessages, MESSAGE_WRAP_COLS, MessageCounts, MessageFilter,
     MessageLevel, MessageListEvent, MessageListRow, MessageListState, MessageRun,
     flatten_message_rows, sorted_message_runs_newest_first, wrapped_line_count,
+};
+pub use mission_tree::MissionTree;
+pub use mission_tree_model::{
+    AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTreeEvent, check_command_name,
+    flatten_mission_rows,
 };
 pub use mode_menu::ModeMenu;
 pub use output_model::{
@@ -76,6 +113,19 @@ pub use report_parser::{
 };
 pub use report_table::{ReportTableDelegate, ReportViewerState, column_width_px};
 pub use report_viewer::ReportViewer;
+pub use resource_form_label::readable_label;
+pub use resource_form_model::{
+    Control, FieldChange, FieldGroup, FieldKind, FieldSpec, FormField, FormRow, FormStatus,
+    ResourceForm,
+};
+pub use resource_layout::{OTHER_TITLE, SectionSpec, layout_for};
+pub use resource_panel::{ResourcePanel, ResourcePanelEvent};
+pub use resource_sections::{Section, plan_sections};
+pub use resource_tree::ResourceTree;
+pub use resource_tree_model::{
+    NameError, ResourceGroup, ResourceItem, ResourceRow, ResourceTreeEvent, check_name,
+    flatten_rows,
+};
 pub use run_outcome_badge::RunOutcomeBadge;
 pub use run_state::{ButtonRule, RunControls, RunPhase, RunStatus, format_duration};
 pub use run_toolbar::{
@@ -85,5 +135,12 @@ pub use run_toolbar::{
 pub use safe_text::{
     EscapedText, MAX_DIFF_BYTES, MAX_DIFF_LINE_BYTES, MAX_FIELD_BYTES, escape_str,
     escape_visible_text, is_control_or_direction_char, wrap_text_columns,
+};
+pub use script_editor::{
+    ScriptBarControl, ScriptCommand, ScriptEditor, ScriptEditorEvent, command_for_key,
+};
+pub use script_editor_model::{
+    CompletionSource, DiagnosticList, DiagnosticSeverity, ScriptDiagnostic, ScriptSyncState,
+    TextEdit, change_indent, find_next, line_offset, line_start, replace_all, toggle_comment,
 };
 pub use tool_call_row::ToolCallRow;

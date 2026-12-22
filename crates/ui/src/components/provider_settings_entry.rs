@@ -1,0 +1,43 @@
+//! Replaces one provider's saved values and status on the settings view.
+//!
+//! Lives in its own file to keep `provider_settings.rs` under the file limit. It is a child
+//! module of `provider_settings`, so it can reach the private state field.
+
+use gpui_kit::{Context, Window};
+
+use super::ProviderSettings;
+use crate::components::provider_settings_model::{ProviderEntry, ProviderSettingsState};
+
+impl ProviderSettings {
+    /// Updates one provider's entry. The input fields keep what the user has typed.
+    pub fn set_entry(&mut self, entry: ProviderEntry, cx: &mut Context<Self>) {
+        self.state.replace_entry(entry);
+        cx.notify();
+    }
+
+    /// Applies a freshly loaded state when the screen opens.
+    ///
+    /// If the model or base URL field differs from the saved value shown for the selected
+    /// provider, the user has typed there. Then the fields and the selection stay as they
+    /// are, and only the saved values change. The key field is never cleared here.
+    pub fn apply_loaded(
+        &mut self,
+        mut loaded: ProviderSettingsState,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let typed = self.state.selected_entry().is_some_and(|entry| {
+            &*self.model_input.read(cx).value() != entry.model.as_str()
+                || &*self.base_url_input.read(cx).value()
+                    != entry.base_url.as_deref().unwrap_or_default()
+        });
+        if typed {
+            loaded.selected = self.state.selected;
+        }
+        self.state = loaded.normalized();
+        if !typed {
+            self.sync_selected_fields(window, cx);
+        }
+        cx.notify();
+    }
+}

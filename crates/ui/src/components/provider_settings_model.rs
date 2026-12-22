@@ -209,6 +209,17 @@ impl ProviderSettingsState {
     pub fn selected_entry(&self) -> Option<&ProviderEntry> {
         self.entry(self.selected)
     }
+
+    /// Replaces the entry for the same provider. Other entries and the selection stay as they are.
+    pub fn replace_entry(&mut self, entry: ProviderEntry) {
+        if let Some(slot) = self
+            .entries
+            .iter_mut()
+            .find(|item| item.provider == entry.provider)
+        {
+            *slot = entry;
+        }
+    }
 }
 
 /// Wrapper for an entered API key whose `Debug` output always hides the value.

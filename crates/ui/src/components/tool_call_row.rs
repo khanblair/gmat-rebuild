@@ -76,7 +76,7 @@ impl ToolCallRow {
             item,
             escaped,
             diff_view,
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
         }
     }
 
