@@ -31,6 +31,7 @@ Check this file first. A new library needs a clear need, an active project, a li
 ## Usage notes and gotchas
 
 - **`gpui-kit`:** needs Rust 1.100 or newer (`gpui-macros` uses `str::trim_prefix`). Depend on it alone. It pins and re-exports the matching GPUI (0.3.0). Do not add `gpui` directly. GPUI is before 1.0, so upgrades can break. It caps a window at one frame per 33 ms in Low Power Mode and when unfocused (`WindowOptions::low_power_frame_interval`, `inactive_frame_interval`): the app keeps those caps, benchmarks set them to `None`.
+- **Code editor:** the `Editor` element sets `readonly` on every render, so pass `.readonly(..)` each time; `set_readonly` alone is undone. The widget also binds Cmd+F and the indent keys, so take them with `capture_action`.
 - **Claude:** use Anthropic's own Messages API, not an OpenAI-compatible endpoint. Set effort explicitly. Return thinking blocks unchanged and keep history append-only. Do not force `tool_choice`. Ask for server-side refusal fallbacks and check `stop_reason` before reading content.
 - **OpenAI:** use the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses).
 - **DeepSeek:** in requests with tools, send `reasoning_content` back on later turns or the API returns 400 ([thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/)).

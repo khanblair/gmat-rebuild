@@ -33,14 +33,14 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `RunToolbar` | Run, pause, stop, run status | run state, outcome | idle, queued, loading, running, paused, stopping, ended | P1 | building |
 | `AppStatusBar` | Sync, mode, model, engine version | sync, mode, model, version | normal, warning | P1 | planned |
 | `OutputTree` | Runs and their reports and plots | state with runs, selection | empty, loading, filled, error | P1 | building |
-| `ResourceTree` | Resources by group | resources, selection | empty, filled, item-error | P3 | planned |
-| `MissionTree` | Command sequence | steps, selection, filters | empty, filled, running-step, item-error | P4 | planned |
+| `ResourceTree` | Resources by group | resources, selection | empty, filled, item-error | P3 | building |
+| `MissionTree` | Command sequence | steps, selection, filters | empty, filled, running-step, item-error | P4 | building |
 
 ### Editor and messages
 
 | Name | Purpose | Props | States | Phase | Status |
 | --- | --- | --- | --- | --- | --- |
-| `ScriptEditor` | GMAT script editing | text, diagnostics, completion source | synchronized, gui-modified, script-modified, unsynchronized, read-only | P1 | planned |
+| `ScriptEditor` | GMAT script editing | text, diagnostics, completion source | synchronized, gui-modified, script-modified, unsynchronized, read-only | P1 | building |
 | `DiffReview` | Show a change before or after it lands | before, after | pending, applied, refused | P1 | planned |
 | `MessageList` | Engine messages by run | messages, filter | empty, streaming, filled | P1 | building |
 | `ReportViewer` | Report file as table | state with parsed text | loading, filled, too-large, missing | P1 | building |
@@ -49,22 +49,22 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 
 | Name | Purpose | Props | States | Phase | Status |
 | --- | --- | --- | --- | --- | --- |
-| `ResourcePanel` | Property page for one resource | type, fields, values | loading, clean, modified, invalid | P3 | planned |
-| `FieldRow` | Label, value, unit, error | field info, value | clean, modified, invalid, disabled | P3 | planned |
+| `ResourcePanel` | Property page for one resource | type, fields, values | loading, clean, modified, invalid | P3 | building |
+| `field_row` | Label, value, unit, error (a function, used by `ResourcePanel`) | field info, value | clean, modified, invalid, disabled | P3 | building |
 | `EpochInput` | Epoch with time system | epoch, format | valid, invalid | P3 | planned |
 | `StateInput` | Orbit state in a chosen element set | state, type, frame | valid, invalid, converting | P3 | planned |
 | `CommandPanel` | Property page for one command | command, fields | clean, modified, invalid | P4 | planned |
-| `CommandSummaryView` | State after a command | state, frame | empty, filled | P4 | planned |
+| `CommandSummaryView` | State after a command | state, frame | empty, loading, filled, error | P4 | building |
 
 ### Plots
 
 | Name | Purpose | Props | States | Phase | Status |
 | --- | --- | --- | --- | --- | --- |
-| `OrbitView3d` | 3D orbit view | plot id, camera | empty, streaming, filled, error | P2 | planned |
-| `GroundTrackView` | Ground track map | plot id | empty, streaming, filled | P2 | planned |
-| `XyPlotView` | XY plot with table view | plot id, series | empty, streaming, filled | P2 | planned |
-| `AnimationBar` | Replay controls | range, position | stopped, playing | P2 | planned |
-| `LiveDataTable` | Dynamic data display | values | empty, streaming, filled | P2 | planned |
+| `OrbitPlotView` | 3D orbit view with table | rows, camera, body radius | empty, streaming, filled, error | P2 | building |
+| `GroundTrackView` | Ground track map with table | rows, stations, map image | empty, streaming, filled, error | P2 | building |
+| `XyPlotView` | XY plot with table view | plot id, series | empty, streaming, filled, error | P2 | building |
+| `playback_chrome` | Replay controls in the orbit and ground views | playback, focus | stopped, playing, paused | P2 | building |
+| `DynamicDataView` | Dynamic data display grid | size, cells, limits | empty, streaming, filled, error | P2 | building |
 
 ### Agent and safety
 
@@ -93,6 +93,10 @@ Fixed icon per resource group and per outcome, from Lucide; chosen names are rec
 | Error, warning, information message | `CircleX`, `TriangleAlert`, `Info` |
 | Provider settings, remove key | `Settings`, `Trash` |
 | Provider empty, testing, ready, error | `CircleDashed`, `Activity`, `CircleCheck`, `CircleX` |
+| Resource groups: Spacecraft, Formations, Ground Station, Hardware | `Satellite`, `Users`, `RadioTower`, `Cpu` |
+| Burns, Propagators, SolarSystem, Solvers, Output | `Flame`, `Orbit`, `Sun`, `Calculator`, `ChartLine` |
+| Interfaces, Variables, Coordinate Systems, Event Locators, Functions | `Plug`, `Variable`, `Axis3d`, `Crosshair`, `SquareFunction` |
+| Add, clone, rename, delete | `Plus`, `Copy`, `Pencil`, `Trash` |
 
 ## Rules for changing entries
 

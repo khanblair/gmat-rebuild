@@ -19,16 +19,15 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 ## Current phase
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
-
-Worker limits (EAT, 2026-12-22): Codex out until 22:52; `agy` Claude models out until 2026-12-29 13:15. The owner says Haiku subagents take Codex tasks until it is back. `agy` Gemini is available.
+Worker limits (EAT, 2026-12-22 evening): Codex and `agy` are both out of usage, so Haiku subagents do all tasks, at most 5 at once (owner). `agy` Claude models are back 2026-12-29 13:15.
 
 ## Phase status
 
 | Phase | Status |
 | --- | --- |
 | P0 | Spikes A, B and C pass; baseline, tolerances and two CI or live proofs still open |
-| P1 | Running |
-| P2 to P7 | Not started |
+| P1 | Running: unsaved-text safety in the editor, and live proofs, are open |
+| P2 to P7 | Data and view parts of P2, P3 and P4 started; wiring into the window is open; P5 to P7 not started |
 | P8, P9 (v2) | Not started |
 
 ## Tasks
@@ -42,9 +41,8 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-03, P0-05 | agy (Gemini), lead | Partly done | Long function, unused function, long file and fake key each fail `test-ci-checks`; CI proof waits for a push |
 | P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | agy (Gemini), lead | Done | Mac package verified (NASA signed, notarized, universal); parity list checked against R2026a |
-| P0-07 | Codex, lead | Running | Tool done; the full baseline runs in the `Stock baseline` workflow. Stock GMAT does not repeat 12 of 116 samples (simulated noise with no seed) |
-| P0-10 | agy (Gemini), lead | Done | Plots stream; pause holds and stop work; a failed targeter is reported; report matches the console on one targeted mission |
-| P0-11 | lead | Done | Run hosts start under a sandbox profile; see `security.md` |
+| P0-07 | Codex, lead | Blocked | Tool done; the `Stock baseline` run on 2026-12-22 never got a macOS runner, so there is no baseline yet. Stock GMAT does not repeat 12 of 116 samples (simulated noise with no seed) |
+| P0-10, P0-11 | agy (Gemini), lead | Done | Plots stream, pause holds and stop work, a failed targeter is reported, report matches console on one mission; run hosts start under a sandbox profile (`security.md`) |
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
@@ -54,13 +52,21 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-01 | agy (Gemini), Haiku, lead | Done | Host and client tests pass; sandboxed live runs pass; gaps: deleted-plot drop count untested; the host stops when the app dies (checked by killing `app-cli` mid run) |
 | P1-02 | agy (Gemini), Haiku, lead | Done | Every action of the P1 groups built and tested (mission, script, run, results); run actions checked on the real engine; results reads reviewed |
 | P1-03 | Haiku, Codex, lead | Done | Reviewed and fixed; app-core tests and the live run test pass |
-| P1-04 | agy (Gemini), lead | Partly done | The window opens a mission, runs and stops it and shows state, outcome and messages; tests and three real engine runs pass; second review fixed. Open: engine log lines are not in Messages; a quit that skips the app's Quit action has 200 ms to stop the run; the owner checks the screen |
-| P1-06 | agy (Gemini), lead | Partly done | Output tree and report viewer pass tests; next: wire real runs, read reports with a 2 MiB bound |
+| P1-04 | agy (Gemini), Haiku, lead | Partly done | The window opens a mission, runs and stops it and shows state, outcome, messages and engine log lines; window tests and four real engine runs pass; `ui` controls are Tab stops, tested. Open: a quit that skips the app's Quit action has 200 ms to stop the run; the owner checks the screen |
+| P1-05 | Haiku, lead | Partly done | The Script tab opens, saves and runs the mission through audited actions. Open: ask before losing unsaved text, reload on disk change, Cmd+R can start a run before a save ends, load errors, completion, highlighting (Q17) |
+| P1-06 | agy (Gemini), Haiku, lead | Done | Runs, files and reports from real runs, reports cut at 2 MiB; window tests and a real engine run pass; the owner checks the screen |
 | P1-07 | agy (Gemini), lead | Done | Mode table, audit log and undo tested; two reviews fixed; see `security.md` for one limit |
-| P1-08 | agy (Gemini), lead | Partly done | Tests pass with an in-memory store; provider settings screen built, not wired; real Keychain and live calls untested; no redirects; loopback skips the proxy |
-| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Loop, session, approval card, panel, mode menu and the action adapter built, reviewed and fixed. Open: app wiring, which answers a request only after its approval event, rejects pending requests on stop and shows a run's check findings |
+| P1-08 | agy (Gemini), Haiku, lead | Partly done | Screen saves, loads and tests real settings, reviewed and fixed; tests use a fake key store. Open: real Keychain and live calls are untested |
+| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Panel drives the agent loop with approvals, stop and followed runs, and a test repairs a broken script; reviewed and fixed. Open: live provider |
 | P1-10 | Codex, Haiku, lead | Done | Agent and MCP starts are classed by the check; on the real host clean missions are `edit` and fixtures with outside effects are `external`; second review fixed. External force model and Python command cases cannot run here (those plugins are not built) |
+| P1-11 | Haiku, lead | Partly done | Server, socket, bridge and the window that serves it and answers approvals, reviewed and fixed. Open: a test where the client reads run results; a client that disconnects leaves its card up to 5 s (MCP library drain) |
 | P1-12 | Codex, lead | Done | `app-cli run` works under the sandbox; tests and a live run of two missions pass |
+| P1-13 | Haiku, lead | Done | Our four OpenFrames types load, run, save and reload; reviewed and fixed; 57 of 76 and 79 of 98 samples load, the rest need plugins not in this build |
+| P2-01, P2-03 | Haiku, lead | Partly done | `app-core` keeps plot data; `viz` draws the XY and 3D views with tables; new XY points cost only their own work. Open: wiring into the window, textures |
+| P2-02, P2-04 | Haiku, lead | Partly done | `viz` draws the ground track, a data display grid and replay of both plot views; open: engine data, wiring, match against stock GMAT, tiling |
+| P3-01, P3-02 | Haiku, lead | Partly done | `app-core` keeps the engine field lists; `ui` has the generic form and designed sections for 8 types. Open: feeding it, writing edits to the script |
+| P3-03 | Haiku, lead | Partly done | `ui` has the resource tree with add, clone, rename and delete events; open: feeding it, changing the script, undo |
+| P4-01, P4-04 | Haiku, lead | Partly done | Engine and client give the mission sequence and command summaries (reviewed, fixed); `ui` has the views. Open: feeding the views, editing the script; names of unnamed commands may differ from GMAT's tree for a few types |
 
 ## Decisions log
 
@@ -68,7 +74,6 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
-| 2026-12-22 | Start P1-04, P1-07, P1-08 while spike B is fixed | Owner wants speed; none rests on the engine host | build-plan.md |
 | 2026-12-22 | Ignore two unmaintained notices (`paste`, `ttf-parser`) | Both come through GPUI with no safe upgrade | deny.toml |
 
 ## Standing approvals
@@ -80,15 +85,13 @@ Given by the owner on 2026-12-22:
 - Rust crates listed in [library-docs.md](library-docs.md) and their dependencies, from crates.io.
 - Homebrew `swig`, `gcc` and `ninja`.
 - `agy` may run `cargo`, `cmake`, `ls`, `cat`, `grep` and `rg` during a task.
-
-- `cspice.tar.Z` (42 MB, NASA NAIF) and `xerces-c-3.2.2.tar.gz` (7 MB, Apache archive).
-- Rust 1.100.1 through `rustup`.
+- `cspice.tar.Z` (42 MB, NASA NAIF), `xerces-c-3.2.2.tar.gz` (7 MB, Apache archive) and Rust 1.100.1 through `rustup`.
 - Provider keys: the owner puts them in `.env` (ignored by git), names in `.env.example`.
 
 ## For the owner to check
 
 - P0-12: look at the 3D view spike (`cargo run --release` in `spikes/gpui-view`). Drag to rotate, scroll to zoom. Throwaway code: only smoothness and feel matter.
-- P1-04, P1-06: the main window (`cargo run -p app-desktop -- <mission.script>`, with `GMAT_HOST` and `GMAT_ENGINE` set): look, light and dark, resizing and keyboard use; open, run and stop a mission; the Messages panel, agent panel, mode menu and provider settings. Output shows "No runs yet"; other panels hold placeholders.
+- P1-04, P1-05, P1-06: the main window (`cargo run -p app-desktop -- <mission.script>`, with `GMAT_HOST` and `GMAT_ENGINE` set): look, light and dark, resizing and keyboard use; open, edit, save and run a mission; open a report from Output; the Messages panel, agent panel, mode menu and provider settings. Other panels hold placeholders.
 
 ## Open questions
 
@@ -110,6 +113,7 @@ Given by the owner on 2026-12-22:
 | Q14 | How much GMAT's save reformats a script | Maintainer | 2026-12-22 | Answered: heavily; form edits change the text instead |
 | Q15 | Does optimal control block v1.0 if it is not proven when the rest passes | Owner | 2026-12-22 | Open |
 | Q16 | Scope addition P1-13: our own OpenFrames resources so 98 samples load (proposed, planned unless you say otherwise) | Owner | 2026-12-22 | Open |
+| Q17 | Install `tree-sitter-cli` 0.27 from crates.io (build tool only) for editor highlighting | Owner | 2026-12-22 | Open |
 
 ## Security findings
 
@@ -123,7 +127,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-22 | AI agent with owner | P1-01 and P1-03 done and pushed to `main`, as the owner asked. Later: workspace hardening, provider settings, action adapter, run wiring and run risk classing, pushed on the branch `feat/p1-actions-agent-run-wiring`, not yet on `main` | P1-06; engine log lines; P1-09 app wiring; P1-11 |
+| 2026-12-22 | AI agent with owner | P1-01 and P1-03 pushed to `main`. Later on the branch `feat/p1-actions-agent-run-wiring`, not yet on `main`: hardening, settings, run wiring; then agent panel, MCP, script editor, OpenFrames types, plot views, resource and mission views | Editor unsaved-text safety; wire plots and trees into the window |
 
 ## File changes log
 
@@ -135,16 +139,12 @@ Given by the owner on 2026-12-22:
 
 | Date | Change |
 | --- | --- |
-| 2026-12-22 | Parity list checked against R2026a; OpenFrames gap and P1-13 recorded; run host sandbox tightened in `security.md` |
-| 2026-12-22 | Release workflow described in `development.md` |
-| 2026-12-22 | First version of all documents and the parity list |
-| 2026-12-22 | Agent rules moved to `AGENTS.md` and `CLAUDE.md`; code standards points to them |
+| 2026-12-22 | Parity list checked against R2026a; OpenFrames gap and P1-13 recorded; run host sandbox tightened in `security.md`; release workflow described in `development.md` |
+| 2026-12-22 | First version of all documents and the parity list; agent rules moved to `AGENTS.md` and `CLAUDE.md`, and code standards points to them |
 
 ## Notes for later
 
 - Checked on 2026-12-22 (`codex` 0.179.0, `agy` 1.6.1): both read `AGENTS.md` and refuse writes outside the work folder. Codex's sandbox has no network. `agy` with an allowed shell command does reach the network. `cargo build` works in both for a crate with no dependencies.
-
 - Yukon gave a worse lunar flyby answer than NASA's printed VF13ad one (-0.1446 against -0.0915 km/s). Its own step 5 reached -0.0878 under one more limit, so test starting guesses and tighter settings, then IPOPT, before building the stand-ins (P5-04).
-
 - GMAT-Qt and GMAT-mcp cover parts of this idea; read their code before P1.
 - The test runs on 2026-12-22 rewrote `output/GmatLog.txt` in the installed R2025a; use a copy of the install for parity runs.
