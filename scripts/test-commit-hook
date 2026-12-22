@@ -1,0 +1,47 @@
+#!/bin/sh
+
+set -eu
+
+hook_path="$(pwd)/.githooks"
+temporary_repo=$(mktemp -d)
+
+cleanup() {
+    rm -rf "$temporary_repo"
+}
+
+trap cleanup EXIT HUP INT TERM
+
+cd "$temporary_repo"
+git init -q
+git config core.hooksPath "$hook_path"
+git config user.name commit-hook-test
+git config user.email commit-hook-test@invalid
+
+file_number=1
+while [ "$file_number" -le 15 ]; do
+    : > "file-$file_number"
+    file_number=$((file_number + 1))
+done
+
+git add .
+git commit -qm "commit 15 files"
+
+file_number=1
+while [ "$file_number" -le 16 ]; do
+    : > "second-file-$file_number"
+    file_number=$((file_number + 1))
+done
+
+git add second-file-*
+
+if git commit -qm "commit 16 files" 2> refusal.log; then
+    echo "Commit hook test failed: 16 files were accepted." >&2
+    exit 1
+fi
+
+if ! grep -q "more than 15 staged files" refusal.log; then
+    echo "Commit hook test failed: refusal did not explain the file limit." >&2
+    exit 1
+fi
+
+echo "Commit hook test passed."
