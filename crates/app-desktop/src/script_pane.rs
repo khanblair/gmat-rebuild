@@ -2,21 +2,35 @@
 //! through the app-core script actions, as the user. It never writes the file itself.
 //! A file changed on disk is never overwritten silently: the pane shows the unsynchronized
 //! state and waits for the user to choose which text to keep.
+//!
+//! The pane keeps one `Source` (the mission's path and the session that opened it). Every
+//! read, save and watch goes through that pair, so a save can never reach another mission.
+//! At most one write is in flight. A newer save request waits for it (one is kept).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use app_core::actions::{ActionOutput, ActionSession};
 use gpui_kit::{
-    App, AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement, Render,
-    Styled, Subscription, Task, Window,
+    AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement, Render, Styled,
+    Subscription, Task, Window,
     component::{ActiveTheme as _, Sizable as _, button::Button, h_flex, v_flex},
     div,
 };
-use serde_json::json;
 use ui::components::{ScriptEditor, ScriptEditorEvent, ScriptSyncState};
 
-/// Lines asked for per `script.read` call. The action caps a call at its own limit too.
-const PAGE_LINES: usize = 2000;
+mod io;
+mod recovery;
+mod recovery_ui;
+mod session;
+mod state;
+mod watch;
+
+use io::SaveOutcome;
+pub(crate) use io::{LoadedText, read_script};
+pub(crate) use recovery::clear as clear_recovery;
+pub(crate) use recovery::recovery_path;
+pub(crate) use recovery::save as save_recovery;
+pub(crate) use session::SessionHold;
 
 /// What the user asked for with a save shortcut or control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,103 +51,69 @@ pub(crate) enum PaneState {
     Ready,
     /// The file changed on disk while the editor had unsaved text. The user must choose.
     Unsynchronized,
-    /// A load or save failed. The message says why.
+    /// A load failed. The message says why. Save failures do not use this state.
     Failed(String),
 }
 
 /// Events for the main window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScriptPaneEvent {
-    /// A save shortcut or control was used. The window passes its open session.
+    /// A save shortcut or control was used.
     SaveRequested(SaveIntent),
     /// The text was saved, so a Sync and Run may start the run now.
     SavedForRun,
+    /// The last save request finished. `true` means the file now holds the editor text.
+    SaveFinished(bool),
 }
 
-/// The script text as the file holds it, with the digest the action reported.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LoadedText {
-    pub(crate) text: String,
-    pub(crate) digest: String,
-}
-
-/// Reads the whole script with `script.read`, page by page, as the user.
-/// A digest that changes between pages means the file changed while reading.
-pub(crate) fn read_script(session: &ActionSession, path: &str) -> Result<LoadedText, String> {
-    let mut text = String::new();
-    let mut first_line = 1usize;
-    let mut digest: Option<String> = None;
-    loop {
-        let args = json!({
-            "path": path,
-            "first_line": first_line,
-            "line_count": PAGE_LINES,
-        });
-        let output = session
-            .run_as_user("script.read", args)
-            .map_err(|err| err.to_string())?;
-        let ActionOutput::ScriptRead {
-            text: page,
-            line_count,
-            truncated,
-            digest: page_digest,
-            ..
-        } = output
-        else {
-            return Err("The script could not be read: unexpected reply.".to_string());
-        };
-        match &digest {
-            Some(first) if *first != page_digest => {
-                return Err("The script changed while it was being read. Try again.".to_string());
-            }
-            Some(_) => {}
-            None => digest = Some(page_digest),
-        }
-        text.push_str(&page);
-        if !truncated {
-            break;
-        }
-        if line_count == 0 {
-            return Err("The script could not be read to its end.".to_string());
-        }
-        first_line += line_count;
-    }
-    Ok(LoadedText {
-        text,
-        digest: digest.unwrap_or_default(),
-    })
-}
-
-/// Result of one save attempt, sent back from the background thread.
-enum SaveOutcome {
-    Saved {
-        text: String,
-        digest: String,
-    },
-    /// The file no longer matches what the pane last read or wrote.
-    Changed {
-        disk: String,
-    },
-    Failed(String),
+/// The open mission: its path inside the workspace, the file on disk, and the session that
+/// opened it. The pane reads and writes only through these.
+#[derive(Clone)]
+pub(crate) struct Source {
+    pub(crate) path: String,
+    pub(crate) file: PathBuf,
+    pub(crate) recovery_file: Option<PathBuf>,
+    pub(crate) session: Arc<SessionHold>,
 }
 
 pub(crate) struct ScriptPane {
-    path: Option<String>,
+    source: Option<Source>,
     editor: Entity<ScriptEditor>,
     /// The file text as last read from, or written to, disk.
     disk_text: String,
     digest: Option<String>,
-    /// The disk text found when a save failed because the file changed.
+    /// The disk text found when the file changed while the editor had unsaved text.
     changed_disk_text: Option<String>,
+    changed_disk_digest: Option<String>,
     state: PaneState,
+    /// Message from the last failed save. The text stays editable.
+    save_error: Option<String>,
+    /// A save is running on a background thread.
+    saving: bool,
+    /// One newer save request, kept while a save is running.
+    queued: Option<SaveIntent>,
     generation: u64,
     task: Option<Task<()>>,
+    watch_task: Option<Task<()>>,
     /// A mission to show, taken on the next render (which has a window to load into).
-    pending_open: Option<(Option<String>, Option<Arc<ActionSession>>)>,
+    pending_open: Option<Option<Source>>,
     _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<ScriptPaneEvent> for ScriptPane {}
+
+/// Keeps the stronger of two save intents: a run wins over a plain save.
+fn merge_intent(a: Option<SaveIntent>, b: Option<SaveIntent>) -> Option<SaveIntent> {
+    match (a, b) {
+        (Some(SaveIntent::SyncAndRun), _) | (_, Some(SaveIntent::SyncAndRun)) => {
+            Some(SaveIntent::SyncAndRun)
+        }
+        (Some(SaveIntent::SaveAndSync), _) | (_, Some(SaveIntent::SaveAndSync)) => {
+            Some(SaveIntent::SaveAndSync)
+        }
+        (a, b) => a.or(b),
+    }
+}
 
 impl ScriptPane {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -146,39 +126,42 @@ impl ScriptPane {
             },
         )];
         Self {
-            path: None,
+            source: None,
             editor,
             disk_text: String::new(),
             digest: None,
             changed_disk_text: None,
+            changed_disk_digest: None,
             state: PaneState::Empty,
+            save_error: None,
+            saving: false,
+            queued: None,
             generation: 0,
             task: None,
+            watch_task: None,
             pending_open: None,
             _subs: subs,
         }
     }
 
     /// Queues the open mission for the next render. `None` means no mission is open.
-    pub(crate) fn request_open(
-        &mut self,
-        path: Option<String>,
-        session: Option<Arc<ActionSession>>,
-        cx: &mut Context<Self>,
-    ) {
-        self.pending_open = Some((path, session));
+    pub(crate) fn request_open(&mut self, source: Option<Source>, cx: &mut Context<Self>) {
+        self.pending_open = Some(source);
         cx.notify();
     }
 
     fn show_empty(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_dirty(cx) {
+        if self.blocks_change(cx) {
             return;
         }
         self.generation = self.generation.wrapping_add(1);
-        self.path = None;
+        self.source = None;
+        self.watch_task = None;
         self.disk_text.clear();
         self.digest = None;
         self.changed_disk_text = None;
+        self.changed_disk_digest = None;
+        self.save_error = None;
         self.editor
             .update(cx, |editor, cx| editor.set_text("", window, cx));
         self.state = PaneState::Empty;
@@ -195,71 +178,79 @@ impl ScriptPane {
         &self.editor
     }
 
-    /// True when the editor text differs from the file text the pane holds.
-    pub(crate) fn is_dirty(&self, cx: &App) -> bool {
-        self.editor.read(cx).text(cx).as_ref() != self.disk_text
+    #[cfg(test)]
+    pub(crate) fn source(&self) -> Option<Source> {
+        self.source.clone()
     }
 
-    /// Reads `path` in the background and shows it in the editor when the read finishes.
-    /// Unsaved editor text is kept: the pane then stays with its old path and the caller
-    /// must ask the user first.
-    pub(crate) fn open(
+    #[cfg(test)]
+    pub(crate) fn save_error(&self) -> Option<&str> {
+        self.save_error.as_deref()
+    }
+
+    /// Drops the editor text and goes back to the file text. Used by the "Discard" choice.
+    pub(crate) fn discard_edits(
         &mut self,
-        path: String,
-        session: Option<Arc<ActionSession>>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if self.is_dirty(cx) {
+    ) -> Option<PathBuf> {
+        if self.saving || self.state != PaneState::Ready && self.state != PaneState::Unsynchronized
+        {
+            return None;
+        }
+        if let Some(disk) = self.changed_disk_text.take() {
+            self.disk_text = disk;
+            self.digest = self.changed_disk_digest.take();
+        }
+        let disk = self.disk_text.clone();
+        self.editor
+            .update(cx, |editor, cx| editor.set_text(&disk, window, cx));
+        self.changed_disk_text = None;
+        self.changed_disk_digest = None;
+        self.save_error = None;
+        self.state = PaneState::Ready;
+        self.refresh_sync(window, cx);
+        cx.notify();
+        self.source
+            .as_ref()
+            .and_then(|source| source.recovery_file.clone())
+    }
+
+    /// Reads the mission's script in the background and shows it when the read finishes.
+    /// Unsaved text or a save in flight keeps the old mission: the caller must ask first.
+    pub(crate) fn open(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {
+        if self.blocks_change(cx) {
             return;
         }
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
-        self.path = Some(path.clone());
+        self.watch_task = None;
         self.changed_disk_text = None;
-        let Some(session) = session else {
-            self.state = PaneState::Empty;
-            cx.notify();
-            return;
-        };
+        self.changed_disk_digest = None;
+        self.save_error = None;
+        let session = source.session.clone();
+        let path = source.path.clone();
+        let recovery_file = source.recovery_file.clone();
+        let mission_file = source.file.clone();
+        self.source = Some(source);
         self.state = PaneState::Loading;
+        self.refresh_sync(window, cx);
         let bg = cx.background_executor().clone();
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = bg.spawn(async move { read_script(&session, &path) }).await;
+            let loaded = bg
+                .spawn(async move {
+                    let result = read_script(&session, &path);
+                    let recovery = recovery_file
+                        .as_ref()
+                        .map(|file| recovery::load(file, &mission_file))
+                        .unwrap_or(Ok(None));
+                    (result, recovery)
+                })
+                .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.apply_loaded(generation, result, window, cx);
+                this.apply_loaded(generation, loaded, window, cx);
             });
         }));
-    }
-
-    fn apply_loaded(
-        &mut self,
-        generation: u64,
-        result: Result<LoadedText, String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if generation != self.generation {
-            return;
-        }
-        match result {
-            Ok(loaded) => {
-                self.disk_text = loaded.text.clone();
-                self.digest = Some(loaded.digest);
-                self.editor
-                    .update(cx, |editor, cx| editor.set_text(&loaded.text, window, cx));
-                self.state = PaneState::Ready;
-            }
-            Err(message) => {
-                self.disk_text.clear();
-                self.digest = None;
-                self.editor
-                    .update(cx, |editor, cx| editor.set_text("", window, cx));
-                self.state = PaneState::Failed(message);
-            }
-        }
-        self.refresh_sync(window, cx);
-        cx.notify();
     }
 
     fn on_editor_event(
@@ -280,84 +271,111 @@ impl ScriptPane {
         cx.emit(ScriptPaneEvent::SaveRequested(intent));
     }
 
-    /// Saves the editor text over the file's last known text, as the user.
-    /// The window passes its session. A Sync and Run emits `SavedForRun` only after the
-    /// save succeeds, so a failed save never starts a run.
-    pub(crate) fn save(
-        &mut self,
-        intent: SaveIntent,
-        session: Option<Arc<ActionSession>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.state != PaneState::Ready {
+    /// Saves the editor text over the file's last known text, through the mission's session.
+    /// A save already running takes this request as its newer one (at most one is kept).
+    /// Every call ends with `SaveFinished`, except a request that waits in the queue.
+    pub(crate) fn save(&mut self, intent: SaveIntent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            self.queued = merge_intent(self.queued, Some(intent));
             return;
         }
-        let (Some(path), Some(session)) = (self.path.clone(), session) else {
+        if self.state != PaneState::Ready {
+            self.save_error = Some(match self.state {
+                PaneState::Unsynchronized => {
+                    "The file changed on disk. Keep the editor text or use the file text first."
+                        .to_string()
+                }
+                _ => "No script is open to save.".to_string(),
+            });
+            self.finish_save(intent, false, cx);
+            return;
+        }
+        let Some(source) = self.source.clone() else {
+            self.finish_save(intent, false, cx);
             return;
         };
         let text = self.editor.read(cx).text(cx).to_string();
         if text == self.disk_text {
-            self.finish_save(intent, cx);
+            self.clear_recovery_then_finish(source.recovery_file, intent, window, cx);
             return;
         }
         if self.disk_text.is_empty() {
-            self.state = PaneState::Failed(
-                "An empty script cannot be saved from the window yet.".to_string(),
-            );
-            cx.notify();
+            self.save_error =
+                Some("An empty script cannot be saved from the window yet.".to_string());
+            self.finish_save(intent, false, cx);
             return;
         }
-        self.generation = self.generation.wrapping_add(1);
-        let generation = self.generation;
+        self.saving = true;
+        self.save_error = None;
         let old_text = self.disk_text.clone();
         let bg = cx.background_executor().clone();
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let outcome = bg
-                .spawn(async move { run_save(&session, &path, old_text, text) })
+                .spawn(async move { recovery_ui::run_save_and_clear(&source, old_text, text) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.apply_save((generation, intent), outcome, window, cx);
+                this.apply_save(intent, outcome, window, cx);
             });
         }));
     }
 
-    /// `ticket` is the save's generation and the user's intent, from `save`.
+    /// Takes the save's outcome. A failed save keeps the editor text editable and shows the
+    /// message. A queued request then runs; otherwise the save reports its result.
     fn apply_save(
         &mut self,
-        ticket: (u64, SaveIntent),
+        intent: SaveIntent,
         outcome: SaveOutcome,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (generation, intent) = ticket;
-        if generation != self.generation {
-            return;
-        }
-        match outcome {
-            SaveOutcome::Saved { text, digest } => {
+        self.saving = false;
+        self.task = None;
+        let queued = self.queued.take();
+        let ok = match outcome {
+            SaveOutcome::Saved {
+                text,
+                digest,
+                recovery_warning,
+            } => {
                 self.disk_text = text;
                 self.digest = Some(digest);
                 self.state = PaneState::Ready;
-                self.finish_save(intent, cx);
+                self.save_error = recovery_warning.map(|_| {
+                    "Script saved, but saved recovery text could not be cleared.".to_string()
+                });
+                true
             }
-            SaveOutcome::Changed { disk } => {
+            SaveOutcome::Changed { disk, digest } => {
                 self.changed_disk_text = Some(disk);
+                self.changed_disk_digest = Some(digest);
                 self.state = PaneState::Unsynchronized;
+                self.save_error = None;
+                false
             }
             SaveOutcome::Failed(message) => {
-                self.state = PaneState::Failed(message);
+                self.save_error = Some(message);
+                false
             }
-        }
+        };
         self.refresh_sync(window, cx);
+        match queued {
+            Some(next) => {
+                let carry = (ok && intent == SaveIntent::SyncAndRun).then_some(intent);
+                let next = merge_intent(Some(next), carry).unwrap_or(next);
+                self.save(next, window, cx);
+            }
+            None => self.finish_save(intent, ok, cx),
+        }
         cx.notify();
     }
 
-    /// Runs the event that follows a successful or unneeded save.
-    fn finish_save(&mut self, intent: SaveIntent, cx: &mut Context<Self>) {
-        if intent == SaveIntent::SyncAndRun {
+    /// Emits the save's end: a run request after a good save, then the result.
+    fn finish_save(&mut self, intent: SaveIntent, ok: bool, cx: &mut Context<Self>) {
+        if ok && intent == SaveIntent::SyncAndRun {
             cx.emit(ScriptPaneEvent::SavedForRun);
         }
+        cx.emit(ScriptPaneEvent::SaveFinished(ok));
+        cx.notify();
     }
 
     /// Unsynchronized: keep the editor text. The file text becomes the base for the next
@@ -368,6 +386,7 @@ impl ScriptPane {
         }
         if let Some(disk) = self.changed_disk_text.take() {
             self.disk_text = disk;
+            self.digest = self.changed_disk_digest.take();
         }
         self.state = PaneState::Ready;
         self.refresh_sync(window, cx);
@@ -385,6 +404,7 @@ impl ScriptPane {
         self.editor
             .update(cx, |editor, cx| editor.set_text(&disk, window, cx));
         self.disk_text = disk;
+        self.digest = self.changed_disk_digest.take();
         self.state = PaneState::Ready;
         self.refresh_sync(window, cx);
         cx.notify();
@@ -410,43 +430,25 @@ impl ScriptPane {
     }
 }
 
-/// Runs on the background thread. Writes the editor text over the file's last known text.
-fn run_save(session: &ActionSession, path: &str, old_text: String, text: String) -> SaveOutcome {
-    let args = json!({
-        "path": path,
-        "old_text": old_text.clone(),
-        "new_text": text.clone(),
-    });
-    match session.run_as_user("script.edit", args) {
-        Ok(ActionOutput::ScriptEdit { after_digest, .. }) => SaveOutcome::Saved {
-            text,
-            digest: after_digest,
-        },
-        Ok(_) => SaveOutcome::Failed("The save returned an unexpected reply.".to_string()),
-        Err(err) => match read_script(session, path) {
-            Ok(disk) if disk.text != old_text => SaveOutcome::Changed { disk: disk.text },
-            Ok(_) => SaveOutcome::Failed(err.to_string()),
-            Err(read_err) => SaveOutcome::Failed(read_err),
-        },
-    }
-}
-
 impl Render for ScriptPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some((path, session)) = self.pending_open.take() {
-            match path {
-                Some(path) => self.open(path, session, window, cx),
+        if !self.blocks_change(cx)
+            && let Some(source) = self.pending_open.take()
+        {
+            match source {
+                Some(source) => self.open(source, window, cx),
                 None => self.show_empty(window, cx),
             }
         }
-        let message = match &self.state {
-            PaneState::Empty => "No mission is open.".to_string(),
-            PaneState::Loading => "Loading the script...".to_string(),
-            PaneState::Ready => String::new(),
-            PaneState::Unsynchronized => {
+        let message = match (&self.save_error, &self.state) {
+            (Some(error), _) => error.clone(),
+            (None, PaneState::Empty) => "No mission is open.".to_string(),
+            (None, PaneState::Loading) => "Loading the script...".to_string(),
+            (None, PaneState::Ready) => String::new(),
+            (None, PaneState::Unsynchronized) => {
                 "The file changed on disk. Keep the editor text or use the file text.".to_string()
             }
-            PaneState::Failed(message) => message.clone(),
+            (None, PaneState::Failed(message)) => message.clone(),
         };
         let theme = cx.theme();
         let choice = (self.state == PaneState::Unsynchronized).then(|| {

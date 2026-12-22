@@ -1,0 +1,34 @@
+//! Small state checks shared by script loading, prompts, and runs.
+
+use std::path::Path;
+
+use gpui_kit::App;
+
+use super::{PaneState, ScriptPane};
+
+impl ScriptPane {
+    /// True when the editor text differs from the file text the pane holds.
+    pub(crate) fn is_dirty(&self, cx: &App) -> bool {
+        self.editor.read(cx).text(cx).as_ref() != self.disk_text
+    }
+
+    /// True while a save runs on a background thread.
+    pub(crate) fn is_saving(&self) -> bool {
+        self.saving
+    }
+
+    /// A run may start only after the displayed text belongs to this mission.
+    pub(crate) fn shows_mission(&self, path: &str, file: &Path) -> bool {
+        self.pending_open.is_none()
+            && self.state == PaneState::Ready
+            && self
+                .source
+                .as_ref()
+                .is_some_and(|source| source.path == path && source.file == file)
+    }
+
+    /// True when the mission must not change: unsaved text, or a save in flight.
+    pub(crate) fn blocks_change(&self, cx: &App) -> bool {
+        self.saving || self.is_dirty(cx)
+    }
+}
