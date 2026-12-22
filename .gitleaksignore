@@ -1,0 +1,3 @@
+# Made-up keys used by tests. Each line exempts one finding in one commit.
+25037a710c7c4c3f88294e496f5b90f474cff41f:crates/providers/tests/settings_guards.rs:generic-api-key:100
+25037a710c7c4c3f88294e496f5b90f474cff41f:crates/providers/tests/connection_test.rs:generic-api-key:156

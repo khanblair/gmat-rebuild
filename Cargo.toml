@@ -8,6 +8,7 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 anyhow = "1"
 libc = "0.2"
 rustix = { version = "1.1", features = ["fs"] }

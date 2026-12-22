@@ -8,6 +8,7 @@ license.workspace = true
 engine-protocol = { path = "../engine-protocol" }
 gpui-kit.workspace = true
 ui = { path = "../ui" }
+image.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }

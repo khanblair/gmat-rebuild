@@ -383,6 +383,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "ui",
+ "viz",
 ]
 
 [[package]]
@@ -8232,6 +8233,7 @@ version = "0.1.0"
 dependencies = [
  "engine-protocol",
  "gpui-kit",
+ "image",
  "ui",
 ]
 

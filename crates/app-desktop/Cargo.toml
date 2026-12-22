@@ -10,15 +10,16 @@ futures.workspace = true
 gpui-kit.workspace = true
 ui = { path = "../ui" }
 app-core = { path = "../app-core" }
+engine-protocol = { path = "../engine-protocol" }
 mcp = { path = "../mcp" }
 providers = { path = "../providers" }
+viz = { path = "../viz" }
 serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 engine-client = { path = "../engine-client" }
-engine-protocol = { path = "../engine-protocol" }
 futures.workspace = true
 
 [lints]
