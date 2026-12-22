@@ -16,35 +16,35 @@ gmat-rebuild/
   AGENTS.md             rules every AI agent follows
   CLAUDE.md             the lead agent's build loop; imports AGENTS.md
   .agents/, .worktrees/ (planned) task briefs (committed); worker logs and checkouts (ignored)
-  Cargo.toml            (planned) Rust workspace
-  Cargo.lock            (planned) exact versions, committed
-  rust-toolchain.toml   (planned) pinned Rust version
+  Cargo.toml            Rust workspace
+  Cargo.lock            exact versions, committed
+  rust-toolchain.toml   pinned Rust version
   deny.toml             (planned) dependency and licence rules
-  .env.example          (planned) names of test-only variables, no values
+  .env.example          names of test-only variables, no values
   .gitignore            ignored files
   LICENSE, NOTICE       Apache 2.0 and notices
   README.md             public front page
-  .githooks/            (planned) commit size check
+  .githooks/            commit size check
   .cache/               downloads, ignored by git
   spikes/               (planned) throwaway experiments, each its own workspace
   SECURITY.md           (planned) how to report; links docs/security.md
-  crates/               (planned) Rust code
+  crates/               Rust code
   engine-host/          (planned) C++ program that loads GMAT
   engine-plugins/       (planned) our GMAT plugins
   third_party/gmat/     (planned) NASA source at R2026a, fetched by script, never committed or edited
   assets/               (planned) icons, fonts, theme file
-  scripts/              (planned) fetch, build, parity and lint scripts
+  scripts/              hook test; (planned) fetch, build, parity and lint
   .github/workflows/    (planned) CI checks
   tests/                (planned) parity, agent evaluation, end to end
   mobile/               (planned, v2) phone app
   docs/                 project documents
 ```
 
-## Rust crates (planned)
+## Rust crates (only app-cli exists)
 
 ```text
 crates/
-  app-cli/              binary: command line runs
+  app-cli/              binary: command line runs (only --version so far)
   app-desktop/          binary: startup, windows, menus
     src/main.rs         entry point
     src/panels/         resources, mission, output, agent, messages

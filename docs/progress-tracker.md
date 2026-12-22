@@ -34,8 +34,9 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 
 | ID | Owner | Status | Note |
 | --- | --- | --- | --- |
-| P0-01 | lead, Codex | In progress | Repository first, then the skeleton |
-| P0-06 | lead | In progress | Downloads running |
+| P0-01 | lead, Codex | Done | Public repository, workspace, 15-file hook; both workers build offline |
+| P0-06 | lead | In progress | Source and libraries unpacked and checksummed; Mac package downloading |
+| P0-12 | agy (Sonnet) | In progress | First run stopped on a refused command; restarts with Rust 1.100.1 |
 
 ## Decisions log
 
@@ -55,6 +56,8 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | 2026-12-22 | Subagents are Codex, `agy` or Haiku only, at most 5 at once; a tool out of usage hands over to the other, then Haiku | Owner | CLAUDE.md |
 | 2026-12-22 | `agy` may run Claude Sonnet 5.5 for hard tasks; Claude Code subagents stay Haiku only | Owner | CLAUDE.md |
 | 2026-12-22 | A release workflow publishes downloads; the README and repository About describe the project with topics | Owner | build plan |
+| 2026-12-22 | Rust 1.100.1 | GPUI Kit does not compile on 1.99 | development, library docs |
+| 2026-12-22 | At most three worktrees at once, removed after merge | Owner: they use disk | CLAUDE.md |
 | 2026-12-22 | App operations are called "actions" | "Command" already means a GMAT mission step | all |
 
 ## Standing approvals
@@ -67,10 +70,9 @@ Given by the owner on 2026-12-22:
 - Homebrew `swig`, `gcc` and `ninja`.
 - `agy` may run `cargo`, `cmake`, `ls`, `cat`, `grep` and `rg` during a task.
 
-Waiting for the owner's yes:
-
 - `cspice.tar.Z` (42 MB, NASA NAIF) and `xerces-c-3.2.2.tar.gz` (7 MB, Apache archive).
-- Apple's Metal Toolchain, which GPUI needs to build (`xcodebuild -downloadComponent MetalToolchain`).
+- Rust 1.100.1 through `rustup`.
+- Provider keys: the owner puts them in `.env` (ignored by git), names in `.env.example`.
 
 ## For the owner to check
 
@@ -108,6 +110,7 @@ Nothing yet.
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
+| 2026-12-22 | AI agent with owner | Owner said start. Public repository, workspace skeleton, hook; GMAT source, Xerces and CSPICE fetched | Spikes P0-12 and P0-09, checks P0-02 to P0-05 |
 | 2026-12-22 | AI agent with owner | Research; 15 documents written; open stand-ins for private solvers tried on R2025a; no code | Owner reviews docs and answers Q1, Q2; then P0-01 |
 | 2026-12-22 | AI agent with owner | Added `AGENTS.md` and `CLAUDE.md`; trial runs of Codex and `agy` commands passed; Q2 answered | Owner reads the agent files, then says start; P0-01 |
 

@@ -1,6 +1,6 @@
 # Development
 
-No code exists yet. Every command marked `(planned)` is confirmed or replaced in phase P0.
+Only the workspace skeleton exists. Every command marked `(planned)` is confirmed or replaced in phase P0.
 
 ## Required tools
 
@@ -8,7 +8,7 @@ No code exists yet. Every command marked `(planned)` is confirmed or replaced in
 | --- | --- | --- | --- |
 | macOS | 14.5 (proposed, from GMAT's build settings) | `sw_vers` | 27.3 |
 | Xcode | 27 (proposed) | `xcodebuild -version` | 27.0 |
-| Rust | 1.99 | `rustc --version` | 1.99.1 |
+| Rust | 1.100.1 (GPUI Kit needs 1.100) | `rustc --version` in the repository | installed |
 | CMake | 3.19 | `cmake --version` | 4.3.2 |
 | SWIG | 4.4.1, only for GMAT's Python or Java API | `swig -version` | not installed |
 | gfortran | for IPOPT's linear solver (P6) and MSISE-86 | `gfortran --version` | not installed |
@@ -22,7 +22,7 @@ The R2026a Mac package on SourceForge is named `gmat-mac-x64`. If it is Intel on
 
 ## First-time setup (planned)
 
-1. Clone the repository.
+1. Clone the repository, then turn on the commit hook: `git config core.hooksPath .githooks` (check it with `sh scripts/test-commit-hook`).
 2. `scripts/fetch-deps` downloads GMAT R2026a and native libraries and checks SHA-256.
 3. `scripts/build-engine` builds GMAT with `GMAT_INCLUDE_GUI=OFF`, then the engine host. Expect a long first build.
 4. `cargo build`

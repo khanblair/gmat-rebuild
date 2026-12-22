@@ -20,6 +20,11 @@ You lead the build. Workers write the code; you plan, brief, review, verify, com
 - At most 5 subagent sessions run at once, all kinds counted together (this overrides the global limit of 4). Workers start none of their own. Tasks running at the same time share no files.
 - The split between Codex and `agy` is a starting guess. Change it when results say so.
 
+## Worktrees
+
+- One worktree per running code task, at most three at once, because each build folder takes gigabytes. Reviews and read-only work use none.
+- Remove a worktree and its build folder as soon as its pull request merges or the task is dropped. Check free disk before adding one.
+
 ## Build loop
 
 For code search use `codebase-memory-mcp`; in this project it overrides rules that name another graph tool.
@@ -58,7 +63,7 @@ Haiku: the Agent tool with `model: "haiku"`, told to work in `.worktrees/<id>` w
 
 ## Review
 
-- Treat exit codes and worker reports as unproven: `agy` can exit 0 and print nothing after a refused tool. Judge by `git status` and `git diff` in the worktree.
+- Treat exit codes and worker reports as unproven: `agy` exits 0 with `status: SUCCESS` after a refused tool. A `denied_actions` entry in its JSON means the run stopped early: resume it and name the allowed commands. Its briefs say: no `sed`, `head`, `find`, pipes or chained commands. Judge by `git status` and `git diff` in the worktree.
 - Check that only listed files changed, and that there is no new dependency, secret, weakened test or loosened tolerance.
 - Run the checks yourself, walk each "done when" line, and run the feature.
 - For the engine seam, agent permissions, file or process handling and numerics, also have a second worker review the diff read-only (`codex exec -s read-only`, `agy --mode plan`, or Haiku), then confirm each finding yourself.
