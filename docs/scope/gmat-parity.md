@@ -60,7 +60,7 @@ Counts match the 59 resource pages in R2026a `docs/help/html/RefGuide.html`. Eve
 
 Spacecraft navigation fields used by estimation are part of Spacecraft.
 
-Plugin-registered model types without standalone RefGuide resource pages (seen in `plugins/` factories): `NRLMSISE00` (`libMsise00`, enabled), `SPICESGP4` (`thinksys/libTLEPropagator`, enabled), `PrinceDormand853` (`libProductionPropagators`, enabled), `BulirschStoer` (`libExtraPropagators`, alpha), `PolyhedronGravityModel` (`libPolyhedronGravity`, alpha), `ExternalModel` (`libExternalForceModel_py312`, alpha, Python-dependent), `DataCallback` (`DataCallbackPlugin`, CMake default `OFF`), and `GeometricRange`/`GeometricRangeRate`/`GeometricAzEl`/`GeometricRADec` (`GeometricMeasurementPlugin`, CMake default `OFF`). `libOVtoOFI` also registers `OrbitView`, `Enhanced3DView`, `OpenGLPlot`, and internal `OpenFramesView`.
+Plugin-registered model types without standalone RefGuide resource pages (seen in `plugins/` factories): `NRLMSISE00` (`libMsise00`, enabled), `SPICESGP4` (`thinksys/libTLEPropagator`, enabled), `PrinceDormand853` (`libProductionPropagators`, enabled), `BulirschStoer` (`libExtraPropagators`, alpha), `PolyhedronGravityModel` (`libPolyhedronGravity`, alpha), `ExternalModel` (`libExternalForceModel_py312`, alpha, Python-dependent), `DataCallback` (`DataCallbackPlugin`, CMake default `OFF`), and `GeometricRange`/`GeometricRangeRate`/`GeometricAzEl`/`GeometricRADec` (`GeometricMeasurementPlugin`, CMake default `OFF`). `libOVtoOFI` also registers `OrbitView`, `Enhanced3DView`, `OpenGLPlot` and `OpenFramesView`. The samples also create `OpenFramesView`, `OpenFramesVector` and `OpenFramesSensorMask`, which have no page of their own.
 
 ## Commands (38)
 
@@ -98,22 +98,22 @@ Stand-in check, 2026-12-22, **stock R2025a** (not re-run on R2026a) with VF13ad 
 
 ### Which samples need them
 
-Checked on 2026-12-22 for task P0-14 (question Q5). The counts come from reading the 162 sample scripts of the stock R2026a Mac package with comments removed. They are not a load test of every sample.
+Checked on 2026-12-22 for task P0-14 (question Q5). The counts come from reading the 162 sample scripts of the stock R2026a Mac package with comments removed. They are not a load test of every sample. Each of the 67 resource types the samples create was also tried on its own in our native build and in stock: ours lacks exactly four that stock has, `OpenFramesInterface`, `OpenFramesView`, `OpenFramesVector` and `OpenFramesSensorMask`. Commands were not checked this way.
 
 | A sample needs | Samples |
 | --- | --- |
-| `OpenFramesInterface` | 98 |
+| Any OpenFrames type (`OpenFramesInterface` 98, `OpenFramesView` 97, `OpenFramesVector` 8, `OpenFramesSensorMask` 1) | 98 |
 | VF13ad or SNOPT | 16 |
 | Optimal control (`Trajectory`, `EMTGSpacecraft`) | 9 |
 | MATLAB or Python calls | 5 |
 | None of the above | 53 |
-| None of the above except `OpenFramesInterface` | 132 |
+| None of the above except OpenFrames types | 132 |
 
 Tested with our native build: a script that creates an `OpenFramesInterface` does not load at all without a provider ("unknown object type"). With NASA's prebuilt `libOpenFramesInterface` and `libOVtoOFI` plugins, and the stock app's libraries beside them (wxWidgets among them), the unchanged Hohmann sample loads, runs and converges. OpenFramesInterface is Apache 2.0, from Emergent Space Technologies (`README_OpenFramesInterface.txt` in the package); its source is not in GMAT's archive.
 
 | Plugin | Can a prebuilt one load in our build | Plan |
 | --- | --- | --- |
-| OpenFramesInterface, OVtoOFI | Yes, tested; it needs the stock app's window libraries | Our own resource with the same type name and fields that feeds our 3D view, with no window libraries (proposed, task P1-13) |
+| OpenFramesInterface, OVtoOFI | Yes, tested; it needs the stock app's window libraries | Our own resources with the same four type names and fields that feed our 3D view, with no window libraries (proposed, task P1-13) |
 | SNOPT, VF13ad, CSALT, EMTG models, MarsGRAM, MSISE-86 | No: the stock package holds no such files | As in the table above |
 | MATLAB interface, FminconOptimizer | Not tested: needs a MATLAB licence | The user supplies MATLAB |
 | Python interface | Not tested: our build leaves it out, and it needs a Python 3.12 framework | P5 |

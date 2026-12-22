@@ -61,7 +61,7 @@ Goal: features F1 to F4 and F10 to F12. Depends on: P0.
 | P1-10 | Pre-run check | Hostile fixtures are classed `external` |
 | P1-11 | MCP server and bridge | An MCP client runs a mission and reads results in `ask` mode |
 | P1-12 | Command line runs | A mission runs with no window |
-| P1-13 | Our own `OpenFramesInterface` resource, so the 98 GMAT samples that create it load | Such a sample loads and runs, and saving the script keeps its settings |
+| P1-13 | Our own `OpenFramesInterface`, `OpenFramesView`, `OpenFramesVector` and `OpenFramesSensorMask` resources, so the 98 GMAT samples that create them load | Samples using each of the four load and run, and saving the script keeps their settings |
 
 ## P2 to P6
 
