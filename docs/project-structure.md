@@ -29,11 +29,11 @@ gmat-rebuild/
   spikes/               throwaway experiments, each its own workspace
   SECURITY.md           (planned) how to report; links docs/security.md
   crates/               Rust code
-  engine-host/          (planned) C++ program that loads GMAT
+  engine-host/          build notes and patches; (planned) C++ program that loads GMAT
   engine-plugins/       (planned) our GMAT plugins
-  third_party/gmat/     (planned) NASA source at R2026a, fetched by script, never committed or edited
+  third_party/gmat/     NASA source at R2026a, fetched by script, never committed or edited
   assets/               (planned) icons, fonts, theme file
-  scripts/              commit size check and CI tests; (planned) fetch, build, parity, lint
+  scripts/              commit size check, CI tests, packaging, fetch, engine build and smoke test; (planned) parity, lint
   .github/workflows/    CI checks
   tests/                (planned) parity, agent evaluation, end to end
   mobile/               (planned, v2) phone app

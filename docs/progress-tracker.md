@@ -39,9 +39,9 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-01 | lead, Codex | Done | Public repository, workspace, 15-file hook; both workers build offline |
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
 | P0-06 | lead | In progress | Mac package verified (NASA signed, notarized, universal); stock Hohmann converges; parity list recheck next |
-| P0-09 | Codex | In progress | Trial configure passed on arm64; scripts and first native build running |
+| P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
-| P0-16 | Codex, lead | In review | `release.yml` and `scripts/package-release`; manual dry run after merge |
+| P0-16 | Codex, lead | Done | `release.yml` and `scripts/package-release`; manual dry run passed, nothing published |
 
 ## Decisions log
 
@@ -64,6 +64,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | 2026-12-22 | Rust 1.100.1 | GPUI Kit does not compile on 1.99 | development, library docs |
 | 2026-12-22 | At most three worktrees at once, removed after merge | Owner: they use disk | CLAUDE.md |
 | 2026-12-22 | Frame budget counts late frames (over 25 ms, at most 1 in 100) and paint time (8 ms) | Owner; a 16.7 ms p99 cannot be met on a 60 Hz screen | overview, architecture, build plan |
+| 2026-12-22 | Build the engine with floating-point contraction on (compiler default) | Stock arm64 uses fused multiply-add; with it off, results differ | engine host |
 | 2026-12-22 | App operations are called "actions" | "Command" already means a GMAT mission step | all |
 
 ## Standing approvals
@@ -110,12 +111,13 @@ Given by the owner on 2026-12-22:
 | --- | --- | --- | --- |
 | 2026-12-22 | `agy` shell commands can reach the network and read files outside the work folder (both confirmed) | Medium | Accepted by owner; keys never given to workers |
 | 2026-12-22 | Mission scripts can run external code and write anywhere; no sandbox decided | High | Open, P0-11 |
-| 2026-12-22 | GMAT's dependency download script: no checksum step seen | Medium | Open, P0-09 |
+| 2026-12-22 | GMAT's dependency download script: no checksum step seen | Medium | Closed: not used; `scripts/fetch-deps` checks SHA-256 |
 
 ## Session log
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
+| 2026-12-22 | AI agent with owner | Engine builds natively from checksummed downloads and matches stock on the Hohmann run; release dry run passed | P0-04 review; P0-06 parity list; P0-07 baseline |
 | 2026-12-22 | AI agent with owner | CI merged and green on GitHub; 3D spike passed under a new frame budget; release workflow written; engine builds natively (in review) | Merge P0-09; P0-06 parity list; P0-03 to P0-05 |
 | 2026-12-22 | AI agent with owner | Owner said start. Public repository, workspace skeleton, hook; GMAT source, Xerces and CSPICE fetched | Spikes P0-12 and P0-09, checks P0-02 to P0-05 |
 | 2026-12-22 | AI agent with owner | Research; 15 documents written; open stand-ins for private solvers tried on R2025a; no code | Owner reviews docs and answers Q1, Q2; then P0-01 |

@@ -58,6 +58,14 @@ accepts either this output or a stock GMAT folder through `GMAT_ENGINE_DIR`.
 It copies the selected folder to a temporary directory, removes the
 OpenFrames-only objects from a copy of `Ex_HohmannTransfer.script`, adds a
 report after the last maneuver, and requires both `Mission run completed.` and
-`The Targeter converged!` in `GmatLog.txt`. The report remains at
+`The Targeter converged!` in `GmatLog.txt`. It also fails when the log or the
+console says a solver did not converge, because GMAT exits 0 then. The report remains at
 `build/engine/smoke/hohmann-smoke.report`, or at the path in
 `GMAT_SMOKE_REPORT`.
+
+## Against stock GMAT
+
+On the first dev Mac the Hohmann report from this build is identical, in every
+printed digit, to the report from the stock R2026a package. That is one
+mission. The comparison over all samples is task P0-07. With floating-point
+contraction turned off the values differed in the tenth digit.
