@@ -2,7 +2,7 @@
 
 Question: can one GPUI window hold a code editor and a 3D view of 100,000 points with a 99th percentile frame time of at most 16.7 ms on an Apple M3? How should the 3D view be drawn (Q4 in the progress tracker)?
 
-**Status: measured once, not met.** All three routes hold 60 Hz at the median with 100,000 points. The 99th percentile is over 16.7 ms in every route, by 0.18 ms in the best one. The run was on battery in Low Power Mode on a 60 Hz display, so repeat it on mains power with Low Power Mode off before deciding Q4. See Results.
+**Status: measured.** All three routes hold 60 Hz with 100,000 points and the editor open, and with Low Power Mode off no refresh was missed. The 99th percentile interval is still 0.07 to 0.58 ms over the written budget of 16.7 ms, which is timer jitter on a 60 Hz display. See Results and About the budget.
 
 ## Run it
 
@@ -88,6 +88,17 @@ Why B should fit. The CPU draws all points into one buffer (a few hundred thousa
 | quads | 16.69 | 19.54 | 20.50 | 7.60 | over by 2.84 |
 
 One run per route, so a difference of a few tenths is noise.
+
+Second run, same day and window, Low Power Mode off, still on battery, focused:
+
+| Route | p50 ms | p99 ms | max ms | Our paint code p99 ms | Against 16.7 ms |
+| --- | --- | --- | --- | --- | --- |
+| image, run 1 | 16.66 | 16.78 | 17.12 | 5.84 | over by 0.08 |
+| image, run 2 | 16.66 | 16.78 | 16.97 | 5.97 | over by 0.08 |
+| quads | 16.67 | 16.77 | 16.81 | 4.46 | over by 0.07 |
+| image, `--raster-scale 1` | 16.66 | 17.28 | 17.32 | 4.42 | over by 0.58 |
+
+No frame in any run came late: the longest interval was 17.32 ms, so no refresh was missed in about 4800 frames. What is over the budget is timer jitter around the 16.67 ms refresh period.
 
 ## Frame caps found while measuring
 
