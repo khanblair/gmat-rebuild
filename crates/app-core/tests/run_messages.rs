@@ -13,7 +13,9 @@ use app_core::audit::{AuditLog, RotationConfig};
 use app_core::run_log::{MAX_LOG_BYTES, MAX_LOG_LINE_CHARS, MAX_LOG_LINES, RunMessages};
 use app_core::run_registry::{LaunchedRun, RunControl, RunLaunchError, RunLauncher};
 use engine_client::{LaunchConfig, RunEnd, RunEvent};
-use engine_protocol::{EndStatus, LogFrame};
+use engine_protocol::{
+    EndStatus, LogFrame, SolverProgressFrame, SolverProgressState, SolverProgressVariable,
+};
 use futures::SinkExt;
 use futures::channel::mpsc::{self, Sender};
 use serde_json::json;
@@ -133,6 +135,31 @@ fn send_log(launcher: &FakeLauncher, run_index: usize, text: &str) {
         run_index,
         RunEvent::Log(LogFrame {
             text: text.to_string(),
+        }),
+    );
+}
+
+fn send_progress(launcher: &FakeLauncher, run_index: usize, iteration: u64) {
+    send_event(
+        launcher,
+        run_index,
+        RunEvent::SolverProgress(SolverProgressFrame {
+            name: "DC".to_owned(),
+            solver_type: "DifferentialCorrector".to_owned(),
+            iteration,
+            state: SolverProgressState::CheckingRun,
+            is_final: false,
+            status: None,
+            variables: vec![SolverProgressVariable {
+                name: "x".to_owned(),
+                value: iteration as f64,
+            }],
+            goals: Vec::new(),
+            objective: None,
+            variables_truncated: false,
+            goals_truncated: false,
+            names_truncated: false,
+            frames_dropped: false,
         }),
     );
 }
@@ -363,6 +390,96 @@ fn only_the_newest_eight_ended_runs_keep_their_messages() {
         let expected = format!("run {index}");
         assert_eq!(texts(&read), [expected.as_str()]);
     }
+}
+
+#[test]
+fn progress_is_available_from_the_panel_read_and_run_status() {
+    let env = TestEnv::new("progress-read");
+    env.write_file_m();
+    let launcher = FakeLauncher::default();
+    let session = session(&env, &launcher);
+    let agent = session.agent_handle();
+    let run_id = start_run(&session, &agent);
+
+    send_progress(&launcher, 0, 1);
+    send_progress(&launcher, 0, 2);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let read = session.run_progress(&run_id).expect("read progress");
+        if read
+            .solvers
+            .first()
+            .is_some_and(|solver| solver.frames.len() == 2)
+        {
+            assert_eq!(read.solvers[0].frames[1].iteration, 2);
+            break;
+        }
+        assert!(Instant::now() < deadline, "progress did not arrive");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let CallOutcome::Completed {
+        output: ActionOutput::RunStatus { record, .. },
+    } = agent
+        .call("run.status", json!({ "run_id": run_id }))
+        .expect("status")
+    else {
+        panic!("expected run status");
+    };
+    assert!(record.solver_progress.solvers.is_empty());
+    assert_eq!(record.solver_progress_summary[0].frames_kept, 2);
+    let CallOutcome::Completed {
+        output: ActionOutput::RunList(list),
+    } = agent.call("run.list", json!({})).expect("run list")
+    else {
+        panic!("expected run list");
+    };
+    assert_eq!(list.runs[0].solver_progress[0].frames_kept, 2);
+    let progress = read_progress_pages(&agent, &run_id);
+    assert_eq!(progress.solvers[0].frames.len(), 2);
+    assert!(
+        agent
+            .call("results.progress", json!({"run_id": run_id, "limit": 0}))
+            .is_err()
+    );
+    let over = 256 * 1024 + 1;
+    assert!(
+        agent
+            .call("results.progress", json!({"run_id": run_id, "limit": over}))
+            .is_err()
+    );
+    let audit = std::fs::read_to_string(&env.audit_path).expect("audit log");
+    assert!(audit.contains("results.progress"));
+    end_run(&launcher, 0);
+    wait_until_ended(&agent, &run_id);
+}
+
+fn read_progress_pages(agent: &ActionHandle, run_id: &str) -> app_core::run_progress::RunProgress {
+    let mut offset = 0;
+    let mut text = String::new();
+    loop {
+        let CallOutcome::Completed {
+            output: ActionOutput::ResultsProgress(page),
+        } = agent
+            .call(
+                "results.progress",
+                json!({ "run_id": run_id, "limit": 20, "offset": offset }),
+            )
+            .expect("progress page")
+        else {
+            panic!("expected progress page");
+        };
+        assert!(page.text.len() <= 20);
+        text.push_str(&page.text);
+        match page.next_offset {
+            Some(next) => {
+                assert!(next > offset);
+                offset = next;
+            }
+            None => break,
+        }
+    }
+    serde_json::from_str(&text).expect("JSON pages join")
 }
 
 impl TestEnv {

@@ -72,6 +72,49 @@ fn fixtures_end_with_the_expected_outcome() {
 }
 
 #[test]
+#[ignore = "requires GMAT_HOST and GMAT_ENGINE and runs the engine under sandbox-exec"]
+fn solver_progress_loop_reports_each_pass_and_final_frame() {
+    let host_bin = PathBuf::from(env::var("GMAT_HOST").expect("GMAT_HOST must be set"));
+    let engine_dir = PathBuf::from(env::var("GMAT_ENGINE").expect("GMAT_ENGINE must be set"));
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/solver-progress-loop.script");
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock is after 1970")
+        .as_nanos();
+    let workspace = env::temp_dir().join(format!("gmat-live-progress-{nanos}"));
+    fs::create_dir_all(&workspace).expect("create workspace");
+    let workspace = fs::canonicalize(&workspace).expect("canonical workspace");
+    fs::copy(&fixture, workspace.join("solver-progress-loop.script")).expect("copy fixture");
+
+    let store = RunStore::open(&workspace).expect("open store");
+    let prepared = store
+        .create("solver-progress-loop.script")
+        .expect("create run");
+    let config = LaunchConfig::new(
+        host_bin,
+        engine_dir,
+        prepared.mission_path.clone(),
+        prepared.output_dir.clone(),
+        true,
+    );
+    let tracker = Mutex::new(RunTracker::new(prepared.record, prepared.facts));
+    let (host, receiver) = RunHost::spawn(&config).expect("spawn run host");
+    host.run().expect("send run");
+    let record = follow(receiver, &tracker, &store).expect("follow run");
+    drop(host);
+    let _ = fs::remove_dir_all(&workspace);
+
+    let solver = &record.solver_progress.solvers[0];
+    assert!(!solver.frames.is_empty(), "expected solver progress events");
+    assert_eq!(
+        solver.frames.iter().filter(|frame| frame.is_final).count(),
+        2,
+        "expected one final frame for each loop pass"
+    );
+}
+
+#[test]
 fn fixture_list_matches_the_fixture_folder() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
     for (name, _) in FIXTURES {

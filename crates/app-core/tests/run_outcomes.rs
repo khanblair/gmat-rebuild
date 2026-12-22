@@ -9,7 +9,8 @@ use app_core::runs::{
 use app_core::script_facts::ScriptFacts;
 use engine_client::{RunEnd, RunEvent};
 use engine_protocol::{
-    EndStatus, LoadErrorFrame, ReadyFrame, RunState as HostState, RunStateFrame, SolverResultFrame,
+    EndStatus, LoadErrorFrame, ReadyFrame, RunState as HostState, RunStateFrame,
+    SolverProgressFrame, SolverProgressState, SolverProgressVariable, SolverResultFrame,
     SolverSource, SolverStatus,
 };
 
@@ -42,6 +43,27 @@ fn solver(name: &str, status: SolverStatus) -> RunEvent {
         name: name.to_string(),
         status,
         source: SolverSource::EngineStatus,
+    })
+}
+
+fn progress(iteration: u64) -> RunEvent {
+    RunEvent::SolverProgress(SolverProgressFrame {
+        name: "DC".to_string(),
+        solver_type: "DifferentialCorrector".to_string(),
+        iteration,
+        state: SolverProgressState::CheckingRun,
+        is_final: false,
+        status: None,
+        variables: vec![SolverProgressVariable {
+            name: "TOI.Element1".to_string(),
+            value: iteration as f64,
+        }],
+        goals: Vec::new(),
+        objective: None,
+        variables_truncated: false,
+        goals_truncated: false,
+        names_truncated: false,
+        frames_dropped: false,
     })
 }
 
@@ -169,6 +191,71 @@ fn failure_past_result_cap_still_counts() {
     assert_eq!(run.record().solver_results.len(), MAX_SOLVER_RESULTS);
     assert_eq!(run.record().solver_results_dropped, 1);
     assert_eq!(outcome(&run), Some(RunOutcome::NotConverged));
+}
+
+#[test]
+fn solver_progress_keeps_first_and_newest_frames() {
+    let mut run = tracker(TARGET);
+    for iteration in 1..=10 {
+        run.apply(&progress(iteration));
+    }
+
+    let snapshot = run.snapshot();
+    let solver = &snapshot.solver_progress.solvers[0];
+    assert_eq!(
+        solver.frames.len(),
+        app_core::run_progress::MAX_SOLVER_PROGRESS_FRAMES
+    );
+    assert_eq!(solver.frames[0].iteration, 1);
+    assert_eq!(solver.frames.last().unwrap().iteration, 10);
+    assert_eq!(solver.dropped, 2);
+    assert_eq!(run.progress(), snapshot.solver_progress);
+    assert!(run.record().solver_progress.solvers.is_empty());
+}
+
+#[test]
+fn progress_eviction_preserves_final_frames_from_each_pass() {
+    let mut run = tracker(TARGET);
+    for iteration in 1..=12 {
+        let mut event = progress(iteration);
+        if let RunEvent::SolverProgress(frame) = &mut event {
+            frame.is_final = iteration == 3 || iteration == 7 || iteration == 12;
+            frame.status = frame.is_final.then_some(SolverStatus::Converged);
+        }
+        run.apply(&event);
+    }
+    let solver = &run.progress().solvers[0].clone();
+    let finals: Vec<_> = solver
+        .frames
+        .iter()
+        .filter(|frame| frame.is_final)
+        .map(|frame| frame.iteration)
+        .collect();
+    assert_eq!(finals, [3, 7, 12]);
+    assert_eq!(solver.frames[0].iteration, 1);
+    assert_eq!(solver.dropped, 4);
+    assert_eq!(run.progress().solvers_dropped, 0);
+}
+
+#[test]
+fn progress_counts_each_dropped_solver_once() {
+    let mut run = tracker(TARGET);
+    for index in 0..app_core::run_progress::MAX_SOLVER_PROGRESS_SOLVERS {
+        let mut event = progress(1);
+        if let RunEvent::SolverProgress(frame) = &mut event {
+            frame.name = format!("solver-{index}");
+        }
+        run.apply(&event);
+    }
+    for name in ["extra-a", "extra-a", "extra-b", "extra-a"] {
+        let mut event = progress(1);
+        if let RunEvent::SolverProgress(frame) = &mut event {
+            frame.name = name.to_string();
+        }
+        run.apply(&event);
+    }
+    assert_eq!(run.progress().solvers.len(), 64);
+    assert_eq!(run.progress().solvers_dropped, 2);
 }
 
 #[test]
