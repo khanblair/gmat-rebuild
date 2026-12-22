@@ -8,6 +8,8 @@ import sys
 import time
 from blocked import blocked_reader_case, silent_caller_case
 from checks import check_cases
+from describe import describe_case
+from openframes import openframes_cases
 from hardening import (
     bad_frame_length_case,
     close_during_early_pause_case,
@@ -21,6 +23,8 @@ from hardening import (
     stop_before_run_case,
     stdin_socket_case,
 )
+from summary import summary_cases
+from sequence import sequence_cases
 from regressions import (
     dense_pause_case,
     early_pause_case,
@@ -214,6 +218,9 @@ def run_case(script_name, output_name, expected_solver=None):
 
 _, _, load_error, _ = run_case("target-converges.script", "converges", "converged")
 check_cases(start, wait_ready, send, frame, finish)
+describe_case(start, wait_ready, send, frame, finish)
+summary_cases(start, wait_ready, send, frame, finish)
+sequence_cases(start, wait_ready, send, frame, finish, TEST_ROOT)
 run_case("target-not-converged.script", "not-converged", "not-converged")
 output, _, _, solver = run_case("repeated-target.script", "repeated-target", "not-converged")
 with open(os.path.join(output, "GmatLog.txt"), encoding="utf-8") as log_file:
@@ -465,4 +472,5 @@ print("plot throughput: %.1f points/s" % (plot_points / with_plot))
 print("20 day propagation without plot: %.3f s" % without_plot)
 print("20 day propagation with plot: %.3f s" % with_plot)
 print("fixture point counts: XY=%d OrbitView=%d" % (xy_points, orbit_points))
+openframes_cases(HOST, ENGINE, FIXTURES, TEST_ROOT, start, wait_ready, send, frame, finish)
 print("engine-host protocol tests passed")

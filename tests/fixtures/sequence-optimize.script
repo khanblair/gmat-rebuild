@@ -1,0 +1,16 @@
+Create Yukon Yukon1;
+Yukon1.ShowProgress = false;
+Yukon1.MaximumIterations = 500;
+Yukon1.FeasibilityTolerance = 0.001;
+Yukon1.OptimalityTolerance = 0.0001;
+Yukon1.FunctionTolerance = 0.0001;
+
+Create Variable X1 X2 J;
+
+BeginMissionSequence;
+Optimize Yukon1 {SolveMode = Solve, ExitMode = DiscardAndContinue, ShowProgressWindow = false};
+   Vary 'Vary X1' Yukon1(X1 = 0, {Perturbation = 0.0000001, MaxStep = 9.999999e300, AdditiveScaleFactor = 0.0, MultiplicativeScaleFactor = 1.0});
+   Vary 'Vary X2' Yukon1(X2 = 0, {Perturbation = 0.0000001, MaxStep = 9.999999e300, AdditiveScaleFactor = 0.0, MultiplicativeScaleFactor = 1.0});
+   'Compute Cost (J)' J = ( X1 - 2 )^2 + ( X2 - 2 )^2;
+   Minimize 'Minimize Cost J' Yukon1(J);
+EndOptimize;

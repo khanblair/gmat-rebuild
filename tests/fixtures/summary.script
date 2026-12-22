@@ -1,0 +1,17 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Create ImpulsiveBurn Burn;
+Burn.Element1 = 0.01;
+Create ReportFile Result;
+Result.Filename = 'summary-report.txt';
+Result.Precision = 17;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedSecs = 600};
+Report Result Sat.EarthMJ2000Eq.X Sat.EarthMJ2000Eq.Y Sat.EarthMJ2000Eq.Z Sat.EarthMJ2000Eq.VX Sat.EarthMJ2000Eq.VY Sat.EarthMJ2000Eq.VZ;
+Maneuver Burn(Sat);
+Report Result Sat.EarthMJ2000Eq.X Sat.EarthMJ2000Eq.Y Sat.EarthMJ2000Eq.Z Sat.EarthMJ2000Eq.VX Sat.EarthMJ2000Eq.VY Sat.EarthMJ2000Eq.VZ;
+Propagate Prop(Sat) {Sat.ElapsedSecs = 60};
+Report Result Sat.EarthMJ2000Eq.X Sat.EarthMJ2000Eq.Y Sat.EarthMJ2000Eq.Z Sat.EarthMJ2000Eq.VX Sat.EarthMJ2000Eq.VY Sat.EarthMJ2000Eq.VZ;

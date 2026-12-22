@@ -1,0 +1,52 @@
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2000 11:59:28.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 7191.93881762902;
+Sat.ECC = 0.02454974900598116;
+Sat.INC = 12.85008005658097;
+Sat.RAAN = 306.6148021947984;
+Sat.AOP = 314.1905515359926;
+Sat.TA = 99.88774933204827;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.Drag = None;
+FM.SRP = Off;
+FM.RelativisticCorrection = Off;
+FM.ErrorControl = RSSStep;
+FM.GravityField.Earth.Degree = 4;
+FM.GravityField.Earth.Order = 4;
+FM.GravityField.Earth.PotentialFile = 'JGM2.cof';
+FM.GravityField.Earth.TideModel = 'None';
+
+Create Propagator Prop;
+Prop.FM = FM;
+
+Create ImpulsiveBurn TOI;
+TOI.CoordinateSystem = Local;
+TOI.Origin = Earth;
+TOI.Axes = VNB;
+
+Create DifferentialCorrector DC;
+DC.MaximumIterations = 25;
+
+Create Variable flag count;
+
+BeginMissionSequence;
+flag = 1;
+If flag == 1
+   count = 0;
+   While count < 2
+      Target DC;
+         Vary DC(TOI.Element1 = 0.5, {Perturbation = 0.0001, Lower = 0, Upper = 3.14159, MaxStep = 0.2});
+         Maneuver TOI(Sat);
+         Achieve DC(Sat.ECC = 0, {Tolerance = 0.1});
+      EndTarget;
+      count = count + 1;
+   EndWhile;
+Else
+   Propagate Prop(Sat) {Sat.ElapsedSecs = 60};
+EndIf;
