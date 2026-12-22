@@ -5,11 +5,12 @@ use std::io::{self, Read, Write};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
+use crate::summary::CommandSummaryRequest;
 use crate::types::{
-    ControlAction, FRAME_TYPE_CHECK_RESULT, FRAME_TYPE_CONTROL, FRAME_TYPE_END,
-    FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG, FRAME_TYPE_PLOT_END, FRAME_TYPE_PLOT_OPEN,
-    FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY, FRAME_TYPE_RUN_STATE, FRAME_TYPE_SOLVER_RESULT,
-    HostFrame, MAX_FRAME_LEN,
+    ControlAction, FRAME_TYPE_CHECK_RESULT, FRAME_TYPE_CONTROL, FRAME_TYPE_DESCRIBE,
+    FRAME_TYPE_END, FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG, FRAME_TYPE_PLOT_END,
+    FRAME_TYPE_PLOT_OPEN, FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY, FRAME_TYPE_RUN_STATE,
+    FRAME_TYPE_SEQUENCE, FRAME_TYPE_SOLVER_RESULT, FRAME_TYPE_SUMMARY, HostFrame, MAX_FRAME_LEN,
 };
 
 /// Errors produced while encoding or decoding protocol frames.
@@ -53,6 +54,15 @@ pub fn write_action<W: Write>(writer: &mut W, action: ControlAction) -> Result<(
     writer.write_all(&bytes)?;
     writer.flush()?;
     Ok(())
+}
+
+/// Encodes a `summary` control frame that asks the host for command summaries.
+pub fn encode_summary_request(request: &CommandSummaryRequest) -> Result<Vec<u8>, ProtocolError> {
+    let payload = request.to_json().map_err(|source| ProtocolError::BadJson {
+        frame_type: FRAME_TYPE_CONTROL,
+        source,
+    })?;
+    encode_raw(FRAME_TYPE_CONTROL, &payload)
 }
 
 /// Encodes a host frame as a length-prefixed frame.
@@ -123,6 +133,9 @@ fn serialize_host_frame(frame: &HostFrame) -> Result<Vec<u8>, serde_json::Error>
         HostFrame::PlotPoints(body) => serde_json::to_vec(body),
         HostFrame::PlotEnd(body) => serde_json::to_vec(body),
         HostFrame::CheckResult(body) => serde_json::to_vec(body),
+        HostFrame::Describe(body) => serde_json::to_vec(body),
+        HostFrame::Summary(body) => serde_json::to_vec(body),
+        HostFrame::Sequence(body) => serde_json::to_vec(body),
     }
 }
 
@@ -139,6 +152,9 @@ fn is_known_host_type(frame_type: u8) -> bool {
             | FRAME_TYPE_PLOT_POINTS
             | FRAME_TYPE_PLOT_END
             | FRAME_TYPE_CHECK_RESULT
+            | FRAME_TYPE_DESCRIBE
+            | FRAME_TYPE_SUMMARY
+            | FRAME_TYPE_SEQUENCE
     )
 }
 
@@ -214,6 +230,9 @@ fn decode_host_payload(frame_type: u8, payload: &[u8]) -> Result<HostFrame, Prot
         FRAME_TYPE_PLOT_POINTS => parse_json(frame_type, payload).map(HostFrame::PlotPoints),
         FRAME_TYPE_PLOT_END => parse_json(frame_type, payload).map(HostFrame::PlotEnd),
         FRAME_TYPE_CHECK_RESULT => parse_json(frame_type, payload).map(HostFrame::CheckResult),
+        FRAME_TYPE_DESCRIBE => parse_json(frame_type, payload).map(HostFrame::Describe),
+        FRAME_TYPE_SUMMARY => parse_json(frame_type, payload).map(HostFrame::Summary),
+        FRAME_TYPE_SEQUENCE => parse_json(frame_type, payload).map(HostFrame::Sequence),
         _ => Err(ProtocolError::UnknownFrameType { frame_type }),
     }
 }

@@ -3,6 +3,10 @@
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::describe::DescribeFrame;
+use crate::sequence::SequenceFrame;
+use crate::summary::SummaryFrame;
+
 /// Maximum frame length in bytes (one type byte plus payload).
 pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
 
@@ -26,6 +30,12 @@ pub const FRAME_TYPE_PLOT_POINTS: u8 = 8;
 pub const FRAME_TYPE_PLOT_END: u8 = 9;
 /// Frame type byte for `check-result`.
 pub const FRAME_TYPE_CHECK_RESULT: u8 = 10;
+/// Frame type byte for `describe` parts.
+pub const FRAME_TYPE_DESCRIBE: u8 = 11;
+/// Frame type byte for `summary` parts (command summaries).
+pub const FRAME_TYPE_SUMMARY: u8 = 12;
+/// Frame type byte for `sequence` parts (the mission sequence).
+pub const FRAME_TYPE_SEQUENCE: u8 = 13;
 /// Frame type byte for control actions sent from the app to the host.
 pub const FRAME_TYPE_CONTROL: u8 = 16;
 
@@ -38,6 +48,8 @@ pub enum ControlAction {
     Resume,
     Stop,
     Check,
+    Describe,
+    Sequence,
 }
 
 /// Frame emitted by the host.
@@ -53,6 +65,9 @@ pub enum HostFrame {
     PlotPoints(PlotPointsFrame),
     PlotEnd(PlotEndFrame),
     CheckResult(CheckResultFrame),
+    Describe(DescribeFrame),
+    Summary(SummaryFrame),
+    Sequence(SequenceFrame),
 }
 
 impl HostFrame {
@@ -70,6 +85,9 @@ impl HostFrame {
             Self::PlotPoints(_) => FRAME_TYPE_PLOT_POINTS,
             Self::PlotEnd(_) => FRAME_TYPE_PLOT_END,
             Self::CheckResult(_) => FRAME_TYPE_CHECK_RESULT,
+            Self::Describe(_) => FRAME_TYPE_DESCRIBE,
+            Self::Summary(_) => FRAME_TYPE_SUMMARY,
+            Self::Sequence(_) => FRAME_TYPE_SEQUENCE,
         }
     }
 }
