@@ -1,6 +1,39 @@
-# Engine build spike
+# Engine host spike
 
-This spike builds the GMAT R2026a console natively for Apple Silicon. Run
+This spike builds `engine-host`, a small process that links to the GMAT core,
+loads one mission, runs it and reports messages and solver status over an
+already connected Unix socket. It opens no listening socket. Plot data and
+pause are reserved for the second half of the spike.
+
+Build it after the GMAT engine has been built:
+
+```sh
+sh scripts/build-engine-host ../P0-09/build/engine
+sh scripts/test-engine-host ../P0-09/build/engine
+```
+
+The executable is `build/engine-host/engine-host`. Its command line is:
+
+```text
+engine-host <engine-folder> <script-path> <socket-fd> <output-folder>
+```
+
+The output folder receives GMAT's log and any mission output. The host's
+standard output is redirected to `engine-stdout.log` there, so it cannot mix
+with the protocol. See [PROTOCOL.md](PROTOCOL.md) for the frame format and
+message types.
+
+The measured stop delay belongs to GMAT's polling behavior. In the included
+fixtures, each still active after 5 seconds without stop, it was 13.6 ms in
+a long `Propagate` and 1.2 ms inside a targeter block.
+The delay can be reduced by adding more frequent interrupt checks inside
+GMAT's propagation and solver loops. `Sandbox::Interrupt` currently checks
+only every few commands, and some propagators do not check it during a single
+propagation.
+
+## Engine build
+
+The engine build spike builds the GMAT R2026a console natively for Apple Silicon. Run
 `scripts/fetch-deps` first, then `scripts/build-engine`. The console is at
 `build/engine/gmat/bin/GmatConsole` after a successful build. Run
 `scripts/smoke-engine` to execute the Hohmann transfer check without a GUI.
