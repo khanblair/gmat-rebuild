@@ -28,6 +28,7 @@ public:
 
 private:
    void run_mission();
+   bool check_mission();
    void wait_for_mission();
    void finish_run_state();
    void wait_if_paused();

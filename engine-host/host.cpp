@@ -212,6 +212,8 @@ bool EngineHost::serve()
             run_used_ = true;
             run_active_ = true;
             mission_thread_ = std::thread(&EngineHost::run_mission, this);
+         } else if (command == "check" && !run_used_) {
+            run_used_ = true; check_mission(); break;
          } else if (command == "pause") {
             request_pause();
          } else if (command == "resume") {
@@ -233,12 +235,13 @@ bool EngineHost::serve()
    return protocol_ok;
 }
 
-void EngineHost::wait_for_mission()
-{
+void EngineHost::wait_for_mission() {
    request_stop();
+   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
    while (run_active_) {
       if (run_started_)
          moderator_->ChangeRunState("Stop");
+      if (std::chrono::steady_clock::now() >= deadline) ::_exit(1);
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
    }
    if (mission_thread_.joinable())
@@ -481,7 +484,7 @@ void EngineHost::request_resume()
 
 std::string EngineHost::command_name(const std::string& json)
 {
-   const std::regex command_regex("^\\s*\\{\\s*\\\"action\\\"\\s*:\\s*\\\"(run|pause|resume|stop)\\\"\\s*\\}\\s*$");
+   const std::regex command_regex("^\\s*\\{\\s*\\\"action\\\"\\s*:\\s*\\\"(run|check|pause|resume|stop)\\\"\\s*\\}\\s*$");
    std::smatch match;
    if (std::regex_match(json, match, command_regex))
       return match[1].str();

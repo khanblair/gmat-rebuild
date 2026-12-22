@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from blocked import blocked_reader_case, silent_caller_case
+from checks import check_cases
 from hardening import (
     bad_frame_length_case,
     close_during_early_pause_case,
@@ -212,6 +213,7 @@ def run_case(script_name, output_name, expected_solver=None):
 
 
 _, _, load_error, _ = run_case("target-converges.script", "converges", "converged")
+check_cases(start, wait_ready, send, frame, finish)
 run_case("target-not-converged.script", "not-converged", "not-converged")
 output, _, _, solver = run_case("repeated-target.script", "repeated-target", "not-converged")
 with open(os.path.join(output, "GmatLog.txt"), encoding="utf-8") as log_file:

@@ -13,7 +13,8 @@
 
 enum class FrameType : std::uint8_t {
    Ready = 1, Log = 2, LoadError = 3, RunState = 4, SolverResult = 5,
-   End = 6, PlotOpen = 7, PlotPoints = 8, PlotEnd = 9, Command = 16,
+   End = 6, PlotOpen = 7, PlotPoints = 8, PlotEnd = 9, CheckResult = 10,
+   Command = 16,
 };
 
 enum class PlotSendResult {
