@@ -77,7 +77,7 @@ After two failed fix rounds, give the task to the other tool, or to Sonnet throu
 - Before the first commit: `gh auth status` shows the owner's personal account as active, and this repository's `user.email` is that account's GitHub noreply address.
 - The repository is public, under the owner's personal GitHub account, licensed Apache 2.0.
 - The first commits go straight to `main`. After that, one pull request per task.
-- Merge it yourself once the checks pass, with `gh pr merge --rebase`. A squash or merge commit would put more than 15 files in one commit.
+- Merge it yourself once the checks pass: rebase on `main`, push the branch, then `git push origin <branch>:main` (fast-forward only). GitHub marks the pull request merged, and the commits keep the noreply author and committer, which `gh pr merge` would not promise. A squash or merge commit would put more than 15 files in one commit.
 - Until CI exists (P0-02), your local checks are the checks.
 - While a pull request waits, start work that does not depend on it.
 
