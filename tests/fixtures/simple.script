@@ -1,0 +1,10 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Create ReportFile Result;
+Result.Filename = 'result.txt';
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 0.01};
+Report Result Sat.ElapsedSecs;

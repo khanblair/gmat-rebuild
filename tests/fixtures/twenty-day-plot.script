@@ -1,0 +1,14 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 600;
+Create XYPlot XY;
+XY.XVariable = Sat.A1ModJulian;
+XY.YVariables = {Sat.Earth.Altitude};
+XY.DataCollectFrequency = 1;
+XY.UpdatePlotFrequency = 1;
+XY.ShowPlot = true;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 20};

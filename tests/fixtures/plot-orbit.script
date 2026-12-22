@@ -1,0 +1,18 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+Create OrbitView Orbit;
+Orbit.Add = {Sat};
+Orbit.CoordinateSystem = EarthMJ2000Eq;
+Orbit.DataCollectFrequency = 1;
+Orbit.UpdatePlotFrequency = 1;
+Orbit.ShowPlot = true;
+Create ReportFile OrbitReport;
+OrbitReport.Filename = 'orbit-report.txt';
+OrbitReport.Precision = 17;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 0.1};
+Report OrbitReport Sat.X Sat.Y Sat.Z;
