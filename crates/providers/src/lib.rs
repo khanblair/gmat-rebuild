@@ -2,11 +2,13 @@
 
 #![forbid(unsafe_code)]
 
+mod connection;
 mod genai_adapter;
 mod http_client;
 mod key_store;
 mod secret;
 mod settings;
+mod settings_file;
 
 use std::fmt;
 use std::time::Duration;
@@ -17,10 +19,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+pub use connection::{ConnectionTestError, test_connection};
 pub use genai_adapter::GenAiProvider;
 pub use key_store::{KEYCHAIN_SERVICE, KeyStore, KeyStoreError, KeychainKeyStore, MemoryKeyStore};
 pub use secret::Secret;
 pub use settings::{ProviderSettings, build_provider, validate_base_url};
+pub use settings_file::{
+    SettingsDocument, SettingsError, SettingsStore, validate_document, validate_id,
+};
 
 /// Supported AI providers for the spike.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

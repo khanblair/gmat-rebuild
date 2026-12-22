@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::{GenAiProvider, KeyStore, ProviderConfig, ProviderError, ProviderKind};
 
 /// Persisted provider settings. API keys live in the Keychain, never here.
+///
+/// Unknown fields are refused, so a key placed in a provider entry fails to load.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ProviderSettings {
     pub id: String,
     pub kind: ProviderKind,
@@ -33,13 +36,20 @@ pub fn build_provider(
         .ok_or_else(|| ProviderError::MissingKey {
             provider: settings.id.clone(),
         })?;
-    let config = ProviderConfig {
+    provider_from_key(settings, secret.expose())
+}
+
+/// Build a [`GenAiProvider`] from saved settings and a key already read by the caller.
+pub(crate) fn provider_from_key(
+    settings: &ProviderSettings,
+    api_key: &str,
+) -> Result<GenAiProvider, ProviderError> {
+    GenAiProvider::new(ProviderConfig {
         kind: settings.kind,
         model: settings.default_model.clone(),
-        api_key: secret.expose().to_string(),
+        api_key: api_key.to_string(),
         base_url: settings.base_url.clone(),
-    };
-    GenAiProvider::new(config)
+    })
 }
 
 /// Check that a custom base URL uses `https`, or `http` on a loopback address.
@@ -53,6 +63,9 @@ pub fn validate_base_url(raw: &str) -> Result<(), ProviderError> {
         return Err(invalid_url(
             "base URL contains whitespace or control characters",
         ));
+    }
+    if raw.contains(['?', '#']) {
+        return Err(invalid_url("base URL must not contain a query or fragment"));
     }
     let (scheme, rest) = raw
         .split_once("://")
