@@ -30,7 +30,7 @@ Status: design. Nothing is built. Items marked v2 apply to the phone remote.
 | Risk class | Covers |
 | --- | --- |
 | `read` | Read scripts, results, help; inspect objects |
-| `edit` | Reversible changes inside the workspace; runs of scripts with no external effect |
+| `edit` | Reversible changes inside the workspace; runs of scripts with no external effect; stopping a run |
 | `external` | Writing outside the workspace, Python or MATLAB calls, shell commands, permanent delete, loading a plugin, any network use other than the chosen provider |
 | `forbidden` | Reading stored keys, changing the permission mode, approving its own requests, turning off or editing the audit log |
 
@@ -41,6 +41,8 @@ Status: design. Nothing is built. Items marked v2 apply to the phone remote.
 | `auto` | allowed | allowed | asks every time |
 
 `forbidden` is refused in every mode.
+
+An agent or MCP run start is `edit` when the pre-run check completes and finds nothing outside, and `external` otherwise. With no engine configured, the start is refused.
 
 Rules:
 - An approval shows the exact action, files and diff, and covers that action only.
@@ -79,7 +81,7 @@ Not applicable: the app receives no webhooks.
 | MCP servers | Untrusted tools | The app is not an MCP client in v1 (proposed) |
 | MCP clients | Misuse of actions | Same permission modes as the agent |
 
-**Pre-run check:** before a run, the session host lists Python and MATLAB calls, every output path, included files and needed plugins. A path outside the workspace or any external call makes the run `external`. Paths are resolved through symbolic links first.
+**Pre-run check:** before a run, the session host lists Python and MATLAB calls, every output path, included files and needed plugins. A path outside the workspace or any external call makes the run `external`. Paths are resolved through symbolic links first. A value the engine will not report counts as unknown when a scanned script names that field. A failed or cut-off check, an unknown value, an input other than the mission and its includes, or an output outside the workspace or under `.gmat-rebuild` also makes the run `external`, and the approval carries the findings.
 
 ## Sandboxing and blast radius limits
 
@@ -87,7 +89,7 @@ Not applicable: the app receives no webhooks.
 - A run writes its output to its own run folder.
 - A workspace may not be `/`, the home folder or a parent of it, so neither the agent nor a run host is given all of the user's files.
 - At most 16 approvals wait at once, and undo keeps at most 100 steps and 64 MiB.
-- Agent file actions stay inside the workspace. Undo resolves links before it writes, but does not guard against a parent folder swapped for a link during the write.
+- Agent file actions stay inside the workspace. Undo, run records and script search open each folder level without following links and recheck it before a file step, so a folder swapped for a link gives an error. Known limit: a folder moved elsewhere between that check and the step is still written through the open handle.
 - Agent limits (proposed): 50 tool calls per turn, 10 minutes per agent run, visible token use.
 - Stop ends the reply and the runs it started.
 - Run hosts start under the macOS sandbox profile below.

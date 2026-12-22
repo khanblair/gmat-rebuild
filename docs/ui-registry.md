@@ -30,9 +30,9 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 
 | Name | Purpose | Props | States | Phase | Status |
 | --- | --- | --- | --- | --- | --- |
-| `RunToolbar` | Run, pause, stop, run status | run state, outcome | idle, queued, loading, running, paused, stopping, ended | P1 | planned |
+| `RunToolbar` | Run, pause, stop, run status | run state, outcome | idle, queued, loading, running, paused, stopping, ended | P1 | building |
 | `AppStatusBar` | Sync, mode, model, engine version | sync, mode, model, version | normal, warning | P1 | planned |
-| `OutputTree` | Runs and their reports and plots | runs, selection | empty, loading, filled, error | P1 | planned |
+| `OutputTree` | Runs and their reports and plots | state with runs, selection | empty, loading, filled, error | P1 | building |
 | `ResourceTree` | Resources by group | resources, selection | empty, filled, item-error | P3 | planned |
 | `MissionTree` | Command sequence | steps, selection, filters | empty, filled, running-step, item-error | P4 | planned |
 
@@ -42,8 +42,8 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | --- | --- | --- | --- | --- | --- |
 | `ScriptEditor` | GMAT script editing | text, diagnostics, completion source | synchronized, gui-modified, script-modified, unsynchronized, read-only | P1 | planned |
 | `DiffReview` | Show a change before or after it lands | before, after | pending, applied, refused | P1 | planned |
-| `MessageList` | Engine messages by run | messages, filter | empty, streaming, filled | P1 | planned |
-| `ReportViewer` | Report file as table | path | loading, filled, too-large, missing | P1 | planned |
+| `MessageList` | Engine messages by run | messages, filter | empty, streaming, filled | P1 | building |
+| `ReportViewer` | Report file as table | state with parsed text | loading, filled, too-large, missing | P1 | building |
 
 ### Resources and forms
 
@@ -70,16 +70,29 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 
 | Name | Purpose | Props | States | Phase | Status |
 | --- | --- | --- | --- | --- | --- |
-| `AgentPanel` | Conversation with the agent | session | empty, streaming, awaiting-approval, stopped, error | P1 | planned |
-| `ToolCallRow` | One action the agent took | action, target, result | running, done, failed, refused | P1 | planned |
-| `ApprovalCard` | Ask for permission | action, files, diff, risk | pending, allowed, refused | P1 | planned |
-| `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | planned |
-| `ModeMenu` | Choose permission mode | mode | read-only, ask, auto | P1 | planned |
-| `ProviderSettings` | Keys and models | providers | empty, testing, ready, error | P1 | planned |
+| `AgentPanel` | Conversation with the agent | session | empty, streaming, awaiting-approval, stopped, error | P1 | building |
+| `ToolCallRow` | One action the agent took | action, target, result | running, done, failed, refused | P1 | building |
+| `ApprovalCard` | Ask for permission | action, files, diff, risk | pending, allowed, refused | P1 | building |
+| `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | building |
+| `ModeMenu` | Choose permission mode | mode | read-only, ask, auto | P1 | building |
+| `ProviderSettings` | Keys and models | providers | empty, testing, ready, error | P1 | building |
 
 ## Icons
 
 Fixed icon per resource group and per outcome, from Lucide; chosen names are recorded here when the component lands.
+
+| Use | Icon |
+| --- | --- |
+| Completed | `CircleCheck` |
+| Unverified | `CircleQuestionMark` |
+| Not converged | `TriangleAlert` |
+| Load error, run error | `CircleX` |
+| Stopped | `Square` |
+| Report or other file | `FileText` |
+| Plot file | `Activity` |
+| Error, warning, information message | `CircleX`, `TriangleAlert`, `Info` |
+| Provider settings, remove key | `Settings`, `Trash` |
+| Provider empty, testing, ready, error | `CircleDashed`, `Activity`, `CircleCheck`, `CircleX` |
 
 ## Rules for changing entries
 

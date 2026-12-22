@@ -20,7 +20,7 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
 
-Worker limits (EAT, 2026-12-22): Codex and `agy` Gemini out until about 17:52, `agy` Claude models until about 18:18. The owner asked to wait for them after the push on 2026-12-22.
+Worker limits (EAT, 2026-12-22): Codex out until 22:52; `agy` Claude models out until 2026-12-29 13:15. The owner says Haiku subagents take Codex tasks until it is back. `agy` Gemini is available.
 
 ## Phase status
 
@@ -51,12 +51,16 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
 | P0-13 | agy (Gemini), lead | Partly done | Tool loop passes on all five against mock servers; live calls are the owner's (spend) |
 | P0-16 | Codex, lead | Done | `release.yml` and `scripts/package-release`; manual dry run passed, nothing published |
-| P1-01 | agy (Gemini), Haiku, lead | Done | Host and client tests pass; sandboxed live runs pass; gap: drop count of a deleted plot is untested |
-| P1-02 | agy (Gemini), Haiku, lead | Partly done | File actions done and reviewed, 68 tests; run actions follow P1-01 |
-| P1-03 | Haiku, lead | Done | Outcomes checked on the real engine for 5 missions; second review to come |
-| P1-04 | agy (Gemini), lead | Partly done | Builds, starts and window tests pass; the owner checks the screen and keyboard paths |
+| P1-01 | agy (Gemini), Haiku, lead | Done | Host and client tests pass; sandboxed live runs pass; gaps: deleted-plot drop count untested; the host stops when the app dies (checked by killing `app-cli` mid run) |
+| P1-02 | agy (Gemini), Haiku, lead | Done | Every action of the P1 groups built and tested (mission, script, run, results); run actions checked on the real engine; results reads reviewed |
+| P1-03 | Haiku, Codex, lead | Done | Reviewed and fixed; app-core tests and the live run test pass |
+| P1-04 | agy (Gemini), lead | Partly done | The window opens a mission, runs and stops it and shows state, outcome and messages; tests and three real engine runs pass; second review fixed. Open: engine log lines are not in Messages; a quit that skips the app's Quit action has 200 ms to stop the run; the owner checks the screen |
+| P1-06 | agy (Gemini), lead | Partly done | Output tree and report viewer pass tests; next: wire real runs, read reports with a 2 MiB bound |
 | P1-07 | agy (Gemini), lead | Done | Mode table, audit log and undo tested; two reviews fixed; see `security.md` for one limit |
-| P1-08 | agy (Gemini), lead | Partly done | Tests pass with an in-memory store; real Keychain and live calls untested; no redirects; loopback skips the proxy |
+| P1-08 | agy (Gemini), lead | Partly done | Tests pass with an in-memory store; provider settings screen built, not wired; real Keychain and live calls untested; no redirects; loopback skips the proxy |
+| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Loop, session, approval card, panel, mode menu and the action adapter built, reviewed and fixed. Open: app wiring, which answers a request only after its approval event, rejects pending requests on stop and shows a run's check findings |
+| P1-10 | Codex, Haiku, lead | Done | Agent and MCP starts are classed by the check; on the real host clean missions are `edit` and fixtures with outside effects are `external`; second review fixed. External force model and Python command cases cannot run here (those plugins are not built) |
+| P1-12 | Codex, lead | Done | `app-cli run` works under the sandbox; tests and a live run of two missions pass |
 
 ## Decisions log
 
@@ -64,7 +68,6 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
-| 2026-12-22 | Codex out until 17:52, `agy` Claude models until 18:18; `agy` Gemini takes all tasks | Usage limits | none |
 | 2026-12-22 | Start P1-04, P1-07, P1-08 while spike B is fixed | Owner wants speed; none rests on the engine host | build-plan.md |
 | 2026-12-22 | Ignore two unmaintained notices (`paste`, `ttf-parser`) | Both come through GPUI with no safe upgrade | deny.toml |
 
@@ -85,7 +88,7 @@ Given by the owner on 2026-12-22:
 ## For the owner to check
 
 - P0-12: look at the 3D view spike (`cargo run --release` in `spikes/gpui-view`). Drag to rotate, scroll to zoom. Throwaway code: only smoothness and feel matter.
-- P1-04: the main window (`cargo run -p app-desktop`): look, light and dark, resizing and keyboard use. Panels hold placeholders.
+- P1-04, P1-06: the main window (`cargo run -p app-desktop -- <mission.script>`, with `GMAT_HOST` and `GMAT_ENGINE` set): look, light and dark, resizing and keyboard use; open, run and stop a mission; the Messages panel, agent panel, mode menu and provider settings. Output shows "No runs yet"; other panels hold placeholders.
 
 ## Open questions
 
@@ -113,22 +116,20 @@ Given by the owner on 2026-12-22:
 | Date | Finding | Severity | Status |
 | --- | --- | --- | --- |
 | 2026-12-22 | `agy` shell commands can reach the network and read files outside the work folder (both confirmed) | Medium | Accepted by owner; keys never given to workers |
-| 2026-12-22 | Mission scripts can run external code, write anywhere and read private files into their log | High | `engine-client` applies the sandbox (P1-01); every run action must turn it on |
+| 2026-12-22 | Mission scripts can run external code, write anywhere and read private files into their log | High | `engine-client` applies the sandbox (P1-01); every run action must turn it on. A mission changed between approval and load still runs and is only marked `unverified` after |
+| 2026-12-22 | P1-03 review: a folder swapped for a link mid-operation can send undo, run records or search outside the workspace; it needs another program running as the user. `RunStore::save` also takes any record, and refused oversize arguments share one audit digest | Medium (reviewer said High for the link swaps) | Fixed and reviewed 2026-12-22; a folder moved between check and write stays a known limit, see security.md |
 
 ## Session log
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-22 | AI agent with owner | P1-01, P1-03 and P1-07 done; all work pushed to `main` without a pull request, as the owner asked | P1-03 review; P1-10a; P1-06; then P1-02b |
-| 2026-12-22 | AI agent with owner | Fix-model rule added; text check in CI; parity list checked against R2026a; OpenFrames gap found | P0-07 baseline; P0-10 engine host; P0-03, P0-05 |
-| 2026-12-22 | AI agent with owner | Engine builds natively from checksummed downloads and matches stock on the Hohmann run; release dry run passed | P0-04 review; P0-06 parity list; P0-07 baseline |
+| 2026-12-22 | AI agent with owner | P1-01 and P1-03 done and pushed to `main` without a pull request, as the owner asked. Later, not committed: workspace hardening, provider settings, action adapter, run wiring and run risk classing | P1-06; engine log lines; P1-09 app wiring; P1-11 |
 
 ## File changes log
 
 | Date | Change | Commit |
 | --- | --- | --- |
-| 2026-12-22 | Added `docs/` | none yet (no repository) |
-| 2026-12-22 | Added `AGENTS.md`, `CLAUDE.md` | none yet (no repository) |
+| 2026-12-22 | Added `docs/`, `AGENTS.md`, `CLAUDE.md` | before the repository existed |
 
 ## Doc changes log
 
@@ -140,7 +141,6 @@ Given by the owner on 2026-12-22:
 | 2026-12-22 | Agent rules moved to `AGENTS.md` and `CLAUDE.md`; code standards points to them |
 
 ## Notes for later
-
 
 - Checked on 2026-12-22 (`codex` 0.179.0, `agy` 1.6.1): both read `AGENTS.md` and refuse writes outside the work folder. Codex's sandbox has no network. `agy` with an allowed shell command does reach the network. `cargo build` works in both for a crate with no dependencies.
 

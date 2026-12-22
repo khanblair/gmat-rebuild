@@ -123,7 +123,7 @@ GMAT's save never rewrites the user's file (checked on R2026a, P0-15). On a hand
 | finished, failed, host exit | any live state | ended | Outcome set, record saved |
 
 ### Agent turn
-`idle`, `streaming`, `awaiting-approval`, `running-tool`, `ended` (`done`, `stopped`, `error`). Stop cancels the reply and any run this turn started.
+`idle`, `streaming`, `awaiting-approval`, `running-tool`, `ended` (`done`, `stopped`, `limit`, `error`). Stop cancels the reply and any run this turn started.
 
 ### Script sync (as in GMAT)
 `synchronized`; a form edit gives `gui-modified`; a text edit gives `script-modified`; both give `unsynchronized`. In `unsynchronized` the user picks which side wins. No automatic merge.
@@ -152,7 +152,7 @@ Actions are named `group.verb`. Types are defined once in `app-core` (actions, e
 | `script` | read, edit, search |
 | `resource` | list, get, add, set, rename, remove |
 | `sequence` | list, insert, set, move, remove |
-| `run` | start, pause, resume, stop, status |
+| `run` | start, pause, resume, stop, status, list |
 | `results` | list, read |
 | `view` | open, arrange, snapshot |
 | `help` | search |
