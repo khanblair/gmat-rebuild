@@ -322,6 +322,65 @@ fn follow_saves_the_completed_record() {
     assert_eq!(store.load(&id).expect("load"), record);
 }
 
+fn finish_completed(
+    store: &RunStore,
+    prepared: app_core::run_store::PreparedRun,
+) -> app_core::runs::RunRecord {
+    let tracker = Mutex::new(RunTracker::new(prepared.record, prepared.facts));
+    let (mut tx, rx) = mpsc::channel(2);
+    block_on(tx.send(RunEvent::Ended(RunEnd {
+        status: EndStatus::Completed,
+        engine_status: Some(1),
+        plot_points_dropped: 0,
+        reason: None,
+    })))
+    .expect("send end");
+    follow(rx, &tracker, store).expect("follow")
+}
+
+#[test]
+fn changed_mission_is_unverified_at_end() {
+    let (ws, store) = workspace("changed-mission");
+    let prepared = store.create("mission.script").expect("create run");
+    fs::write(ws.path().join("mission.script"), "BeginMissionSequence\n").expect("change script");
+    let record = finish_completed(&store, prepared);
+    assert_eq!(record.outcome, Some(RunOutcome::Unverified));
+    assert!(
+        record
+            .reason
+            .as_deref()
+            .unwrap_or_default()
+            .contains("mission script changed")
+    );
+    assert_eq!(store.load(&record.id).expect("load"), record);
+}
+
+#[test]
+fn changed_include_is_unverified_at_end() {
+    let (ws, store) = workspace("changed-include");
+    fs::write(ws.path().join("body.script"), "Create Spacecraft Sat\n").expect("include");
+    fs::write(
+        ws.path().join("mission.script"),
+        "#Include 'body.script'\nBeginMissionSequence\n",
+    )
+    .expect("script");
+    let prepared = store.create("mission.script").expect("create run");
+    fs::write(
+        ws.path().join("body.script"),
+        "Create GmatFunction Helper\n",
+    )
+    .expect("change include");
+    let record = finish_completed(&store, prepared);
+    assert_eq!(record.outcome, Some(RunOutcome::Unverified));
+    assert!(
+        record
+            .reason
+            .as_deref()
+            .unwrap_or_default()
+            .contains("included script changed")
+    );
+}
+
 #[test]
 fn follow_keeps_draining_after_a_save_failure() {
     let (ws, store) = workspace("follow-save-fail");

@@ -79,6 +79,7 @@ fn home_parents_and_root_are_refused_as_workspace() {
     let home = Path::new("/Users/example");
     assert!(check_workspace_root(Path::new("/"), Some(home)).is_err());
     assert!(check_workspace_root(Path::new("/"), None).is_err());
+    assert!(check_workspace_root(Path::new("/Users/example/projects"), None).is_err());
     assert!(check_workspace_root(Path::new("/Users"), Some(home)).is_err());
     assert!(check_workspace_root(home, Some(home)).is_err());
     assert!(check_workspace_root(Path::new("/Users/example/projects"), Some(home)).is_ok());

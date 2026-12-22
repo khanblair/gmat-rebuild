@@ -191,6 +191,37 @@ fn function_in_script_gives_unverified() {
 }
 
 #[test]
+fn function_without_semicolons_after_another_statement_is_unverified() {
+    let mut run =
+        tracker("Create Spacecraft Sat\nCreate GmatFunction Helper\nBeginMissionSequence\n");
+    run.apply(&ended(EndStatus::Completed));
+    assert_eq!(outcome(&run), Some(RunOutcome::Unverified));
+}
+
+#[test]
+fn transpose_before_hidden_solver_is_unverified() {
+    let mut run =
+        tracker("B = A'\nDC.ShowProgress = false\nWhile i < 2\nTarget DC\nEndTarget\nEndWhile\n");
+    run.apply(&solver("DC", SolverStatus::Converged));
+    run.apply(&ended(EndStatus::Completed));
+    assert_eq!(outcome(&run), Some(RunOutcome::Unverified));
+}
+
+#[test]
+fn completed_engine_status_other_than_one_is_run_error() {
+    for status in [Some(0), Some(-1), None] {
+        let mut run = tracker(PLAIN);
+        run.apply(&RunEvent::Ended(RunEnd {
+            status: EndStatus::Completed,
+            engine_status: status,
+            plot_points_dropped: 0,
+            reason: None,
+        }));
+        assert_eq!(outcome(&run), Some(RunOutcome::RunError));
+    }
+}
+
+#[test]
 fn target_without_any_solver_result_gives_unverified() {
     let mut run = tracker(TARGET);
     run.apply(&ended(EndStatus::Completed));

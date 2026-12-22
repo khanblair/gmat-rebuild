@@ -197,6 +197,32 @@ fn show_progress_true_is_not_a_risk() {
 }
 
 #[test]
+fn solver_and_hidden_progress_in_while_without_semicolons_are_seen() {
+    let facts = facts_of(
+        "Create DifferentialCorrector DC\nDC.ShowProgress = false\nWhile i < 2\nTarget DC\nEndTarget\nEndWhile\n",
+    );
+    assert!(facts.has_solver_command());
+    assert!(facts.solver_names().contains("DC"));
+    assert!(facts.may_hide_loop_failure());
+}
+
+#[test]
+fn continuation_joins_lines_but_next_newline_ends_statement() {
+    let facts = facts_of("Create Spacecraft ...\n Sat\nCreate GmatFunction Helper\n");
+    assert!(facts.creates_function());
+}
+
+#[test]
+fn transpose_does_not_hide_function_or_hidden_solver_on_later_lines() {
+    let facts = facts_of(
+        "B = A'\nCreate GmatFunction Helper\nDC.ShowProgress = false\nWhile i < 2\nTarget DC\nEndTarget\nEndWhile\n",
+    );
+    assert!(facts.creates_function());
+    assert!(facts.has_solver_command());
+    assert!(facts.may_hide_loop_failure());
+}
+
+#[test]
 fn target_inside_target_counts_as_a_loop() {
     let script = "DC.ShowProgress = false;\nTarget Outer;\nTarget DC;\nEndTarget;\nEndTarget;\n";
     assert!(facts_of(script).may_hide_loop_failure());
