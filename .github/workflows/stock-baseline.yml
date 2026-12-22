@@ -1,0 +1,97 @@
+name: Stock baseline
+
+# Runs every stock GMAT R2026a sample three times. That takes too long for a
+# developer machine, so it runs here.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore:
+      - main
+    paths:
+      - .github/workflows/stock-baseline.yml
+      - scripts/parity
+      - 'scripts/parity_tool/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stock-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    runs-on: macos-15
+    timeout-minutes: 240
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test the parity tool
+        run: sh scripts/test-parity
+
+      - name: Fetch stock GMAT R2026a
+        env:
+          GMAT_URL: https://sourceforge.net/projects/gmat/files/GMAT/GMAT-R2026a/gmat-mac-x64-R2026a-signed.dmg/download
+          GMAT_SHA256: 8a81d22ce2d39504eadc875d71494321adb49f60da92d266fdbe660de0f771d2
+        run: |
+          set -eu
+          dmg="$RUNNER_TEMP/gmat.dmg"
+          curl --fail --location --retry 3 --silent --show-error "$GMAT_URL" --output "$dmg"
+          printf '%s  %s\n' "$GMAT_SHA256" "$dmg" | shasum -a 256 --check -
+          mkdir -p "$RUNNER_TEMP/mnt"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mnt" "$dmg" < /dev/null
+          ditto "$RUNNER_TEMP/mnt/GMAT R2026a" "$RUNNER_TEMP/gmat"
+          hdiutil detach "$RUNNER_TEMP/mnt"
+          rm "$dmg"
+
+      - name: Run arm64, first pass
+        run: |
+          sh scripts/parity run --engine "$RUNNER_TEMP/gmat" --samples "$RUNNER_TEMP/gmat/samples" \
+            --out "$RUNNER_TEMP/raw/arm64-1" --arch arm64 --jobs 3
+          sh scripts/parity record --out "$RUNNER_TEMP/raw/arm64-1" --to "$RUNNER_TEMP/records/arm64-1.json"
+
+      - name: Run arm64, second pass
+        run: |
+          sh scripts/parity run --engine "$RUNNER_TEMP/gmat" --samples "$RUNNER_TEMP/gmat/samples" \
+            --out "$RUNNER_TEMP/raw/arm64-2" --arch arm64 --jobs 3
+          sh scripts/parity record --out "$RUNNER_TEMP/raw/arm64-2" --to "$RUNNER_TEMP/records/arm64-2.json"
+
+      - name: Run x86_64
+        run: |
+          if ! arch -x86_64 /usr/bin/true; then
+            echo "::warning::Rosetta 2 is not on this runner, so the x86_64 pass was skipped"
+            exit 0
+          fi
+          sh scripts/parity run --engine "$RUNNER_TEMP/gmat" --samples "$RUNNER_TEMP/gmat/samples" \
+            --out "$RUNNER_TEMP/raw/x86_64-1" --arch x86_64 --jobs 3
+          sh scripts/parity record --out "$RUNNER_TEMP/raw/x86_64-1" --to "$RUNNER_TEMP/records/x86_64-1.json"
+
+      # Differences are reported, not failed: some stock samples add random
+      # noise to simulated measurements, so two runs of GMAT itself differ.
+      - name: Compare the passes
+        if: always()
+        run: |
+          compare() {
+            if [ ! -f "$2" ] || [ ! -f "$3" ]; then
+              return 0
+            fi
+            status=0
+            report=$(sh scripts/parity compare "$2" "$3") || status=$?
+            printf '## %s\n\n```\n%s\n```\n\n' "$1" "$report" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$status" -le 1 ]
+          }
+          records="$RUNNER_TEMP/records"
+          compare "arm64 against arm64" "$records/arm64-1.json" "$records/arm64-2.json"
+          compare "arm64 against x86_64" "$records/arm64-1.json" "$records/x86_64-1.json"
+
+      - name: Upload the records and raw output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stock-baseline
+          path: |
+            ${{ runner.temp }}/records
+            ${{ runner.temp }}/raw
