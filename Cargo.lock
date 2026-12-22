@@ -193,6 +193,9 @@ dependencies = [
 name = "agent"
 version = "0.1.0"
 dependencies = [
+ "app-core",
+ "engine-client",
+ "engine-protocol",
  "futures",
  "providers",
  "serde",
@@ -345,6 +348,9 @@ name = "app-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "app-core",
+ "engine-client",
+ "serde_json",
 ]
 
 [[package]]
@@ -354,6 +360,8 @@ dependencies = [
  "engine-client",
  "engine-protocol",
  "futures",
+ "libc",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -364,7 +372,12 @@ dependencies = [
 name = "app-desktop"
 version = "0.1.0"
 dependencies = [
+ "app-core",
+ "engine-client",
+ "engine-protocol",
+ "futures",
  "gpui-kit",
+ "serde_json",
  "ui",
 ]
 

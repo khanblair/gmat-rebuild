@@ -6,11 +6,16 @@ license.workspace = true
 
 [dependencies]
 providers = { path = "../providers" }
+app-core = { path = "../app-core" }
 futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+engine-client = { path = "../engine-client" }
+engine-protocol = { path = "../engine-protocol" }
 
 [lints]
 workspace = true

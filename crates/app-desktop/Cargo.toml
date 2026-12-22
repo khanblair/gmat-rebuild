@@ -7,9 +7,14 @@ license.workspace = true
 [dependencies]
 gpui-kit.workspace = true
 ui = { path = "../ui" }
+app-core = { path = "../app-core" }
+serde_json.workspace = true
 
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
+engine-client = { path = "../engine-client" }
+engine-protocol = { path = "../engine-protocol" }
+futures.workspace = true
 
 [lints]
 workspace = true

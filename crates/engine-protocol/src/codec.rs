@@ -6,9 +6,10 @@ use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 use crate::types::{
-    ControlAction, FRAME_TYPE_CONTROL, FRAME_TYPE_END, FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG,
-    FRAME_TYPE_PLOT_END, FRAME_TYPE_PLOT_OPEN, FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY,
-    FRAME_TYPE_RUN_STATE, FRAME_TYPE_SOLVER_RESULT, HostFrame, MAX_FRAME_LEN,
+    ControlAction, FRAME_TYPE_CHECK_RESULT, FRAME_TYPE_CONTROL, FRAME_TYPE_END,
+    FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG, FRAME_TYPE_PLOT_END, FRAME_TYPE_PLOT_OPEN,
+    FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY, FRAME_TYPE_RUN_STATE, FRAME_TYPE_SOLVER_RESULT,
+    HostFrame, MAX_FRAME_LEN,
 };
 
 /// Errors produced while encoding or decoding protocol frames.
@@ -121,6 +122,7 @@ fn serialize_host_frame(frame: &HostFrame) -> Result<Vec<u8>, serde_json::Error>
         HostFrame::PlotOpen(body) => serde_json::to_vec(body),
         HostFrame::PlotPoints(body) => serde_json::to_vec(body),
         HostFrame::PlotEnd(body) => serde_json::to_vec(body),
+        HostFrame::CheckResult(body) => serde_json::to_vec(body),
     }
 }
 
@@ -136,6 +138,7 @@ fn is_known_host_type(frame_type: u8) -> bool {
             | FRAME_TYPE_PLOT_OPEN
             | FRAME_TYPE_PLOT_POINTS
             | FRAME_TYPE_PLOT_END
+            | FRAME_TYPE_CHECK_RESULT
     )
 }
 
@@ -210,6 +213,7 @@ fn decode_host_payload(frame_type: u8, payload: &[u8]) -> Result<HostFrame, Prot
         FRAME_TYPE_PLOT_OPEN => parse_json(frame_type, payload).map(HostFrame::PlotOpen),
         FRAME_TYPE_PLOT_POINTS => parse_json(frame_type, payload).map(HostFrame::PlotPoints),
         FRAME_TYPE_PLOT_END => parse_json(frame_type, payload).map(HostFrame::PlotEnd),
+        FRAME_TYPE_CHECK_RESULT => parse_json(frame_type, payload).map(HostFrame::CheckResult),
         _ => Err(ProtocolError::UnknownFrameType { frame_type }),
     }
 }

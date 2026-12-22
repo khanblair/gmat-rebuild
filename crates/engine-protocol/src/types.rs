@@ -24,6 +24,8 @@ pub const FRAME_TYPE_PLOT_OPEN: u8 = 7;
 pub const FRAME_TYPE_PLOT_POINTS: u8 = 8;
 /// Frame type byte for `plot-end`.
 pub const FRAME_TYPE_PLOT_END: u8 = 9;
+/// Frame type byte for `check-result`.
+pub const FRAME_TYPE_CHECK_RESULT: u8 = 10;
 /// Frame type byte for control actions sent from the app to the host.
 pub const FRAME_TYPE_CONTROL: u8 = 16;
 
@@ -35,6 +37,7 @@ pub enum ControlAction {
     Pause,
     Resume,
     Stop,
+    Check,
 }
 
 /// Frame emitted by the host.
@@ -49,6 +52,7 @@ pub enum HostFrame {
     PlotOpen(PlotOpenFrame),
     PlotPoints(PlotPointsFrame),
     PlotEnd(PlotEndFrame),
+    CheckResult(CheckResultFrame),
 }
 
 impl HostFrame {
@@ -65,8 +69,75 @@ impl HostFrame {
             Self::PlotOpen(_) => FRAME_TYPE_PLOT_OPEN,
             Self::PlotPoints(_) => FRAME_TYPE_PLOT_POINTS,
             Self::PlotEnd(_) => FRAME_TYPE_PLOT_END,
+            Self::CheckResult(_) => FRAME_TYPE_CHECK_RESULT,
         }
     }
+}
+
+/// Payload for `check-result` frames: the pre-run inventory of a mission.
+///
+/// Every array is capped at 1,000 entries by the host. `truncated` says which
+/// arrays were cut short. All fields are required, so a payload missing one
+/// is a decode error rather than an empty report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckResultFrame {
+    pub python_calls: Vec<CheckCall>,
+    pub matlab_calls: Vec<CheckCall>,
+    pub outputs: Vec<CheckOutput>,
+    pub files: Vec<CheckFile>,
+    pub risks: Vec<CheckCall>,
+    pub unknown: Vec<CheckUnknown>,
+    pub truncated: CheckTruncated,
+}
+
+/// A Python or MATLAB call, or an external risk, found by the check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckCall {
+    pub kind: String,
+    pub name: String,
+    /// Source path and line, or the command type when only GMAT's command tree shows it.
+    #[serde(rename = "where")]
+    pub location: String,
+}
+
+/// An output path, resolved through GMAT's `OUTPUT_PATH`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckOutput {
+    /// The GMAT field or command that writes the output.
+    pub field: String,
+    pub path: String,
+    #[serde(rename = "where")]
+    pub location: String,
+    pub inside_engine: bool,
+}
+
+/// An included or `GmatFunction` source file, or a user input file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckFile {
+    pub kind: String,
+    pub path: String,
+    #[serde(rename = "where")]
+    pub location: String,
+    pub inside_engine: bool,
+}
+
+/// An item the check could not inspect.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckUnknown {
+    pub reason: String,
+    #[serde(rename = "where")]
+    pub location: String,
+}
+
+/// One flag per array in [`CheckResultFrame`]; `true` means the array was cut at 1,000 entries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckTruncated {
+    pub python_calls: bool,
+    pub matlab_calls: bool,
+    pub outputs: bool,
+    pub files: bool,
+    pub risks: bool,
+    pub unknown: bool,
 }
 
 /// Payload for `ready` frames.

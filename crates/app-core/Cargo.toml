@@ -8,6 +8,8 @@ license.workspace = true
 engine-client = { path = "../engine-client" }
 engine-protocol = { path = "../engine-protocol" }
 futures.workspace = true
+libc.workspace = true
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

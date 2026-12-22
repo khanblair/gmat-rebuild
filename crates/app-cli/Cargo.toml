@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+app-core = { path = "../app-core" }
+engine-client = { path = "../engine-client" }
+serde_json.workspace = true
 
 [lints]
 workspace = true

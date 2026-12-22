@@ -10,9 +10,11 @@ pub use codec::{
     write_host_frame,
 };
 pub use types::{
-    ControlAction, EndFrame, EndStatus, FRAME_TYPE_CONTROL, FRAME_TYPE_END, FRAME_TYPE_LOAD_ERROR,
-    FRAME_TYPE_LOG, FRAME_TYPE_PLOT_END, FRAME_TYPE_PLOT_OPEN, FRAME_TYPE_PLOT_POINTS,
-    FRAME_TYPE_READY, FRAME_TYPE_RUN_STATE, FRAME_TYPE_SOLVER_RESULT, HostFrame, LoadErrorFrame,
-    LogFrame, MAX_FRAME_LEN, OrbitPoint, PlotEndFrame, PlotKind, PlotOpenFrame, PlotPointsFrame,
-    ReadyFrame, RunState, RunStateFrame, SolverResultFrame, SolverSource, SolverStatus, XyPoint,
+    CheckCall, CheckFile, CheckOutput, CheckResultFrame, CheckTruncated, CheckUnknown,
+    ControlAction, EndFrame, EndStatus, FRAME_TYPE_CHECK_RESULT, FRAME_TYPE_CONTROL,
+    FRAME_TYPE_END, FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG, FRAME_TYPE_PLOT_END,
+    FRAME_TYPE_PLOT_OPEN, FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY, FRAME_TYPE_RUN_STATE,
+    FRAME_TYPE_SOLVER_RESULT, HostFrame, LoadErrorFrame, LogFrame, MAX_FRAME_LEN, OrbitPoint,
+    PlotEndFrame, PlotKind, PlotOpenFrame, PlotPointsFrame, ReadyFrame, RunState, RunStateFrame,
+    SolverResultFrame, SolverSource, SolverStatus, XyPoint,
 };

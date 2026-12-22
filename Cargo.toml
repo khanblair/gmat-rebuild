@@ -9,6 +9,8 @@ license = "Apache-2.0"
 
 [workspace.dependencies]
 anyhow = "1"
+libc = "0.2"
+rustix = { version = "1.1", features = ["fs"] }
 futures = "0.3"
 genai = "0.7"
 reqwest = { version = "0.13", default-features = false }

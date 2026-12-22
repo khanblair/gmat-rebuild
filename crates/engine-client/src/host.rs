@@ -217,7 +217,11 @@ fn read_loop(mut reader: UnixStream, mut tx: Sender<RunEvent>, supervisor: &Arc<
                 return;
             }
             Ok(Some(frame)) => {
-                if block_on(tx.send(to_run_event(frame))).is_err() {
+                let Some(event) = to_run_event(frame) else {
+                    finish_unexpected_check_result(&mut tx, supervisor);
+                    return;
+                };
+                if block_on(tx.send(event)).is_err() {
                     finish_receiver_dropped(supervisor);
                     return;
                 }
@@ -278,6 +282,19 @@ fn finish_protocol_error(err: ProtocolError, tx: &mut Sender<RunEvent>, supervis
     )))));
 }
 
+/// A run host never sends `check-result`; if one arrives the run is an error.
+fn finish_unexpected_check_result(tx: &mut Sender<RunEvent>, supervisor: &Arc<Supervisor>) {
+    let was_dropped = supervisor.is_dropped();
+    supervisor.mark_ended();
+    supervisor.close_connection();
+    if !was_dropped {
+        supervisor.kill_and_reap_child();
+    }
+    let _ = block_on(tx.send(RunEvent::Ended(RunEnd::run_error(
+        "host sent check-result during a run".to_owned(),
+    ))));
+}
+
 fn finish_disconnect(fallback: &str, tx: &mut Sender<RunEvent>, supervisor: &Arc<Supervisor>) {
     let reason = supervisor.disconnect_reason(fallback);
     let was_dropped = supervisor.is_dropped();
@@ -289,8 +306,9 @@ fn finish_disconnect(fallback: &str, tx: &mut Sender<RunEvent>, supervisor: &Arc
     let _ = block_on(tx.send(RunEvent::Ended(RunEnd::run_error(reason))));
 }
 
-fn to_run_event(frame: HostFrame) -> RunEvent {
-    match frame {
+/// Maps a frame to a run event. `None` for `check-result`, which has no run event.
+fn to_run_event(frame: HostFrame) -> Option<RunEvent> {
+    Some(match frame {
         HostFrame::Ready(v) => RunEvent::Ready(v),
         HostFrame::Log(v) => RunEvent::Log(v),
         HostFrame::LoadError(v) => RunEvent::LoadError(v),
@@ -300,10 +318,11 @@ fn to_run_event(frame: HostFrame) -> RunEvent {
         HostFrame::PlotPoints(v) => RunEvent::PlotPoints(v),
         HostFrame::PlotEnd(v) => RunEvent::PlotEnd(v),
         HostFrame::End(v) => RunEvent::Ended(RunEnd::from_end_frame(v)),
-    }
+        HostFrame::CheckResult(_) => return None,
+    })
 }
 
-fn open_output_log(run_dir: &Path) -> Result<(File, File), ClientError> {
+pub(crate) fn open_output_log(run_dir: &Path) -> Result<(File, File), ClientError> {
     let log_path = run_dir.join(HOST_OUTPUT_LOG);
     match fs::remove_file(&log_path) {
         Ok(()) => {}
