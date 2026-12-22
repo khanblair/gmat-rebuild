@@ -2,7 +2,7 @@
 
 Question: can one GPUI window hold a code editor and a 3D view of 100,000 points with a 99th percentile frame time of at most 16.7 ms on an Apple M3? How should the 3D view be drawn (Q4 in the progress tracker)?
 
-**Status: passed.** All three routes hold 60 Hz with 100,000 points and the editor open. With Low Power Mode off no refresh was missed, and our paint code stayed under 6 ms. See Results, About the budget and Answer to Q4.
+**Status: passed.** All three routes hold 60 Hz with 100,000 points and the editor open. With Low Power Mode off no refresh was missed, and our paint code was about 6 ms at the 99th percentile. See Results, About the budget and Answer to Q4.
 
 ## Run it
 
@@ -106,7 +106,7 @@ GPUI 0.3.0 limits a window to one frame every 33 ms while the Mac is in Low Powe
 
 ## About the budget
 
-The first budget was a 99th percentile frame interval of 16.7 ms. A 60 Hz display refreshes every 16.67 ms, so timer jitter alone breaks it. On 2026-12-22 the owner replaced it: at most 1 frame in 100 longer than 25 ms (a missed refresh), and our own paint code at most 8 ms at the 99th percentile. Every run in the second table had no late frame and paint under 6 ms, so the spike passes.
+The first budget was a 99th percentile frame interval of 16.7 ms. A 60 Hz display refreshes every 16.67 ms, so timer jitter alone breaks it. On 2026-12-22 the owner replaced it: at most 1 frame in 100 longer than 25 ms (a missed refresh), and our own paint code at most 8 ms at the 99th percentile. A third image run with the bench applying this budget had 0 of 1200 frames over 25 ms and paint p99 of 6.08 ms, so the spike passes.
 
 ## Answer to Q4
 
