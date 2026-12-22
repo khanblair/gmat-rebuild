@@ -104,10 +104,10 @@ Fallbacks: NASA's `DataCallbackPlugin` or `CInterfacePlugin`, or our own subscri
 
 ### Edit through a form
 1. The form sends `resource.set` to the session host.
-2. The host changes the GMAT object and returns the saved script.
-3. `app-core` updates the editor and records an undo step.
+2. The host sets the value on the GMAT object, which checks it.
+3. `app-core` changes only the script line that assigns that field, or adds one after the last line of that resource, records an undo step and reloads the script.
 
-Open point (Q14): how much GMAT's save reformats a hand-written script.
+GMAT's save never rewrites the user's file (checked on R2026a, P0-15). On a hand-written script it turned Keplerian elements into Cartesian ones, dropped the inline comment on a line it replaced, regrouped statements by resource type and grew 32 lines to 125. Full-line comments survived in all five test scripts. Saving through GMAT is offered only as an export.
 
 ## State machines
 
@@ -195,7 +195,7 @@ The host sets GMAT's output path to the run folder. Backups are the user's (git 
 | Interface | GPUI; Tauri; egui; iced; Slint | GPUI | Mature web editor and 3D libraries |
 | 3D view | Metal or wgpu drawn to a pixel buffer shown with GPUI `surface()` (macOS); web view (`gpui-webview`); separate window | Decide in spike C, in that order of preference | |
 | Agent | Claude Agent SDK; own loop | Own loop (five providers) | Ready-made file tools and permissions |
-| Form edits | Edit text directly; edit engine objects and save | Engine objects | Possible reformatting (Q14) |
+| Form edits | Edit text directly; edit engine objects and save | Edit text directly, with the engine checking values | A line editor of our own to write and test |
 | Phone | v1; v2 | v2; keep `app-core` free of transport | Remote use in v1 |
 
 ## Automated quality checks

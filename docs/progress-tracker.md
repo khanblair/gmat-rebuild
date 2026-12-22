@@ -40,6 +40,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
 | P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | agy (Gemini), lead | Done | Mac package verified (NASA signed, notarized, universal); parity list checked against R2026a |
+| P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
@@ -51,7 +52,6 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
-| 2026-12-22 | Public GitHub repository; one pull request per task, merged by the lead; at most 15 files a commit | Owner | CLAUDE.md, code standards, build plan |
 | 2026-12-22 | Subagents are Codex, `agy` or Haiku only, at most 5 at once; a tool out of usage hands over to the other, then Haiku | Owner | CLAUDE.md |
 | 2026-12-22 | `agy` may run Claude Sonnet 5.5 for hard tasks; Claude Code subagents stay Haiku only | Owner | CLAUDE.md |
 | 2026-12-22 | `gpt-5.6-luna` and Gemini Helium write the first version; findings are fixed by `gpt-6-sol` and Gemini Neon | Owner | CLAUDE.md, AGENTS.md |
@@ -61,6 +61,7 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 | 2026-12-22 | Frame budget counts late frames (over 25 ms, at most 1 in 100) and paint time (8 ms) | Owner; a 16.7 ms p99 cannot be met on a 60 Hz screen | overview, architecture, build plan |
 | 2026-12-22 | Build the engine with floating-point contraction on (compiler default) | Stock arm64 uses fused multiply-add; with it off, results differ | engine host |
 | 2026-12-22 | App operations are called "actions" | "Command" already means a GMAT mission step | all |
+| 2026-12-22 | Form edits change the script text; GMAT's save is only an export | Its save rewrites hand-written scripts and loses Keplerian input | architecture |
 
 ## Standing approvals
 
@@ -97,7 +98,7 @@ Given by the owner on 2026-12-22:
 | Q11 | Minimum macOS version (14.5 proposed) | Maintainer | 2026-12-22 | Open |
 | Q12 | Phone alerts when the app is closed need push services | Owner | 2026-12-22 | Open, v2 |
 | Q13 | Is NASA's R2026a Mac package Intel only | Maintainer | 2026-12-22 | Answered: universal, x86_64 and arm64 |
-| Q14 | How much GMAT's save reformats a script | Maintainer | 2026-12-22 | Open, P0-15 |
+| Q14 | How much GMAT's save reformats a script | Maintainer | 2026-12-22 | Answered: heavily; form edits change the text instead |
 | Q15 | Does optimal control block v1.0 if it is not proven when the rest passes | Owner | 2026-12-22 | Open |
 | Q16 | Scope addition P1-13: our own OpenFrames resources so 98 samples load (proposed, planned unless you say otherwise) | Owner | 2026-12-22 | Open |
 
