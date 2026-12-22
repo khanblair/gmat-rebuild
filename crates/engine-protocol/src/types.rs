@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::describe::DescribeFrame;
 use crate::sequence::SequenceFrame;
+use crate::solver_progress::SolverProgressFrame;
 use crate::summary::SummaryFrame;
 
 /// Maximum frame length in bytes (one type byte plus payload).
@@ -36,6 +37,8 @@ pub const FRAME_TYPE_DESCRIBE: u8 = 11;
 pub const FRAME_TYPE_SUMMARY: u8 = 12;
 /// Frame type byte for `sequence` parts (the mission sequence).
 pub const FRAME_TYPE_SEQUENCE: u8 = 13;
+/// Frame type byte for solver progress frames.
+pub const FRAME_TYPE_SOLVER_PROGRESS: u8 = 14;
 /// Frame type byte for control actions sent from the app to the host.
 pub const FRAME_TYPE_CONTROL: u8 = 16;
 
@@ -68,6 +71,7 @@ pub enum HostFrame {
     Describe(DescribeFrame),
     Summary(SummaryFrame),
     Sequence(SequenceFrame),
+    SolverProgress(SolverProgressFrame),
 }
 
 impl HostFrame {
@@ -88,6 +92,7 @@ impl HostFrame {
             Self::Describe(_) => FRAME_TYPE_DESCRIBE,
             Self::Summary(_) => FRAME_TYPE_SUMMARY,
             Self::Sequence(_) => FRAME_TYPE_SEQUENCE,
+            Self::SolverProgress(_) => FRAME_TYPE_SOLVER_PROGRESS,
         }
     }
 }

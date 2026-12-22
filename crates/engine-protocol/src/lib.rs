@@ -5,6 +5,7 @@
 mod codec;
 mod describe;
 mod sequence;
+mod solver_progress;
 mod summary;
 mod types;
 
@@ -16,6 +17,10 @@ pub use describe::{
     CommandsFrame, DescribeFrame, DescribeSummaryFrame, ResourceField, ResourceTypeFrame,
 };
 pub use sequence::{SequenceCommandFrame, SequenceEndFrame, SequenceErrorFrame, SequenceFrame};
+pub use solver_progress::{
+    MAX_SOLVER_PROGRESS_ITEMS, MAX_SOLVER_PROGRESS_NAME_BYTES, SolverProgressFrame,
+    SolverProgressGoal, SolverProgressObjective, SolverProgressState, SolverProgressVariable,
+};
 pub use summary::{
     CommandSummaryFrame, CommandSummaryRequest, SummaryEndFrame, SummaryErrorFrame, SummaryFrame,
 };
@@ -24,7 +29,8 @@ pub use types::{
     ControlAction, EndFrame, EndStatus, FRAME_TYPE_CHECK_RESULT, FRAME_TYPE_CONTROL,
     FRAME_TYPE_DESCRIBE, FRAME_TYPE_END, FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG,
     FRAME_TYPE_PLOT_END, FRAME_TYPE_PLOT_OPEN, FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY,
-    FRAME_TYPE_RUN_STATE, FRAME_TYPE_SOLVER_RESULT, FRAME_TYPE_SUMMARY, HostFrame, LoadErrorFrame,
-    LogFrame, MAX_FRAME_LEN, OrbitPoint, PlotEndFrame, PlotKind, PlotOpenFrame, PlotPointsFrame,
-    ReadyFrame, RunState, RunStateFrame, SolverResultFrame, SolverSource, SolverStatus, XyPoint,
+    FRAME_TYPE_RUN_STATE, FRAME_TYPE_SOLVER_PROGRESS, FRAME_TYPE_SOLVER_RESULT, FRAME_TYPE_SUMMARY,
+    HostFrame, LoadErrorFrame, LogFrame, MAX_FRAME_LEN, OrbitPoint, PlotEndFrame, PlotKind,
+    PlotOpenFrame, PlotPointsFrame, ReadyFrame, RunState, RunStateFrame, SolverResultFrame,
+    SolverSource, SolverStatus, XyPoint,
 };

@@ -4,8 +4,9 @@ use engine_protocol::{
     ControlAction, EndFrame, EndStatus, FRAME_TYPE_CONTROL, FRAME_TYPE_END, FRAME_TYPE_LOG,
     FRAME_TYPE_READY, HostFrame, LoadErrorFrame, LogFrame, MAX_FRAME_LEN, OrbitPoint, PlotEndFrame,
     PlotKind, PlotOpenFrame, PlotPointsFrame, ProtocolError, ReadyFrame, RunState, RunStateFrame,
-    SolverResultFrame, SolverSource, SolverStatus, XyPoint, decode_frame, encode_action,
-    encode_host_frame, read_action, write_action, write_host_frame,
+    SolverProgressFrame, SolverProgressGoal, SolverProgressObjective, SolverProgressState,
+    SolverProgressVariable, SolverResultFrame, SolverSource, SolverStatus, XyPoint, decode_frame,
+    encode_action, encode_host_frame, read_action, write_action, write_host_frame,
 };
 
 fn raw_frame(frame_type: u8, payload: &[u8]) -> Vec<u8> {
@@ -62,7 +63,7 @@ fn write_action_streams_multiple_actions() {
 }
 
 fn sample_core_frames() -> Vec<HostFrame> {
-    vec![
+    let mut frames = vec![
         HostFrame::Ready(ReadyFrame {
             version: "R2026a".to_owned(),
         }),
@@ -97,7 +98,38 @@ fn sample_core_frames() -> Vec<HostFrame> {
             status: SolverStatus::Converged,
             source: SolverSource::EngineObject,
         }),
-    ]
+    ];
+    frames.push(HostFrame::SolverProgress(sample_progress_frame()));
+    frames
+}
+
+fn sample_progress_frame() -> SolverProgressFrame {
+    SolverProgressFrame {
+        name: "DC".to_owned(),
+        solver_type: "DifferentialCorrector".to_owned(),
+        iteration: 1,
+        state: SolverProgressState::CheckingRun,
+        is_final: false,
+        status: None,
+        variables: vec![SolverProgressVariable {
+            name: "TOI.Element1".to_owned(),
+            value: 0.5,
+        }],
+        goals: vec![SolverProgressGoal {
+            name: "Sat.Earth.RMAG".to_owned(),
+            desired: 42165.0,
+            achieved: 42164.9,
+            condition: 0,
+        }],
+        objective: Some(SolverProgressObjective {
+            name: "Cost".to_owned(),
+            value: 1.25,
+        }),
+        variables_truncated: false,
+        goals_truncated: false,
+        names_truncated: false,
+        frames_dropped: false,
+    }
 }
 
 fn sample_plot_and_end_frames() -> Vec<HostFrame> {

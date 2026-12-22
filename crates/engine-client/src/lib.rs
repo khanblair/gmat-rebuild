@@ -23,6 +23,8 @@ mod keep_alive_tests;
 #[cfg(test)]
 mod sequence_tests;
 #[cfg(test)]
+mod solver_progress_tests;
+#[cfg(test)]
 mod summary_tests;
 
 pub use check::{CheckError, pre_run_check};

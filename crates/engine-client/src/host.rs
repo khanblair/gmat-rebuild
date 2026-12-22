@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use engine_protocol::{
     ControlAction, EndFrame, EndStatus, HostFrame, LoadErrorFrame, LogFrame, PlotEndFrame,
-    PlotOpenFrame, PlotPointsFrame, ProtocolError, ReadyFrame, RunStateFrame, SolverResultFrame,
-    decode_frame, write_action,
+    PlotOpenFrame, PlotPointsFrame, ProtocolError, ReadyFrame, RunStateFrame, SolverProgressFrame,
+    SolverResultFrame, decode_frame, write_action,
 };
 use futures::SinkExt;
 use futures::channel::mpsc::{self, Receiver, Sender};
@@ -34,6 +34,7 @@ pub enum RunEvent {
     LoadError(LoadErrorFrame),
     RunState(RunStateFrame),
     SolverResult(SolverResultFrame),
+    SolverProgress(SolverProgressFrame),
     PlotOpen(PlotOpenFrame),
     PlotPoints(PlotPointsFrame),
     PlotEnd(PlotEndFrame),
@@ -374,13 +375,14 @@ fn finish_disconnect(fallback: &str, tx: &mut Sender<RunEvent>, supervisor: &Arc
 }
 
 /// Maps a frame to a run event. `None` for `check-result` and `describe`, which have no run event.
-fn to_run_event(frame: HostFrame) -> Option<RunEvent> {
+pub(crate) fn to_run_event(frame: HostFrame) -> Option<RunEvent> {
     Some(match frame {
         HostFrame::Ready(v) => RunEvent::Ready(v),
         HostFrame::Log(v) => RunEvent::Log(v),
         HostFrame::LoadError(v) => RunEvent::LoadError(v),
         HostFrame::RunState(v) => RunEvent::RunState(v),
         HostFrame::SolverResult(v) => RunEvent::SolverResult(v),
+        HostFrame::SolverProgress(v) => RunEvent::SolverProgress(v),
         HostFrame::PlotOpen(v) => RunEvent::PlotOpen(v),
         HostFrame::PlotPoints(v) => RunEvent::PlotPoints(v),
         HostFrame::PlotEnd(v) => RunEvent::PlotEnd(v),

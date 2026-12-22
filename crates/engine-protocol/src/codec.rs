@@ -5,12 +5,14 @@ use std::io::{self, Read, Write};
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
+use crate::solver_progress::SolverProgressFrame;
 use crate::summary::CommandSummaryRequest;
 use crate::types::{
     ControlAction, FRAME_TYPE_CHECK_RESULT, FRAME_TYPE_CONTROL, FRAME_TYPE_DESCRIBE,
     FRAME_TYPE_END, FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG, FRAME_TYPE_PLOT_END,
     FRAME_TYPE_PLOT_OPEN, FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY, FRAME_TYPE_RUN_STATE,
-    FRAME_TYPE_SEQUENCE, FRAME_TYPE_SOLVER_RESULT, FRAME_TYPE_SUMMARY, HostFrame, MAX_FRAME_LEN,
+    FRAME_TYPE_SEQUENCE, FRAME_TYPE_SOLVER_PROGRESS, FRAME_TYPE_SOLVER_RESULT, FRAME_TYPE_SUMMARY,
+    HostFrame, MAX_FRAME_LEN,
 };
 
 /// Errors produced while encoding or decoding protocol frames.
@@ -37,6 +39,14 @@ pub enum ProtocolError {
 
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
+
+    #[error("frame type {frame_type} field {field} has {actual}, maximum is {max}")]
+    BoundExceeded {
+        frame_type: u8,
+        field: &'static str,
+        max: usize,
+        actual: usize,
+    },
 }
 
 /// Encodes a control action as a length-prefixed frame.
@@ -136,6 +146,7 @@ fn serialize_host_frame(frame: &HostFrame) -> Result<Vec<u8>, serde_json::Error>
         HostFrame::Describe(body) => serde_json::to_vec(body),
         HostFrame::Summary(body) => serde_json::to_vec(body),
         HostFrame::Sequence(body) => serde_json::to_vec(body),
+        HostFrame::SolverProgress(body) => serde_json::to_vec(body),
     }
 }
 
@@ -155,6 +166,7 @@ fn is_known_host_type(frame_type: u8) -> bool {
             | FRAME_TYPE_DESCRIBE
             | FRAME_TYPE_SUMMARY
             | FRAME_TYPE_SEQUENCE
+            | FRAME_TYPE_SOLVER_PROGRESS
     )
 }
 
@@ -233,6 +245,23 @@ fn decode_host_payload(frame_type: u8, payload: &[u8]) -> Result<HostFrame, Prot
         FRAME_TYPE_DESCRIBE => parse_json(frame_type, payload).map(HostFrame::Describe),
         FRAME_TYPE_SUMMARY => parse_json(frame_type, payload).map(HostFrame::Summary),
         FRAME_TYPE_SEQUENCE => parse_json(frame_type, payload).map(HostFrame::Sequence),
+        FRAME_TYPE_SOLVER_PROGRESS => {
+            // The host cuts names at 256 raw bytes, so a name may end in a partial UTF-8
+            // sequence. Each bad byte becomes U+FFFD, and `bound_names` then limits the length.
+            let text = String::from_utf8_lossy(payload);
+            let mut frame: SolverProgressFrame = serde_json::from_str(&text)
+                .map_err(|source| ProtocolError::BadJson { frame_type, source })?;
+            if let Some((field, max, actual)) = frame.exceeded_bound() {
+                return Err(ProtocolError::BoundExceeded {
+                    frame_type,
+                    field,
+                    max,
+                    actual,
+                });
+            }
+            frame.bound_names();
+            Ok(HostFrame::SolverProgress(frame))
+        }
         _ => Err(ProtocolError::UnknownFrameType { frame_type }),
     }
 }
