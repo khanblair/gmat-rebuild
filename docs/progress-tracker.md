@@ -40,6 +40,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
 | P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | agy (Gemini), lead | Done | Mac package verified (NASA signed, notarized, universal); parity list checked against R2026a |
+| P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
 | P0-16 | Codex, lead | Done | `release.yml` and `scripts/package-release`; manual dry run passed, nothing published |
@@ -95,7 +96,7 @@ Given by the owner on 2026-12-22:
 | Q2 | Project licence | Owner | 2026-12-22 | Answered: Apache 2.0 |
 | Q3 | Provider layer: `genai` or separate clients | Maintainer | 2026-12-22 | Open, spike D |
 | Q4 | How to draw 3D inside GPUI | Maintainer | 2026-12-22 | Answered: CPU image buffer first; GPU texture later, with its own spike |
-| Q5 | Stock plugins with no public source (OpenFrames, proprietary ones): which scripts need them, and do OrbitView scripts load without them | Maintainer | 2026-12-22 | Open, P0-14 |
+| Q5 | Stock plugins with no public source (OpenFrames, proprietary ones): which scripts need them, and do OrbitView scripts load without them | Maintainer | 2026-12-22 | Answered in [gmat-parity.md](scope/gmat-parity.md): OpenFrames scripts need our own resources (Q16); OrbitView scripts load |
 | Q6 | Numeric tolerances per value type | Maintainer | 2026-12-22 | Open, P0-08 |
 | Q7 | Must G3 pass on every provider, or only the default model (proposed) | Owner | 2026-12-22 | Open |
 | Q8 | What the phone may do (assumed list in [mobile.md](mobile.md)) | Owner | 2026-12-22 | Open, v2 |
@@ -106,6 +107,7 @@ Given by the owner on 2026-12-22:
 | Q13 | Is NASA's R2026a Mac package Intel only | Maintainer | 2026-12-22 | Answered: universal, x86_64 and arm64 |
 | Q14 | How much GMAT's save reformats a script | Maintainer | 2026-12-22 | Open, P0-15 |
 | Q15 | Does optimal control block v1.0 if it is not proven when the rest passes | Owner | 2026-12-22 | Open |
+| Q16 | Scope addition P1-13: our own OpenFrames resources so 98 samples load (proposed, planned unless you say otherwise) | Owner | 2026-12-22 | Open |
 
 ## Security findings
 
@@ -119,6 +121,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
+| 2026-12-22 | AI agent with owner | Fix-model rule added; text check in CI; parity list checked against R2026a; OpenFrames gap found | P0-07 baseline; P0-10 engine host; P0-03, P0-05 |
 | 2026-12-22 | AI agent with owner | Engine builds natively from checksummed downloads and matches stock on the Hohmann run; release dry run passed | P0-04 review; P0-06 parity list; P0-07 baseline |
 | 2026-12-22 | AI agent with owner | CI merged and green on GitHub; 3D spike passed under a new frame budget; release workflow written; engine builds natively (in review) | Merge P0-09; P0-06 parity list; P0-03 to P0-05 |
 | 2026-12-22 | AI agent with owner | Owner said start. Public repository, workspace skeleton, hook; GMAT source, Xerces and CSPICE fetched | Spikes P0-12 and P0-09, checks P0-02 to P0-05 |
@@ -136,6 +139,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Change |
 | --- | --- |
+| 2026-12-22 | Parity list checked against R2026a; OpenFrames gap and P1-13 recorded |
 | 2026-12-22 | Release workflow described in `development.md` |
 | 2026-12-22 | First version of all documents and the parity list |
 | 2026-12-22 | Agent rules moved to `AGENTS.md` and `CLAUDE.md`; code standards points to them |
