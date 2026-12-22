@@ -39,7 +39,7 @@ pub fn follow(
             }
         }
         let snapshot = if ended {
-            Some(lock(tracker).record().clone())
+            Some(lock(tracker).snapshot())
         } else {
             snapshot
         };
@@ -55,7 +55,7 @@ pub fn follow(
         let snapshot = save_if_due(tracker, &closed, &mut last_saved, true);
         save_snapshot(store, snapshot, &mut first_error);
     }
-    let record = lock(tracker).record().clone();
+    let record = lock(tracker).snapshot();
     match first_error {
         Some(err) => Err(err),
         None => Ok(record),
@@ -76,7 +76,7 @@ fn save_if_due(
         return None;
     }
     *last_saved = state;
-    Some(guard.record().clone())
+    Some(guard.snapshot())
 }
 
 fn save_snapshot(

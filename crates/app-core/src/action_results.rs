@@ -8,7 +8,8 @@ use std::sync::{Arc, MutexGuard};
 use crate::action_dispatch::{AuditCtx, SessionState};
 use crate::action_results_types::{
     DEFAULT_RESULT_READ, DEFAULT_RUN_LIST, MAX_RESULT_READ, MAX_RUN_LIST, ResultsListArgs,
-    ResultsListOutput, ResultsReadArgs, ResultsReadOutput, RunListArgs, RunListOutput, RunSummary,
+    ResultsListOutput, ResultsProgressArgs, ResultsProgressOutput, ResultsReadArgs,
+    ResultsReadOutput, RunListArgs, RunListOutput, RunSummary,
 };
 use crate::action_run::RunHandles;
 use crate::action_types::{ActionError, ActionOutput, ParsedArgs};
@@ -28,11 +29,57 @@ pub(crate) fn read_action(
         ParsedArgs::RunList(args) => run_list(handles, &args),
         ParsedArgs::ResultsList(args) => results_list(handles, &args),
         ParsedArgs::ResultsRead(args) => results_read(handles, &args),
+        ParsedArgs::ResultsProgress(args) => results_progress(handles, &args),
         _ => Err(ActionError::InvalidArguments {
             action: "read".to_string(),
             message: "not a run list or results action".to_string(),
         }),
     }
+}
+
+fn results_progress(
+    handles: &RunHandles,
+    args: &ResultsProgressArgs,
+) -> Result<ActionOutput, ActionError> {
+    let limit = args.limit.unwrap_or(DEFAULT_RESULT_READ);
+    if !(1..=MAX_RESULT_READ).contains(&limit) {
+        return Err(ActionError::InvalidArguments {
+            action: "results.progress".to_string(),
+            message: format!("limit must be from 1 to {MAX_RESULT_READ} bytes"),
+        });
+    }
+    let registry = handles.registry();
+    let status = registry.status(&args.run_id)?;
+    let progress = registry.run_progress(&args.run_id)?;
+    let bytes = serde_json::to_vec(&progress).map_err(|source| {
+        ActionError::Run(Box::new(crate::run_registry::RunRegistryError::Store(
+            crate::run_store::RunStoreError::Json(source),
+        )))
+    })?;
+    let size_bytes = bytes.len() as u64;
+    let offset = args.offset.unwrap_or(0);
+    let start = usize::try_from(offset)
+        .unwrap_or(usize::MAX)
+        .min(bytes.len());
+    let end = start.saturating_add(limit).min(bytes.len());
+    let mut page = &bytes[start..end];
+    if end < bytes.len() {
+        let kept = complete_prefix_len(page);
+        if kept > 0 {
+            page = &page[..kept];
+        }
+    }
+    let next = offset.saturating_add(page.len() as u64);
+    Ok(ActionOutput::ResultsProgress(ResultsProgressOutput {
+        run_id: args.run_id.clone(),
+        outcome: status.record.outcome,
+        live: status.live,
+        text: String::from_utf8_lossy(page).into_owned(),
+        size_bytes,
+        offset,
+        next_offset: (next < size_bytes).then_some(next),
+        truncated: next < size_bytes,
+    }))
 }
 
 /// Takes the audit log handle under the lock, releases the lock, reads, then
@@ -80,6 +127,7 @@ fn run_list(handles: &RunHandles, args: &RunListArgs) -> Result<ActionOutput, Ac
             started: status.record.started,
             ended: status.record.ended,
             live: status.live,
+            solver_progress: status.record.solver_progress.summaries(),
         })
         .collect();
     Ok(ActionOutput::RunList(RunListOutput { runs, truncated }))

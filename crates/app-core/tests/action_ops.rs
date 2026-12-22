@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use app_core::actions::{
     ActionError, ActionOutput, ActionSession, MAX_FILE_BYTES, MAX_READ_LINES, MAX_SEARCH_MATCHES,
 };
-use app_core::audit::{AuditLog, RotationConfig};
+use app_core::audit::{Actor, AuditLog, AuditResult, RotationConfig};
+use app_core::permissions::Decision;
 use serde_json::json;
 
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -150,6 +151,39 @@ fn mission_new_and_open_report_line_count_and_digest() {
         ActionOutput::MissionOpen { path, line_count: 2, digest }
             if path == "leo.script" && digest == created_digest
     ));
+}
+
+#[test]
+fn user_mission_new_records_success_and_refuses_an_unwritable_audit() {
+    let env = OpsEnv::new("mission-new-audit");
+    let session = env.session();
+    session
+        .run_as_user("mission.new", json!({"path": "one.script"}))
+        .expect("create");
+    let lines = fs::read_to_string(&env.audit_path).expect("audit lines");
+    let entry: serde_json::Value =
+        serde_json::from_str(lines.lines().last().expect("line")).expect("json");
+    assert_eq!(
+        entry["actor"],
+        serde_json::to_value(Actor::User).expect("actor")
+    );
+    assert_eq!(entry["action"], "mission.new");
+    assert_eq!(
+        entry["decision"],
+        serde_json::to_value(Decision::Allow).expect("decision")
+    );
+    assert_eq!(
+        entry["result"],
+        serde_json::to_value(AuditResult::Succeeded).expect("result")
+    );
+    fs::remove_file(&env.audit_path).expect("remove audit file");
+    fs::create_dir(&env.audit_path).expect("block audit path");
+    assert!(
+        session
+            .run_as_user("mission.new", json!({"path": "two.script"}))
+            .is_err()
+    );
+    assert!(!env.workspace.join("two.script").exists());
 }
 
 #[test]

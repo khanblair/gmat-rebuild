@@ -258,8 +258,11 @@ pub(crate) fn run_direct(
 /// Reads a run record: the stored one, or the live one with its follow error.
 pub(crate) fn run_status(runs: &RunHandles, run_id: &str) -> Result<ActionOutput, ActionError> {
     let status = runs.registry().status(run_id)?;
+    let mut record = status.record;
+    record.solver_progress_summary = record.solver_progress.summaries();
+    record.solver_progress = crate::run_progress::RunProgress::new();
     Ok(ActionOutput::RunStatus {
-        record: Box::new(status.record),
+        record: Box::new(record),
         live: status.live,
         follow_error: status.follow_error,
     })

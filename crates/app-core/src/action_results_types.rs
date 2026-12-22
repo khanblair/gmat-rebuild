@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::run_progress::SolverProgressSummary;
 use crate::runs::{RunOutcome, RunState};
 use crate::safe_file::ListedFile;
 
@@ -43,6 +44,28 @@ pub struct ResultsReadArgs {
     pub limit: Option<usize>,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResultsProgressArgs {
+    pub run_id: String,
+    #[serde(default)]
+    pub offset: Option<u64>,
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResultsProgressOutput {
+    pub run_id: String,
+    pub outcome: Option<RunOutcome>,
+    pub live: bool,
+    pub text: String,
+    pub size_bytes: u64,
+    pub offset: u64,
+    pub next_offset: Option<u64>,
+    pub truncated: bool,
+}
+
 /// One run in a `run.list` answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunSummary {
@@ -53,6 +76,7 @@ pub struct RunSummary {
     pub started: String,
     pub ended: Option<String>,
     pub live: bool,
+    pub solver_progress: Vec<SolverProgressSummary>,
 }
 
 /// Output of `run.list`, newest run first.
@@ -124,6 +148,19 @@ pub(crate) fn results_read_schema() -> Value {
             "limit": { "type": "integer", "minimum": 1, "maximum": MAX_RESULT_READ, "description": "Most bytes to return (default 65536, at most 262144)." }
         },
         "required": ["run_id", "path"],
+        "additionalProperties": false
+    })
+}
+
+pub(crate) fn results_progress_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "run_id": { "type": "string" },
+            "offset": { "type": "integer", "minimum": 0 },
+            "limit": { "type": "integer", "minimum": 1, "maximum": MAX_RESULT_READ }
+        },
+        "required": ["run_id"],
         "additionalProperties": false
     })
 }

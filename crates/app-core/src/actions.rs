@@ -11,9 +11,7 @@ use crate::action_dispatch::{
     bounded_json_bytes, digest_json, handle_allow, handle_ask, mode_label, parse_args,
     validate_call,
 };
-use crate::action_fs::{
-    PlannedWrite, prepare_mission_new, run_mission_open, run_script_read, validate_mission_path,
-};
+use crate::action_fs::{run_mission_open, run_script_read, validate_mission_path};
 use crate::action_results::{read_action, read_action_audited};
 pub use crate::action_run::StartedRun;
 use crate::action_run::{RunHandles, RunWork, check_start, run_direct, run_status, run_work};
@@ -26,7 +24,9 @@ pub use crate::action_types::{
     ScriptSearchArgs, SearchMatch, list_actions,
 };
 use crate::action_types::{ParsedArgs, find_action};
-use crate::action_user_write::run_user_script_edit;
+use crate::action_user_write::{
+    approve_write, is_user_write, run_user_mission_new, run_user_script_edit, user_write_failed,
+};
 use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, AuditResult};
 use crate::permissions::{
     Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances, decide_as,
@@ -254,6 +254,19 @@ impl ActionSession {
         Ok(state.undo.undo_last()?)
     }
 
+    /// Refuses arguments over the size limit. `args_digest` writes the refusal's audit line.
+    fn oversized_refusal(&self, name_or_tool: &str, args: &Value) -> ActionError {
+        let digest = self
+            .lock()
+            .and_then(|state| args_digest(&state, Actor::User, name_or_tool, args));
+        match digest {
+            Err(err) => err,
+            Ok(_) => ActionError::ArgumentsTooLarge {
+                limit: MAX_ARG_BYTES,
+            },
+        }
+    }
+
     /// Runs an action as the user (not permission-gated, same path rules).
     ///
     /// Run start and stop are audited under the user's actor, as the other
@@ -264,25 +277,42 @@ impl ActionSession {
         args: Value,
     ) -> Result<ActionOutput, ActionError> {
         if bounded_json_bytes(&args, MAX_ARG_BYTES).is_none() {
-            return Err(ActionError::ArgumentsTooLarge {
-                limit: MAX_ARG_BYTES,
-            });
+            return Err(self.oversized_refusal(name_or_tool, &args));
         }
         let def = find_action(name_or_tool).ok_or_else(|| ActionError::UnknownAction {
             name: name_or_tool.to_string(),
         })?;
         let arg_digest = digest_json(&args);
-        let parsed = parse_args(def, args)?;
         let mut state = self.lock()?;
+        let parsed = match parse_args(def, args) {
+            Ok(parsed) => parsed,
+            Err(err) if is_user_write(def.name) => {
+                return Err(user_write_failed(
+                    &state,
+                    def.name,
+                    &arg_digest,
+                    (Decision::Refuse, AuditResult::Refused),
+                    err,
+                ));
+            }
+            Err(err) => return Err(err),
+        };
         let workspace = state.undo.workspace_root().to_path_buf();
-        if let Some(path) = parsed.path() {
-            validate_mission_path(&workspace, path)?;
+        let refused = parsed
+            .path()
+            .and_then(|path| validate_mission_path(&workspace, path).err());
+        if let Some(err) = refused {
+            return Err(user_write_failed(
+                &state,
+                def.name,
+                &arg_digest,
+                (Decision::Refuse, AuditResult::Refused),
+                err,
+            ));
         }
         match parsed {
             ParsedArgs::MissionNew(a) => {
-                let planned = prepare_mission_new(&workspace, &a)?;
-                state.apply_planned_write(&planned)?;
-                Ok(planned.to_output())
+                run_user_mission_new(&mut state, &workspace, def.name, &arg_digest, &a)
             }
             ParsedArgs::MissionOpen(a) => run_mission_open(&workspace, &a),
             ParsedArgs::ScriptRead(a) => run_script_read(&workspace, &a),
@@ -298,7 +328,10 @@ impl ActionSession {
                 };
                 run_direct(state, &self.runs, parsed, &ctx, None)
             }
-            ParsedArgs::RunList(_) | ParsedArgs::ResultsList(_) | ParsedArgs::ResultsRead(_) => {
+            ParsedArgs::RunList(_)
+            | ParsedArgs::ResultsList(_)
+            | ParsedArgs::ResultsRead(_)
+            | ParsedArgs::ResultsProgress(_) => {
                 drop(state);
                 read_action(&self.runs, parsed)
             }
@@ -352,38 +385,6 @@ impl ActionSession {
 
     fn lock(&self) -> Result<MutexGuard<'_, SessionState>, ActionError> {
         self.state.lock().map_err(|_| ActionError::LockPoisoned)
-    }
-}
-
-/// Writes the file that was shown in the request, after checking that the
-/// path still resolves to the same file.
-fn approve_write(
-    state: &mut SessionState,
-    ctx: &AuditCtx<'_>,
-    planned: &PlannedWrite,
-) -> Result<ActionOutput, ActionError> {
-    let workspace = state.undo.workspace_root().to_path_buf();
-    let fresh = match validate_mission_path(&workspace, &planned.path.relative) {
-        Ok(fresh) => fresh,
-        Err(err) => {
-            state.record_audit(ctx, Decision::Refuse, AuditResult::Refused)?;
-            return Err(err);
-        }
-    };
-    // A link may have changed since the request. Write only to the file that was shown.
-    if fresh.resolved != planned.path.resolved {
-        state.record_audit(ctx, Decision::Refuse, AuditResult::Refused)?;
-        return Err(ActionError::FileChanged {
-            path: planned.path.relative.clone(),
-        });
-    }
-    match state.apply_audited_write(ctx, planned) {
-        Ok(output) => Ok(output),
-        Err(err @ ActionError::Audit(_)) => Err(err),
-        Err(err) => {
-            state.record_audit(ctx, Decision::Allow, AuditResult::Failed)?;
-            Err(err)
-        }
     }
 }
 
@@ -485,7 +486,8 @@ impl ActionHandle {
                 // Reads run without the session lock, so a slow read does not block other actions.
                 ParsedArgs::RunList(_)
                 | ParsedArgs::ResultsList(_)
-                | ParsedArgs::ResultsRead(_) => {
+                | ParsedArgs::ResultsRead(_)
+                | ParsedArgs::ResultsProgress(_) => {
                     let output = read_action_audited(state, &self.runs, parsed, &ctx)?;
                     Ok(CallOutcome::Completed { output })
                 }

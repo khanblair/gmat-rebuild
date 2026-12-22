@@ -8,8 +8,9 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::action_results_types::{
-    ResultsListArgs, ResultsListOutput, ResultsReadArgs, ResultsReadOutput, RunListArgs,
-    RunListOutput, results_list_schema, results_read_schema, run_list_schema,
+    ResultsListArgs, ResultsListOutput, ResultsProgressArgs, ResultsProgressOutput,
+    ResultsReadArgs, ResultsReadOutput, RunListArgs, RunListOutput, results_list_schema,
+    results_progress_schema, results_read_schema, run_list_schema,
 };
 use crate::action_run_types::{
     RunStartArgs, RunStatusArgs, RunStopArgs, run_start_schema, run_status_schema, run_stop_schema,
@@ -62,6 +63,7 @@ pub enum ActionKind {
     RunList,
     ResultsList,
     ResultsRead,
+    ResultsProgress,
 }
 
 /// Static table entry describing one action.
@@ -186,6 +188,14 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
         risk: RiskClass::Read,
         schema_fn: results_read_schema,
     },
+    ActionDef {
+        kind: ActionKind::ResultsProgress,
+        name: "results.progress",
+        tool_name: "results_progress",
+        description: "Read one page of a run's solver progress JSON with its outcome.",
+        risk: RiskClass::Read,
+        schema_fn: results_progress_schema,
+    },
 ];
 
 /// Returns all registered actions with their JSON Schemas.
@@ -252,6 +262,7 @@ pub(crate) enum ParsedArgs {
     RunList(RunListArgs),
     ResultsList(ResultsListArgs),
     ResultsRead(ResultsReadArgs),
+    ResultsProgress(ResultsProgressArgs),
 }
 
 impl ParsedArgs {
@@ -269,7 +280,8 @@ impl ParsedArgs {
             | Self::RunStatus(_)
             | Self::RunList(_)
             | Self::ResultsList(_)
-            | Self::ResultsRead(_) => None,
+            | Self::ResultsRead(_)
+            | Self::ResultsProgress(_) => None,
         }
     }
 }
@@ -334,6 +346,7 @@ pub enum ActionOutput {
     RunList(RunListOutput),
     ResultsList(ResultsListOutput),
     ResultsRead(ResultsReadOutput),
+    ResultsProgress(ResultsProgressOutput),
 }
 
 /// Request returned to the caller when an action needs user approval.

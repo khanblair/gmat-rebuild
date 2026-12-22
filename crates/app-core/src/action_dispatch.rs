@@ -113,7 +113,15 @@ impl SessionState {
         planned: &PlannedWrite,
     ) -> Result<ActionOutput, ActionError> {
         self.audit.ensure_writable()?;
-        let _step = self.apply_planned_write(planned)?;
+        if let Err(err) = self.apply_planned_write(planned) {
+            // A write that did not happen is still audited: a changed file is a refusal.
+            let (decision, result) = match err {
+                ActionError::FileChanged { .. } => (Decision::Refuse, AuditResult::Refused),
+                _ => (Decision::Allow, AuditResult::Failed),
+            };
+            self.record_audit(ctx, decision, result)?;
+            return Err(err);
+        }
         if let Err(err) = self.record_audit(ctx, Decision::Allow, AuditResult::Succeeded) {
             let _ = self.undo.undo_last();
             return Err(err);
@@ -337,7 +345,8 @@ pub(crate) fn handle_allow(
         | ParsedArgs::RunStop(_)
         | ParsedArgs::RunList(_)
         | ParsedArgs::ResultsList(_)
-        | ParsedArgs::ResultsRead(_) => Err(ActionError::InvalidArguments {
+        | ParsedArgs::ResultsRead(_)
+        | ParsedArgs::ResultsProgress(_) => Err(ActionError::InvalidArguments {
             action: ctx.action.to_string(),
             message: "this action is not handled here".to_string(),
         }),
@@ -403,6 +412,7 @@ pub(crate) fn parse_args(def: &'static ActionDef, args: Value) -> Result<ParsedA
         ActionKind::RunList => decode_args(def.name, args).map(ParsedArgs::RunList),
         ActionKind::ResultsList => decode_args(def.name, args).map(ParsedArgs::ResultsList),
         ActionKind::ResultsRead => decode_args(def.name, args).map(ParsedArgs::ResultsRead),
+        ActionKind::ResultsProgress => decode_args(def.name, args).map(ParsedArgs::ResultsProgress),
     }
 }
 

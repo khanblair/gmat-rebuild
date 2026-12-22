@@ -7,13 +7,15 @@ use std::collections::BTreeSet;
 
 use engine_client::{RunEnd, RunEvent};
 use engine_protocol::{
-    EndStatus, LoadErrorFrame, RunState as HostRunState, SolverResultFrame, SolverStatus,
+    EndStatus, LoadErrorFrame, RunState as HostRunState, SolverProgressFrame, SolverResultFrame,
+    SolverStatus,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::audit::utc_now_rfc3339;
 use crate::run_log::{RunLog, RunMessages};
 use crate::run_plots::{PlotPointsRead, RunPlotList, RunPlots};
+use crate::run_progress::{RunProgress, SolverProgressSummary};
 use crate::script_facts::ScriptFacts;
 
 /// Solver results kept in a record. Later results are counted, not kept.
@@ -67,6 +69,10 @@ pub struct RunRecord {
     pub ended: Option<String>,
     pub solver_results: Vec<SolverResultFrame>,
     pub solver_results_dropped: u64,
+    #[serde(default)]
+    pub solver_progress: RunProgress,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub solver_progress_summary: Vec<SolverProgressSummary>,
     pub load_errors: Vec<LoadErrorFrame>,
     pub reason: Option<String>,
     pub engine_status: Option<i32>,
@@ -76,12 +82,7 @@ pub struct RunRecord {
 impl RunRecord {
     /// A record in the `queued` state with no results.
     #[must_use]
-    pub const fn queued(
-        id: String,
-        mission: String,
-        script_sha256: String,
-        started: String,
-    ) -> Self {
+    pub fn queued(id: String, mission: String, script_sha256: String, started: String) -> Self {
         Self {
             id,
             mission,
@@ -93,6 +94,8 @@ impl RunRecord {
             ended: None,
             solver_results: Vec::new(),
             solver_results_dropped: 0,
+            solver_progress: RunProgress::new(),
+            solver_progress_summary: Vec::new(),
             load_errors: Vec::new(),
             reason: None,
             engine_status: None,
@@ -109,11 +112,14 @@ pub struct RunTracker {
     seen_solvers: BTreeSet<String>,
     log: RunLog,
     plots: RunPlots,
+    progress: RunProgress,
 }
 
 impl RunTracker {
     #[must_use]
-    pub const fn new(record: RunRecord, facts: ScriptFacts) -> Self {
+    pub fn new(record: RunRecord, facts: ScriptFacts) -> Self {
+        let mut record = record;
+        let progress = std::mem::take(&mut record.solver_progress);
         Self {
             record,
             facts,
@@ -121,12 +127,20 @@ impl RunTracker {
             seen_solvers: BTreeSet::new(),
             log: RunLog::new(),
             plots: RunPlots::new(),
+            progress,
         }
     }
 
     #[must_use]
     pub const fn record(&self) -> &RunRecord {
         &self.record
+    }
+
+    #[must_use]
+    pub fn snapshot(&self) -> RunRecord {
+        let mut record = self.record.clone();
+        record.solver_progress = self.progress.clone();
+        record
     }
 
     /// Engine messages after `after_seq`. Not saved in the record.
@@ -139,6 +153,12 @@ impl RunTracker {
     #[must_use]
     pub fn plots(&self) -> RunPlotList {
         self.plots.list()
+    }
+
+    /// The bounded solver progress of this run.
+    #[must_use]
+    pub fn progress(&self) -> RunProgress {
+        self.progress.clone()
     }
 
     /// One plot's points numbered after `after_point`. `None` for an unknown plot.
@@ -171,6 +191,7 @@ impl RunTracker {
             }
             RunEvent::RunState(frame) => self.host_state(frame.state),
             RunEvent::SolverResult(frame) => self.solver_result(frame),
+            RunEvent::SolverProgress(frame) => self.solver_progress(frame),
             RunEvent::LoadError(frame) => self.load_error(frame),
             RunEvent::Ended(end) => self.ended(end),
             RunEvent::Log(frame) => self.log.push(&frame.text),
@@ -207,6 +228,10 @@ impl RunTracker {
         } else {
             self.record.solver_results_dropped += 1;
         }
+    }
+
+    fn solver_progress(&mut self, frame: &SolverProgressFrame) {
+        self.progress.push(frame);
     }
 
     fn load_error(&mut self, frame: &LoadErrorFrame) {

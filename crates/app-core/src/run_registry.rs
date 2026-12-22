@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use crate::run_log::RunMessages;
 use crate::run_plots::{PlotPointsRead, RunPlotList};
+use crate::run_progress::RunProgress;
 use crate::run_store::{OUTPUT_DIR, RunInspection, RunStore, RunStoreError, existing_dir, follow};
 use crate::runs::{RunRecord, RunTracker};
 
@@ -266,7 +267,7 @@ where
         let follow_error = lock(&inner.follow_errors).get(id).cloned();
         let live = lock(&inner.live).get(id).cloned();
         if let Some(live) = live {
-            let record = lock(&live.tracker).record().clone();
+            let record = lock(&live.tracker).snapshot();
             return Ok(RunStatus {
                 record,
                 live: true,
@@ -325,6 +326,16 @@ where
         match self.held_tracker(id)? {
             Some(tracker) => Ok(lock(&tracker).plot_points_after(plot_id, after_point)),
             None => Ok(None),
+        }
+    }
+
+    /// The bounded solver progress of a live or recently kept run. Older runs
+    /// answer from their saved record, which also preserves progress for the
+    /// agent after the live tracker is released.
+    pub fn run_progress(&self, id: &str) -> Result<RunProgress, RunRegistryError> {
+        match self.held_tracker(id)? {
+            Some(tracker) => Ok(lock(&tracker).progress()),
+            None => Ok(self.inner().store.load(id)?.solver_progress),
         }
     }
 
@@ -408,7 +419,7 @@ where
             plot_points_dropped: 0,
             reason: Some(error.to_string()),
         }));
-        let save = self.inner().store.save(tracker.record());
+        let save = self.inner().store.save(&tracker.snapshot());
         drop(tracker);
         self.inner().finish(id);
         save.map_err(|source| RunRegistryError::LaunchSave {

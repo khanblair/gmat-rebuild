@@ -4,10 +4,85 @@
 use std::path::Path;
 
 use crate::action_dispatch::{AuditCtx, SessionState};
-use crate::action_fs::prepare_script_edit;
-use crate::action_types::{ActionError, ActionOutput, ScriptEditArgs};
+use crate::action_fs::{
+    PlannedWrite, prepare_mission_new, prepare_script_edit, validate_mission_path,
+};
+use crate::action_types::{ActionError, ActionOutput, MissionNewArgs, ScriptEditArgs};
 use crate::audit::{Actor, ArgumentDigest, AuditResult};
 use crate::permissions::Decision;
+
+/// Creates a mission as the user through the audited write path.
+pub(crate) fn run_user_mission_new(
+    state: &mut SessionState,
+    workspace: &Path,
+    action: &str,
+    arg_digest: &ArgumentDigest,
+    args: &MissionNewArgs,
+) -> Result<ActionOutput, ActionError> {
+    let failed = (Decision::Allow, AuditResult::Failed);
+    let planned = match prepare_mission_new(workspace, args) {
+        Ok(planned) => planned,
+        Err(err) => return Err(user_write_failed(state, action, arg_digest, failed, err)),
+    };
+    let ctx = AuditCtx {
+        actor: Actor::User,
+        action,
+        arg_digest,
+    };
+    state.apply_audited_write(&ctx, &planned)
+}
+
+/// Writes the file that was shown in the request, after checking that the
+/// path still resolves to the same file.
+pub(crate) fn approve_write(
+    state: &mut SessionState,
+    ctx: &AuditCtx<'_>,
+    planned: &PlannedWrite,
+) -> Result<ActionOutput, ActionError> {
+    let workspace = state.undo.workspace_root().to_path_buf();
+    let fresh = match validate_mission_path(&workspace, &planned.path.relative) {
+        Ok(fresh) => fresh,
+        Err(err) => {
+            state.record_audit(ctx, Decision::Refuse, AuditResult::Refused)?;
+            return Err(err);
+        }
+    };
+    // A link may have changed since the request. Write only to the file that was shown.
+    if fresh.resolved != planned.path.resolved {
+        state.record_audit(ctx, Decision::Refuse, AuditResult::Refused)?;
+        return Err(ActionError::FileChanged {
+            path: planned.path.relative.clone(),
+        });
+    }
+    // `apply_audited_write` audits its own failures, so the caller adds no second line.
+    state.apply_audited_write(ctx, planned)
+}
+
+/// Actions the user can write to a mission from the window. Their refusals and failures are
+/// always audited, including the ones before the write starts.
+pub(crate) fn is_user_write(action: &str) -> bool {
+    matches!(action, "mission.new" | "script.edit")
+}
+
+/// Records a refused or failed user write (`outcome` is its decision and result) and returns
+/// the error to hand back. If the audit line itself cannot be written, that error is returned.
+pub(crate) fn user_write_failed(
+    state: &SessionState,
+    action: &str,
+    arg_digest: &ArgumentDigest,
+    outcome: (Decision, AuditResult),
+    err: ActionError,
+) -> ActionError {
+    let ctx = AuditCtx {
+        actor: Actor::User,
+        action,
+        arg_digest,
+    };
+    match state.record_audit(&ctx, outcome.0, outcome.1) {
+        Ok(()) => err,
+        Err(audit_err) => audit_err,
+    }
+}
 
 /// Applies one `script.edit` as the user, with an audit line for the result.
 pub(crate) fn run_user_script_edit(
