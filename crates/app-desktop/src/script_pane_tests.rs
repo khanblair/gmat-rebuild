@@ -1,0 +1,177 @@
+//! Headless window tests for the script pane in the main window: opening a mission
+//! shows its script, saves go through the script action as the user, a file changed on
+//! disk is never overwritten silently, and Sync and Run saves before it starts a run.
+
+use std::fs;
+use std::time::{Duration, Instant};
+
+use app_core::audit::Actor;
+use gpui_kit::{TestAppContext, VisualTestContext};
+
+use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, open_window, settle};
+use crate::script_pane::{PaneState, SaveIntent, ScriptPaneEvent};
+use crate::shell::MainWindow;
+
+const ORIGINAL: &str = "Create Spacecraft Sat;\nBeginMissionSequence;\n";
+const EDITED: &str = "Create Spacecraft Sat;\nSat.SMA = 7000;\nBeginMissionSequence;\n";
+const EXTERNAL: &str = "Create Spacecraft Other;\nBeginMissionSequence;\n";
+
+/// Pumps frames until `check` is true, or fails after five seconds.
+fn wait_until(cx: &mut VisualTestContext, mut check: impl FnMut(&mut VisualTestContext) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        settle(cx);
+        if check(cx) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the script pane"
+        );
+        cx.executor().advance_clock(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn pane_state(cx: &mut VisualTestContext, shell: &gpui_kit::Entity<MainWindow>) -> PaneState {
+    cx.update(|_, cx| shell.read(cx).script_pane.read(cx).state().clone())
+}
+
+fn editor_text(cx: &mut VisualTestContext, shell: &gpui_kit::Entity<MainWindow>) -> String {
+    cx.update(|_, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.read(cx).text(cx).to_string()
+    })
+}
+
+fn set_editor_text(cx: &mut VisualTestContext, shell: &gpui_kit::Entity<MainWindow>, text: &str) {
+    cx.update(|window, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.set_text(text, window, cx));
+    });
+}
+
+fn send_event(
+    cx: &mut VisualTestContext,
+    shell: &gpui_kit::Entity<MainWindow>,
+    event: ScriptPaneEvent,
+) {
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| this.on_script_event(event, window, cx));
+    });
+}
+
+fn open_mission<'a>(
+    cx: &'a mut TestAppContext,
+    env: &LiveEnv,
+    launcher: std::sync::Arc<ScriptedLauncher>,
+) -> (gpui_kit::Entity<MainWindow>, &'a mut VisualTestContext) {
+    let config = env.config(env.mission_a.clone(), launcher);
+    open_window(cx, config)
+}
+
+#[gpui_kit::test]
+fn opening_a_mission_shows_its_script_in_the_editor(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-open");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+    assert_eq!(editor_text(cx, &shell), ORIGINAL);
+}
+
+#[gpui_kit::test]
+fn save_writes_the_editor_text_through_the_action_and_audits_it(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-save");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher.clone());
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    set_editor_text(cx, &shell, EDITED);
+    send_event(cx, &shell, ScriptPaneEvent::SaveRequested(SaveIntent::Save));
+
+    wait_until(cx, |_| {
+        fs::read_to_string(&env.mission_a).unwrap_or_default() == EDITED
+    });
+    assert_eq!(launcher.launches(), 0, "a plain save starts no run");
+    let audited = env
+        .audit_actions()
+        .iter()
+        .any(|(actor, action)| matches!(actor, Actor::User) && action == "script.edit");
+    assert!(audited, "the save is audited under the user's actor");
+}
+
+#[gpui_kit::test]
+fn changed_file_is_not_overwritten_and_asks_which_text_to_keep(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-conflict");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    // Another program changes the file while the editor holds unsaved text.
+    fs::write(&env.mission_a, EXTERNAL).expect("write external change");
+    set_editor_text(cx, &shell, EDITED);
+    send_event(cx, &shell, ScriptPaneEvent::SaveRequested(SaveIntent::Save));
+
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Unsynchronized);
+    assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EXTERNAL);
+
+    // The user keeps the editor text; the next save then replaces the file.
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| {
+            this.script_pane.update(cx, |pane, cx| {
+                pane.keep_editor_text(window, cx);
+            });
+        });
+    });
+    assert_eq!(pane_state(cx, &shell), PaneState::Ready);
+    send_event(cx, &shell, ScriptPaneEvent::SaveRequested(SaveIntent::Save));
+    wait_until(cx, |_| {
+        fs::read_to_string(&env.mission_a).unwrap_or_default() == EDITED
+    });
+}
+
+#[gpui_kit::test]
+fn sync_and_run_does_not_start_a_run_when_the_save_fails(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-sync-fail");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher.clone());
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    fs::write(&env.mission_a, EXTERNAL).expect("write external change");
+    set_editor_text(cx, &shell, EDITED);
+    send_event(
+        cx,
+        &shell,
+        ScriptPaneEvent::SaveRequested(SaveIntent::SyncAndRun),
+    );
+
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Unsynchronized);
+    assert_eq!(launcher.launches(), 0, "a failed save must not start a run");
+    assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EXTERNAL);
+}
+
+#[gpui_kit::test]
+fn sync_and_run_saves_first_then_starts_one_run(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-sync-run");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher.clone());
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    set_editor_text(cx, &shell, EDITED);
+    send_event(
+        cx,
+        &shell,
+        ScriptPaneEvent::SaveRequested(SaveIntent::SyncAndRun),
+    );
+
+    wait_until(cx, |_| launcher.launches() == 1);
+    assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EDITED);
+}

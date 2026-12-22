@@ -6,8 +6,8 @@ use app_core::actions::ActionSession;
 use gpui_kit::{AsyncApp, BackgroundExecutor, Context, Task, WeakEntity, Window};
 use ui::components::{MessageListState, MessageRun, RunOutcome, RunPhase, RunStatus};
 
-use crate::run_config::{map_run_status, messages_from_record, upsert_message_run};
-use crate::run_controller::{POLL_INTERVAL, PollOutcome, read_status_once};
+use crate::run_config::{map_run_status, messages_from_record};
+use crate::run_controller::{POLL_INTERVAL, PollOutcome, read_poll_once};
 use crate::shell::MainWindow;
 
 pub(crate) struct PollTarget {
@@ -108,27 +108,34 @@ impl MainWindow {
             outcome.follow_error.as_deref(),
             blocked.as_deref(),
         );
+        // A run that is no longer live is the last read, so the list refreshes even
+        // when nothing new arrived.
+        let mut changed = !outcome.live;
+        match outcome.log {
+            Ok(read) => changed |= runner.apply_run_log(run_id, &read),
+            Err(err) => runner.status_message = Some(err),
+        }
         let messages = messages_from_record(
             &outcome.record,
             outcome.live,
             outcome.follow_error.as_deref(),
         );
-        if !messages.is_empty() {
-            upsert_message_run(
-                &mut runner.message_runs,
-                MessageRun {
-                    id: outcome.record.id,
-                    mission_name,
-                    started_at: outcome.record.started,
-                    messages,
-                },
-            );
-        }
+        changed |= runner.store_message_run(MessageRun {
+            id: outcome.record.id,
+            mission_name,
+            started_at: outcome.record.started,
+            messages,
+        });
         if !outcome.live {
             runner.poll_task = None;
             runner.status_message = Some(self.run_status.phase.label().to_owned());
         }
-        self.refresh_messages(outcome.live, cx);
+        if changed {
+            self.refresh_messages(outcome.live, cx);
+        }
+        if !outcome.live {
+            self.refresh_output(cx);
+        }
         cx.notify();
         outcome.live
     }
@@ -153,6 +160,8 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // The agent stops on close, even when no run runner exists.
+        self.agent_on_quit(cx);
         if self.runner.is_none() {
             return true;
         }
@@ -162,6 +171,7 @@ impl MainWindow {
     /// Handles app-level quit (`cx.on_app_quit` / `cx.shutdown()`) so quits that
     /// bypass the `Quit` action still wait for any live or starting run to stop.
     pub(crate) fn begin_app_quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.agent_on_quit(cx);
         let bg = cx.background_executor().clone();
         let Some(runner) = self.runner.as_mut() else {
             return Task::ready(());
@@ -249,7 +259,7 @@ impl MainWindow {
         let Some(runner) = self.runner.as_ref() else {
             return;
         };
-        let runs = runner.message_runs.clone();
+        let runs = runner.display_message_runs();
         self.message_list.update(cx, |list, cx| {
             if runs.is_empty() {
                 list.set_state(MessageListState::Empty, cx);
@@ -269,9 +279,18 @@ async fn poll_step(
     target: &PollTarget,
 ) -> bool {
     bg.timer(POLL_INTERVAL).await;
+    let Ok(after_seq) = this.update(cx, |this, _| {
+        this.runner
+            .as_ref()
+            .map_or(0, |runner| runner.log_cursor(&target.run_id))
+    }) else {
+        return false;
+    };
     let sess = Arc::clone(&target.session);
     let id = target.run_id.clone();
-    let poll = bg.spawn(async move { read_status_once(&sess, &id) }).await;
+    let poll = bg
+        .spawn(async move { read_poll_once(&sess, &id, after_seq) })
+        .await;
     this.update(cx, |this, cx| {
         this.apply_poll_outcome(target.epoch, &target.run_id, poll, cx)
     })

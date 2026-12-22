@@ -9,11 +9,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use gpui_kit::{TestAppContext, component::ActiveTheme as _, test::TestWindowExt as _};
-use ui::components::{RunOutcome, RunPhase};
+use gpui_kit::{
+    App, Entity, TestAppContext, VisualTestContext, component::ActiveTheme as _,
+    test::TestWindowExt as _,
+};
+use ui::components::{
+    OutputTreeRow, OutputTreeState, ParsedReport, ReportViewerState, RunOutcome, RunOutputFileKind,
+    RunPhase,
+};
 
 use crate::run_config::RunAppConfig;
 use crate::run_test_support::{open_window, pump_until_with_timeout, settle, start_via_click};
+use crate::shell::MainWindow;
 
 static REAL_TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -50,6 +57,7 @@ impl RealEngineEnv {
             engine_env: Some(engine),
             audit_path: Ok(self.audit_path.clone()),
             launcher: None,
+            run_checker: None,
         }
     }
 }
@@ -110,6 +118,110 @@ fn real_engine_target_not_converged_never_shows_completed(cx: &mut TestAppContex
         assert!(label.starts_with("Not converged"), "got: {label}");
         assert!(!label.contains("Completed"));
         assert!(!shell.read(cx).runner().expect("runner").is_polling());
+    });
+}
+
+/// Pumps the window until `ready` holds, for up to 60 s. Used for real runs.
+fn pump_real_until(
+    cx: &mut VisualTestContext,
+    shell: &Entity<MainWindow>,
+    mut ready: impl FnMut(&MainWindow, &App) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        settle(cx);
+        if cx.update(|_, app| ready(shell.read(app), app)) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the real run"
+        );
+        cx.executor().advance_clock(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn lists_result_report(view: &MainWindow, app: &App) -> bool {
+    matches!(
+        view.output_tree().read(app).state(),
+        OutputTreeState::Filled(runs) if runs.iter().any(|run| {
+            run.files
+                .iter()
+                .any(|file| file.name == "result.txt" && file.kind == RunOutputFileKind::Report)
+        })
+    )
+}
+
+#[gpui_kit::test]
+#[ignore = "requires GMAT_HOST and GMAT_ENGINE"]
+fn real_engine_report_run_lists_opens_and_keeps_engine_messages(cx: &mut TestAppContext) {
+    let env = RealEngineEnv::with_fixture("simple.script");
+    let (shell, cx) = open_window(cx, env.config());
+
+    start_via_click(cx);
+    pump_real_until(cx, &shell, |view, app| {
+        matches!(view.run_status().phase, RunPhase::Ended(_)) && lists_result_report(view, app)
+    });
+
+    // Open result.txt from the tree. The first Down enters the list, so the
+    // target row needs its index plus one more Down.
+    let index = cx.update(|_, app| {
+        shell
+            .read(app)
+            .output_tree()
+            .read(app)
+            .rows()
+            .iter()
+            .position(|row| matches!(row, OutputTreeRow::File { name, .. } if name == "result.txt"))
+            .expect("result.txt is a row of the output tree")
+    });
+    cx.update(|window, app| {
+        let handle = shell
+            .read(app)
+            .output_tree()
+            .read(app)
+            .focus_handle()
+            .clone();
+        handle.focus(window, app);
+    });
+    cx.simulate_keystrokes(&format!("{}enter", "down ".repeat(index + 1)));
+    settle(cx);
+
+    pump_real_until(cx, &shell, |view, app| {
+        view.report_viewer().is_some_and(|viewer| {
+            matches!(viewer.read(app).state(), ReportViewerState::Filled { .. })
+        })
+    });
+
+    cx.update(|window, app| {
+        let view = shell.read(app);
+        let viewer = view.report_viewer().expect("report viewer open").read(app);
+        let ReportViewerState::Filled {
+            report: ParsedReport::Table(table),
+            ..
+        } = viewer.state()
+        else {
+            panic!("result.txt is not shown as a table");
+        };
+        assert!(
+            table
+                .headers
+                .iter()
+                .any(|header| header.contains("ElapsedSecs")),
+            "headers: {:?}",
+            table.headers
+        );
+        assert!(!table.rows.is_empty(), "report has no rows");
+        assert!(window.try_find("report-viewer-table").is_some());
+    });
+
+    cx.update(|_, app| {
+        let runner = shell.read(app).runner().expect("runner");
+        assert!(
+            runner.run_logs.iter().any(|store| store.has_lines()),
+            "Messages holds no engine log lines"
+        );
     });
 }
 

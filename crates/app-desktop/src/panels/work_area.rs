@@ -16,7 +16,7 @@ use ui::{
     tokens::CONTROL_HEIGHT,
 };
 
-use crate::shell::MainWindow;
+use crate::{script_pane::ScriptPane, shell::MainWindow};
 
 /// Tabs shown in the center work area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,10 +119,11 @@ pub fn render_work_area(
         );
 
     let report_viewer = view.report_viewer().cloned();
+    let script = view.script_pane.clone();
     let body = if wide {
-        render_wide_split(active_tab, report_viewer, cx).into_any_element()
+        render_wide_split(active_tab, report_viewer, script, cx).into_any_element()
     } else {
-        render_tab_body(active_tab, report_viewer, cx).into_any_element()
+        render_tab_body(active_tab, report_viewer, script, cx).into_any_element()
     };
 
     v_flex()
@@ -142,10 +143,13 @@ pub fn render_work_area(
 fn render_tab_body(
     active_tab: WorkTab,
     report_viewer: Option<Entity<ReportViewer>>,
+    script: Entity<ScriptPane>,
     cx: &App,
 ) -> impl IntoElement {
     let content = if active_tab == WorkTab::Report {
         report_viewer.map(|viewer| viewer.into_any_element())
+    } else if active_tab == WorkTab::Script {
+        Some(script.into_any_element())
     } else {
         None
     }
@@ -164,6 +168,7 @@ fn render_tab_body(
 fn render_wide_split(
     active_tab: WorkTab,
     report_viewer: Option<Entity<ReportViewer>>,
+    script: Entity<ScriptPane>,
     cx: &App,
 ) -> impl IntoElement {
     let primary_tab = if active_tab == WorkTab::Plot {
@@ -175,6 +180,8 @@ fn render_wide_split(
     let (right_title, right_desc) = WorkTab::Plot.placeholder();
     let left_body = if primary_tab == WorkTab::Report {
         report_viewer.map(|viewer| viewer.into_any_element())
+    } else if primary_tab == WorkTab::Script {
+        Some(script.into_any_element())
     } else {
         None
     }

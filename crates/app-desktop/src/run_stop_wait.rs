@@ -11,11 +11,10 @@ use std::thread;
 use std::time::Duration;
 
 use app_core::actions::{ActionOutput, ActionSession};
-use app_core::runs::RunRecord;
 use gpui_kit::BackgroundExecutor;
 use serde_json::json;
 
-use crate::run_controller::read_status_once;
+use crate::run_controller::{StoppedRun, read_log_once, read_status_once};
 
 const START_POLL_INTERVAL: Duration = Duration::from_millis(10);
 const STOP_POLL_INTERVAL: Duration = Duration::from_millis(25);
@@ -178,7 +177,7 @@ impl StopCall {
 
 struct StopWaitState {
     done: bool,
-    final_record: Option<(RunRecord, Option<String>)>,
+    final_record: Option<StoppedRun>,
 }
 
 /// Shared handle for an in-progress stop + bounded session drop.
@@ -220,10 +219,7 @@ impl StopWait {
         lock_slot(&self.state).done
     }
 
-    pub(crate) async fn wait(
-        &self,
-        bg: &BackgroundExecutor,
-    ) -> Option<(RunRecord, Option<String>)> {
+    pub(crate) async fn wait(&self, bg: &BackgroundExecutor) -> Option<StoppedRun> {
         while !self.is_done() {
             bg.timer(STOP_POLL_INTERVAL).await;
         }
@@ -231,10 +227,7 @@ impl StopWait {
     }
 }
 
-async fn execute_stop_request(
-    request: StopRequest,
-    bg: &BackgroundExecutor,
-) -> Option<(RunRecord, Option<String>)> {
+async fn execute_stop_request(request: StopRequest, bg: &BackgroundExecutor) -> Option<StoppedRun> {
     if let Some(prev) = request.prev_stop {
         let _ = prev.wait(bg).await;
     }
@@ -261,7 +254,7 @@ async fn stop_and_poll(
     run_id: String,
     stop_already_sent: bool,
     bg: &BackgroundExecutor,
-) -> Option<(RunRecord, Option<String>)> {
+) -> Option<StoppedRun> {
     let stop_failed = if stop_already_sent {
         false
     } else {
@@ -287,7 +280,18 @@ async fn stop_and_poll(
         }
         bg.timer(STOP_POLL_INTERVAL).await;
     }
-    final_record
+    let (record, follow_error) = final_record?;
+    // Read after the final status, so the lines sent before the end are included.
+    // A failed read leaves the log out; the record is still shown.
+    let sess = Arc::clone(session);
+    let log = bg
+        .spawn(async move { read_log_once(&sess, &run_id, 0).ok() })
+        .await;
+    Some(StoppedRun {
+        record,
+        follow_error,
+        log,
+    })
 }
 
 /// Drops `session` on a dedicated OS thread and waits up to a bounded time.

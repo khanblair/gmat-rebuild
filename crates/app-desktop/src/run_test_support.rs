@@ -88,6 +88,7 @@ impl LiveEnv {
             engine_env: Some(self.engine.clone().into_os_string()),
             audit_path: Ok(self.audit_path.clone()),
             launcher,
+            run_checker: None,
         }
     }
 

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use app_core::run_check::RunChecker;
 use app_core::run_registry::RunLauncher;
 use app_core::runs::{RunOutcome as CoreOutcome, RunRecord, RunState as CoreState};
 use ui::components::{EngineMessage, MessageLevel, MessageRun, RunOutcome, RunPhase, RunStatus};
@@ -40,6 +41,8 @@ pub struct RunAppConfig {
     pub engine_env: Option<OsString>,
     pub audit_path: Result<PathBuf, String>,
     pub launcher: Option<Arc<dyn RunLauncher>>,
+    /// Pre-run checker for tests. `None` keeps the engine checker the app uses.
+    pub run_checker: Option<Arc<dyn RunChecker>>,
 }
 
 impl RunAppConfig {
@@ -51,6 +54,7 @@ impl RunAppConfig {
             engine_env: env::var_os("GMAT_ENGINE"),
             audit_path: default_audit_log_path(),
             launcher: None,
+            run_checker: None,
         }
     }
 }
@@ -65,6 +69,18 @@ pub fn default_audit_log_path() -> Result<PathBuf, String> {
         .join("Application Support")
         .join("gmat-rebuild")
         .join("audit.jsonl"))
+}
+
+/// Default macOS provider settings path: `~/Library/Application Support/gmat-rebuild/settings.toml`.
+pub fn default_settings_path() -> Result<PathBuf, String> {
+    let home = env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "Could not determine HOME folder for the provider settings.".to_owned())?;
+    Ok(PathBuf::from(home)
+        .join("Library")
+        .join("Application Support")
+        .join("gmat-rebuild")
+        .join("settings.toml"))
 }
 
 /// Validates `GMAT_HOST` and `GMAT_ENGINE` environment values against the filesystem.

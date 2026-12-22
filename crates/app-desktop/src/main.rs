@@ -3,21 +3,59 @@
 #![forbid(unsafe_code)]
 
 mod actions;
+mod agent_chat;
+#[cfg(test)]
+mod agent_chat_tests;
 #[cfg(test)]
 mod agent_fix_tests;
+#[cfg(test)]
+mod agent_guard_window_tests;
+mod agent_jobs;
 #[cfg(test)]
 mod agent_panel_conv_tests;
 #[cfg(test)]
 mod agent_panel_tests;
+mod agent_relay;
+#[cfg(test)]
+mod agent_repair_window_tests;
+#[cfg(test)]
+mod agent_run_window_tests;
+mod agent_spawn;
 #[cfg(test)]
 mod agent_tests;
 #[cfg(test)]
+mod agent_window_support;
+#[cfg(test)]
+mod agent_window_tests;
+mod agent_wiring;
+#[cfg(test)]
+mod agent_wiring_tests;
+mod mcp_approval;
+#[cfg(test)]
+mod mcp_run_window_tests;
+mod mcp_socket;
+#[cfg(test)]
+mod mcp_window_tests;
+mod mcp_wiring;
+#[cfg(test)]
 mod messages_tests;
+mod output_load;
 #[cfg(test)]
 mod output_tests;
+mod output_wiring;
+#[cfg(test)]
+mod output_wiring_tests;
 mod panels;
+mod provider_settings_store;
+#[cfg(test)]
+mod provider_settings_store_more_tests;
+#[cfg(test)]
+mod provider_settings_store_tests;
 #[cfg(test)]
 mod provider_settings_tests;
+mod provider_settings_wiring;
+#[cfg(test)]
+mod provider_settings_wiring_tests;
 mod run_config;
 mod run_controller;
 #[cfg(test)]
@@ -26,6 +64,9 @@ mod run_fix2_state_tests;
 mod run_fix2_tests;
 #[cfg(test)]
 mod run_live_tests;
+mod run_log_store;
+#[cfg(test)]
+mod run_log_tests;
 #[cfg(test)]
 mod run_real_engine_tests;
 #[cfg(test)]
@@ -34,7 +75,13 @@ mod run_test_support;
 mod run_toolbar_tests;
 #[cfg(test)]
 mod run_wiring_tests;
+mod script_pane;
+#[cfg(test)]
+mod script_pane_tests;
+mod script_wiring;
 mod shell;
+mod shell_agent_panel;
+mod shell_provider_settings;
 #[cfg(test)]
 mod shell_test_api;
 #[cfg(test)]
@@ -60,6 +107,10 @@ fn main() {
                 std::process::exit(1);
             }
             actions::bind_keys(cx);
+            match run_config::default_settings_path() {
+                Ok(path) => cx.set_global(provider_settings_store::ProviderStorage::keychain(path)),
+                Err(err) => eprintln!("{err}"),
+            }
 
             let bounds = Bounds::centered(
                 None,

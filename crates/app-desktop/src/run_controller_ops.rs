@@ -8,7 +8,7 @@ use std::time::Instant;
 use gpui_kit::{Context, PathPromptOptions, Window};
 use ui::components::{MessageRun, RunOutcome, RunPhase, RunStatus};
 
-use crate::run_config::{RunAppConfig, messages_from_record, upsert_message_run};
+use crate::run_config::{RunAppConfig, messages_from_record};
 use crate::run_controller::{
     ActiveRun, OpenOutcome, RunController, StartupOutcome, run_open_work, run_startup_work,
     stop_wait::{StartOutcome, StartSlot, StopCall, drop_session_detached},
@@ -110,6 +110,9 @@ impl MainWindow {
         runner.apply_config_results(Some(outcome.audit), Some(outcome.engine));
         runner.apply_mission_and_session(outcome.mission, outcome.session);
         self.run_status = runner.idle_status();
+        self.refresh_output(cx);
+        self.mcp_sync(cx);
+        self.script_mission_changed(cx);
         cx.notify();
     }
 
@@ -162,6 +165,8 @@ impl MainWindow {
         if self.run_actions_blocked() {
             return;
         }
+        // A different mission ends the agent session and clears its conversation.
+        self.agent_switch_mission(cx);
         let bg = cx.background_executor().clone();
         let Some(runner) = self.runner.as_mut() else {
             self.set_notice("Open mission is not available yet.", cx);
@@ -228,25 +233,27 @@ impl MainWindow {
             return;
         };
         runner.op_task = None;
-        if let Some((record, follow_error)) = outcome.stopped_record {
-            let messages = messages_from_record(&record, false, follow_error.as_deref());
-            if !messages.is_empty() {
-                upsert_message_run(
-                    &mut runner.message_runs,
-                    MessageRun {
-                        id: record.id,
-                        mission_name: record.mission,
-                        started_at: record.started,
-                        messages,
-                    },
-                );
+        if let Some(stopped) = outcome.stopped_record {
+            let messages =
+                messages_from_record(&stopped.record, false, stopped.follow_error.as_deref());
+            if let Some(read) = &stopped.log {
+                runner.apply_run_log(&stopped.record.id, read);
             }
+            runner.store_message_run(MessageRun {
+                id: stopped.record.id,
+                mission_name: stopped.record.mission,
+                started_at: stopped.record.started,
+                messages,
+            });
         }
         runner.active_run = None;
         runner.apply_config_results(outcome.audit, outcome.engine);
         runner.apply_mission_and_session(Some(outcome.mission), outcome.session);
         self.run_status = runner.idle_status();
         self.refresh_messages(false, cx);
+        self.reset_output(cx);
+        self.mcp_sync(cx);
+        self.script_mission_changed(cx);
         cx.notify();
     }
 
@@ -341,6 +348,33 @@ impl MainWindow {
             }
         }
         cx.notify();
+    }
+
+    /// Shows a run the agent started, as if the user had started it: run status, polling,
+    /// then Messages and Output through the same poll. Stop still goes through `stop_run`.
+    /// Points the window at a run the agent started. Returns `false` when it could not: no
+    /// runner, or another run is still live. The caller can try again later.
+    pub(crate) fn follow_agent_run(&mut self, run_id: String, cx: &mut Context<Self>) -> bool {
+        let Some(runner) = self.runner.as_mut() else {
+            return false;
+        };
+        if runner.has_busy_run() {
+            return false;
+        }
+        let mission_name = runner.mission_name().unwrap_or_default().to_owned();
+        let epoch = runner.generation;
+        runner.active_run = Some(ActiveRun {
+            id: run_id.clone(),
+            mission_name,
+            started_instant: Instant::now(),
+            started_utc: None,
+            live: true,
+        });
+        runner.status_message = Some("Running".to_owned());
+        self.run_status = RunStatus::new(RunPhase::Queued);
+        self.start_poll_loop(epoch, run_id, cx);
+        cx.notify();
+        true
     }
 
     /// Stops the live or starting run through `ActionSession::run_as_user("run.stop", ...)`.

@@ -3,6 +3,7 @@
 //! startup focus shortcuts, session creation failure status, overlay/closing
 //! guards, and error severity for no-outcome run records.
 
+use app_core::run_log::RunMessages;
 use app_core::runs::RunRecord;
 use gpui_kit::{TestAppContext, test::TestWindowExt as _};
 use ui::components::{MessageLevel, RunOutcome, RunPhase};
@@ -113,6 +114,7 @@ fn poll_ending_with_non_ended_state_shows_run_error_and_follow_error(cx: &mut Te
                     record: stuck_record,
                     live: false,
                     follow_error: Some("follow thread failed to save record".to_owned()),
+                    log: Ok(RunMessages::default()),
                 }),
                 cx,
             );
@@ -336,6 +338,7 @@ fn ended_record_without_outcome_shows_reason_as_error_in_messages_panel(cx: &mut
                     record: ended_no_outcome,
                     live: false,
                     follow_error: None,
+                    log: Ok(RunMessages::default()),
                 }),
                 cx,
             );

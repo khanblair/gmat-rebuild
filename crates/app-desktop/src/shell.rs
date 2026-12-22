@@ -2,14 +2,14 @@
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, Subscription, Window,
+    ParentElement, Render, Styled, Subscription, Task, Window,
     component::{ActiveTheme as _, h_resizable, resizable_panel, v_flex, v_resizable},
     div, px,
 };
 use ui::{
     components::{
         AgentPanel, AgentPanelEvent, MessageList, MessageListState, OutputTree, OutputTreeState,
-        ProviderSettings, ProviderSettingsEvent, ReportViewer, RunStatus, RunToolbarFocus,
+        ProviderSettings, ReportViewer, RunStatus, RunToolbarFocus,
     },
     tokens::{
         AGENT_PANEL_DEFAULT_WIDTH, AGENT_PANEL_MAX_WIDTH, AGENT_PANEL_MIN_WIDTH,
@@ -19,12 +19,17 @@ use ui::{
     },
 };
 
+use crate::script_pane::ScriptPane;
 use crate::{
     actions::{
         CloseOverlay, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, FocusWorkArea, NextTab,
         OpenMission, PrevTab, Quit, RunMission, StopRun, ToggleAgentPanel, ToggleLeftPanel,
         ToggleMessagesPanel,
     },
+    agent_chat::AgentChat,
+    agent_wiring::LiveTurn,
+    mcp_wiring::McpState,
+    output_wiring::OutputState,
     panels::{
         agent_panel::{render_agent_overlay, render_agent_panel},
         left_panel::render_left_panel,
@@ -34,6 +39,7 @@ use crate::{
         toolbar::render_toolbar,
         work_area::{WorkTab, render_work_area},
     },
+    provider_settings_wiring::ProviderSettingsWiring,
     run_controller::RunController,
 };
 
@@ -58,20 +64,30 @@ pub struct MainWindow {
     agent_focus: FocusHandle,
     messages_focus: FocusHandle,
     pub(crate) output_tree: Entity<OutputTree>,
+    pub(crate) output: OutputState,
     pub(crate) message_list: Entity<MessageList>,
     pub(crate) report_viewer: Option<Entity<ReportViewer>>,
+    pub(crate) script_pane: Entity<ScriptPane>,
     pub(crate) run_status: RunStatus,
     pub(crate) open_focus: FocusHandle,
     run_toolbar_focus: RunToolbarFocus,
     pub(crate) runner: Option<RunController>,
     pub(crate) agent_panel: Entity<AgentPanel>,
     pub(crate) provider_settings: Entity<ProviderSettings>,
-    provider_settings_open: bool,
+    pub(crate) provider_wiring: Entity<ProviderSettingsWiring>,
+    pub(crate) provider_settings_open: bool,
+    pub(crate) agent: AgentChat,
+    pub(crate) agent_live: Option<LiveTurn>,
+    pub(crate) agent_generation: u64,
+    pub(crate) agent_start_task: Option<Task<()>>,
+    pub(crate) agent_card_task: Option<Task<()>>,
+    pub(crate) mcp: McpState,
     #[cfg(test)]
     pub(crate) agent_entries: Vec<crate::panels::agent_panel::AgentEntryView>,
     _agent_panel_sub: Subscription,
     _provider_settings_sub: Subscription,
     _appearance_sub: Subscription,
+    _script_sub: Subscription,
 }
 
 impl EventEmitter<AgentPanelEvent> for MainWindow {}
@@ -85,21 +101,20 @@ impl MainWindow {
         });
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         let output_tree = cx.new(|cx| OutputTree::new(OutputTreeState::Empty, cx));
+        let output = OutputState::new(&output_tree, window, cx);
         let message_list = cx.new(|cx| MessageList::new(MessageListState::Empty, cx));
         let agent_panel = Self::build_agent_panel(tier, window, cx);
         let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
+        let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
         let agent_focus = agent_panel.read(cx).panel_focus().clone();
-        let agent_panel_sub = cx.subscribe(&agent_panel, |_, _, event, cx| {
+        let agent_panel_sub = cx.subscribe(&agent_panel, |this, _, event, cx| {
+            this.on_agent_panel_event(event, cx);
             cx.emit(event.clone());
         });
-        let provider_settings_sub =
-            cx.subscribe_in(&provider_settings, window, |this, _, event, window, cx| {
-                if matches!(event, ProviderSettingsEvent::Close) {
-                    this.close_provider_settings(window, cx);
-                }
-            });
+        let provider_settings_sub = Self::subscribe_provider_close(&provider_settings, window, cx);
         let work_focus = cx.focus_handle();
         work_focus.focus(window, cx);
+        let (script_pane, script_sub) = Self::build_script_pane(window, cx);
         Self {
             left_visible: true,
             agent_visible: true,
@@ -113,48 +128,31 @@ impl MainWindow {
             agent_focus,
             messages_focus: cx.focus_handle(),
             output_tree,
+            output,
             message_list,
             report_viewer: None,
+            script_pane,
             run_status: RunStatus::idle(),
             open_focus: cx.focus_handle(),
             run_toolbar_focus: RunToolbarFocus::new(cx),
             runner: None,
             agent_panel,
             provider_settings,
+            provider_wiring,
             provider_settings_open: false,
+            agent: AgentChat::new(),
+            agent_live: None,
+            agent_generation: 0,
+            agent_start_task: None,
+            agent_card_task: None,
+            mcp: McpState::default(),
             #[cfg(test)]
             agent_entries: Vec::new(),
             _agent_panel_sub: agent_panel_sub,
             _provider_settings_sub: provider_settings_sub,
             _appearance_sub: appearance_sub,
+            _script_sub: script_sub,
         }
-    }
-
-    fn build_agent_panel(
-        tier: WindowTier,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<AgentPanel> {
-        let agent_panel = cx.new(|cx| AgentPanel::new(window, cx));
-        let shell_weak = cx.entity().downgrade();
-        let settings_weak = cx.entity().downgrade();
-        agent_panel.update(cx, |panel, cx| {
-            panel.set_overlay(tier == WindowTier::Compact, cx);
-            panel.set_on_close(
-                move |window, cx| {
-                    let _ = shell_weak.update(cx, MainWindow::dismiss_or_toggle_agent_with(window));
-                },
-                cx,
-            );
-            panel.set_on_open_settings(
-                move |window, cx| {
-                    let _ = settings_weak
-                        .update(cx, |this, cx| this.open_provider_settings(window, cx));
-                },
-                cx,
-            );
-        });
-        agent_panel
     }
 
     pub fn left_panel_open(&self) -> bool {
@@ -229,33 +227,12 @@ impl MainWindow {
         self.provider_settings_open
     }
 
-    pub fn open_provider_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.provider_settings_open = true;
-        self.provider_settings.update(cx, |settings, cx| {
-            settings.focus_initial(window, cx);
-        });
-        cx.notify();
-    }
-
-    pub fn close_provider_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.provider_settings_open {
-            return;
-        }
-        self.provider_settings_open = false;
-        self.provider_settings.update(cx, |settings, cx| {
-            settings.clear_key_input(window, cx);
-        });
-        let settings_focus = self.agent_panel.read(cx).settings_focus().clone();
-        settings_focus.focus(window, cx);
-        cx.notify();
-    }
-
     #[cfg(test)]
     pub fn agent_entries(&self) -> &[crate::panels::agent_panel::AgentEntryView] {
         &self.agent_entries
     }
 
-    fn dismiss_or_toggle_agent_with(
+    pub(crate) fn dismiss_or_toggle_agent_with(
         window: &mut Window,
     ) -> impl FnOnce(&mut Self, &mut Context<Self>) + '_ {
         move |this, cx| {

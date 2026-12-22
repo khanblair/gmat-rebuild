@@ -1,12 +1,12 @@
 //! Test-only state setters for `MainWindow`, kept separate to stay under the file limit.
 
-use gpui_kit::{AppContext as _, Context, Window};
+use gpui_kit::{Context, Window};
 use ui::components::{
     AgentConversationState, AgentPanelState, MessageListState, OutputTreeState,
-    ProviderSettingsState, ReportViewer, ReportViewerState, RunStatus,
+    ProviderSettingsState, RunStatus,
 };
 
-use crate::{panels::work_area::WorkTab, shell::MainWindow};
+use crate::shell::MainWindow;
 
 impl MainWindow {
     pub fn set_run_status(&mut self, status: RunStatus, cx: &mut Context<Self>) {
@@ -72,24 +72,6 @@ impl MainWindow {
         self.provider_settings.update(cx, |settings, cx| {
             settings.set_state(state, window, cx);
         });
-        cx.notify();
-    }
-
-    pub fn open_report(
-        &mut self,
-        state: ReportViewerState,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(viewer) = &self.report_viewer {
-            viewer.update(cx, |viewer, cx| {
-                viewer.set_state(state, window, cx);
-            });
-        } else {
-            let viewer = cx.new(|cx| ReportViewer::new(state, window, cx));
-            self.report_viewer = Some(viewer);
-        }
-        self.active_tab = WorkTab::Report;
         cx.notify();
     }
 }

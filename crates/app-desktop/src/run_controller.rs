@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 use app_core::actions::{ActionOutput, ActionSession};
 use app_core::audit::{AuditLog, RotationConfig};
+use app_core::run_check::RunChecker;
+use app_core::run_log::RunMessages;
 use app_core::run_registry::RunLauncher;
 use app_core::runs::RunRecord;
 use gpui_kit::{BackgroundExecutor, Subscription, Task};
@@ -27,6 +29,7 @@ use crate::run_config::{
     EngineConfig, ResolvedMission, RunAppConfig, join_block_reasons, resolve_mission_path,
     validate_engine_config,
 };
+use crate::run_log_store::RunLogStore;
 use stop_wait::{StartSlot, StopRequest, StopWait, drop_session_detached};
 
 pub(crate) const POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -46,8 +49,17 @@ pub(crate) struct StartupOutcome {
     pub(crate) session: Option<Result<Arc<ActionSession>, String>>,
 }
 
+/// The final state of a run that was stopped by a mission switch or a close.
+#[derive(Clone)]
+pub(crate) struct StoppedRun {
+    pub(crate) record: RunRecord,
+    pub(crate) follow_error: Option<String>,
+    /// Engine messages kept for the run, or `None` when that read failed.
+    pub(crate) log: Option<RunMessages>,
+}
+
 pub(crate) struct OpenOutcome {
-    pub(crate) stopped_record: Option<(RunRecord, Option<String>)>,
+    pub(crate) stopped_record: Option<StoppedRun>,
     pub(crate) audit: Option<Result<Arc<AuditLog>, String>>,
     pub(crate) engine: Option<Result<EngineConfig, String>>,
     pub(crate) mission: Result<ResolvedMission, String>,
@@ -58,6 +70,8 @@ pub(crate) struct PollOutcome {
     pub(crate) record: RunRecord,
     pub(crate) live: bool,
     pub(crate) follow_error: Option<String>,
+    /// Engine messages after the last kept sequence number. Empty when not read.
+    pub(crate) log: Result<RunMessages, String>,
 }
 
 /// Owns the active `ActionSession`, live run polling timer, and bounded messages.
@@ -76,6 +90,8 @@ pub struct RunController {
     pub(crate) engine_version: Option<String>,
     pub(crate) status_message: Option<String>,
     pub(crate) message_runs: Vec<MessageRun>,
+    /// Engine log lines per run in `message_runs`, kept apart from the record messages.
+    pub(crate) run_logs: Vec<RunLogStore>,
     pub(crate) generation: u64,
     pub(crate) poll_task: Option<Task<()>>,
     pub(crate) op_task: Option<Task<()>>,
@@ -103,6 +119,7 @@ impl RunController {
             engine_version: None,
             status_message: Some("Checking configuration".to_owned()),
             message_runs: Vec::new(),
+            run_logs: Vec::new(),
             generation: 0,
             poll_task: None,
             op_task: None,
@@ -115,6 +132,11 @@ impl RunController {
 
     pub fn mission_name(&self) -> Option<&str> {
         self.mission.as_ref().map(|m| m.display_name.as_str())
+    }
+
+    /// Mission path relative to the workspace, as the script actions take it.
+    pub fn mission_relative_path(&self) -> Option<&str> {
+        self.mission.as_ref().map(|m| m.relative_path.as_str())
     }
 
     pub fn engine_version(&self) -> Option<&str> {
@@ -156,7 +178,6 @@ impl RunController {
         self.close_ready || !self.has_busy_run()
     }
 
-    #[cfg(test)]
     pub fn active_session(&self) -> Option<Arc<ActionSession>> {
         self.session.clone()
     }
@@ -322,6 +343,7 @@ pub(crate) fn build_session(
     audit: Arc<AuditLog>,
     engine: Option<&EngineConfig>,
     launcher: Option<&Arc<dyn RunLauncher>>,
+    checker: Option<&Arc<dyn RunChecker>>,
 ) -> Result<Arc<ActionSession>, String> {
     let mut session = ActionSession::new(workspace, audit)
         .map_err(|err| format!("Could not open workspace ({}): {err}.", workspace.display()))?;
@@ -330,6 +352,9 @@ pub(crate) fn build_session(
     }
     if let Some(launcher) = launcher {
         session = session.with_run_launcher(Arc::clone(launcher));
+    }
+    if let Some(checker) = checker {
+        session = session.with_run_checker(Arc::clone(checker));
     }
     Ok(Arc::new(session))
 }
@@ -344,6 +369,7 @@ pub(crate) fn run_startup_work(config: &RunAppConfig) -> StartupOutcome {
             Arc::clone(audit_log),
             engine.as_ref().ok(),
             config.launcher.as_ref(),
+            config.run_checker.as_ref(),
         )),
         _ => None,
     };
@@ -360,7 +386,7 @@ pub(crate) fn run_open_work(
     config: &RunAppConfig,
     cached_audit: Option<Arc<AuditLog>>,
     cached_engine: Option<EngineConfig>,
-    stopped_record: Option<(RunRecord, Option<String>)>,
+    stopped_record: Option<StoppedRun>,
 ) -> OpenOutcome {
     let audit = cached_audit.map_or_else(|| open_audit_log(&config.audit_path), Ok);
     let engine = cached_engine.map_or_else(
@@ -374,6 +400,7 @@ pub(crate) fn run_open_work(
             Arc::clone(audit_log),
             engine.as_ref().ok(),
             config.launcher.as_ref(),
+            config.run_checker.as_ref(),
         )),
         _ => None,
     };
@@ -399,8 +426,35 @@ pub(crate) fn read_status_once(
             record: *record,
             live,
             follow_error,
+            log: Ok(RunMessages::default()),
         }),
         Ok(other) => Err(format!("Unexpected run status output: {other:?}")),
         Err(err) => Err(format!("Could not read run status: {err}")),
     }
+}
+
+/// One poll: the run status, then the engine messages after `after_seq`.
+///
+/// The status is read first. A run that reports not live has moved its messages
+/// to the kept set, so the messages read after it include every line sent before
+/// the end.
+pub(crate) fn read_poll_once(
+    session: &ActionSession,
+    run_id: &str,
+    after_seq: u64,
+) -> Result<PollOutcome, String> {
+    let mut outcome = read_status_once(session, run_id)?;
+    outcome.log = read_log_once(session, run_id, after_seq);
+    Ok(outcome)
+}
+
+/// The engine messages of a run after `after_seq`.
+pub(crate) fn read_log_once(
+    session: &ActionSession,
+    run_id: &str,
+    after_seq: u64,
+) -> Result<RunMessages, String> {
+    session
+        .run_messages(run_id, after_seq)
+        .map_err(|err| format!("Could not read engine messages: {err}"))
 }
