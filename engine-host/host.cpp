@@ -207,17 +207,21 @@ bool EngineHost::serve()
          }
          if (type != FrameType::Command)
             continue;
-         const std::string command = command_name(payload);
+         const std::string command = control_action(payload);
          if (command == "run" && !run_used_) {
             run_used_ = true;
             run_active_ = true;
             mission_thread_ = std::thread(&EngineHost::run_mission, this);
-         } else if (command == "check" && !run_used_) {
-            run_used_ = true; check_mission(); break;
+         } else if ((command == "check" || command == "describe") && !run_used_) {
+            run_used_ = true; if (command == "check") check_mission(); else describe_mission(); break;
          } else if (command == "pause") {
             request_pause();
          } else if (command == "resume") {
             request_resume();
+         } else if (command == "summary") {
+            answer_summary(payload);
+         } else if (command == "sequence") {
+            if (answer_sequence(payload)) break;
          } else if (command == "stop") {
             request_stop();
             if (!run_used_) {
@@ -441,8 +445,13 @@ void EngineHost::send_state(const std::string& state)
 
 void EngineHost::send_end(const std::string& status, int engine_status)
 {
-   channel_.send_end(status, engine_status, plot_receiver_.dropped_points());
+   // Set before the end frame is written: a client that reads `end` may ask for a summary at once,
+   // and that request must see the run as ended. Nothing reads these flags to decide whether
+   // `end` was sent, so the earlier order was not relied on.
    ended_ = true;
+   if (status == "completed")
+      run_completed_ = true;
+   channel_.send_end(status, engine_status, plot_receiver_.dropped_points());
 }
 
 void EngineHost::request_stop()
@@ -480,15 +489,6 @@ void EngineHost::request_resume()
       channel_.set_pause_pending(false);
    }
    state_changed_.notify_all();
-}
-
-std::string EngineHost::command_name(const std::string& json)
-{
-   const std::regex command_regex("^\\s*\\{\\s*\\\"action\\\"\\s*:\\s*\\\"(run|check|pause|resume|stop)\\\"\\s*\\}\\s*$");
-   std::smatch match;
-   if (std::regex_match(json, match, command_regex))
-      return match[1].str();
-   return {};
 }
 
 std::vector<int> EngineHost::line_numbers(const std::string& text)

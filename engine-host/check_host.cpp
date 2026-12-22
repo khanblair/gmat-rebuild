@@ -1,5 +1,6 @@
 #include "host.hpp"
 #include "check.hpp"
+#include "sequence.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -141,4 +142,52 @@ bool EngineHost::check_mission()
    send_load_error();
    send_end("load-error", -1);
    return false;
+}
+
+// Answers a `sequence` request. The script is loaded the way a pre-run check loads it,
+// so no mission step runs. Returns true when the answer ended the session.
+// A malformed request, or one after a run started, gets an error part and returns false.
+bool EngineHost::answer_sequence(const std::string& payload)
+{
+   if (run_used_ || run_active_) {
+      send_sequence_error(channel_, "The sequence is only read before a run starts.");
+      return false;
+   }
+   if (!is_sequence_request(payload)) {
+      send_sequence_error(channel_, "Sequence request is malformed.");
+      return false;
+   }
+   run_used_ = true;
+   send_state("loading");
+   bool loaded = false;
+   try {
+      if (!safe_sources(script_path_))
+         receiver_.ShowMessage("Check refused a non-regular or oversized source file.\n");
+      else
+         loaded = moderator_->InterpretScript(script_path_) && !receiver_.include_missing();
+   } catch (const BaseException& exception) {
+      receiver_.ShowMessage(exception.GetFullMessage() + "\n");
+   } catch (const std::exception& exception) {
+      receiver_.ShowMessage(std::string("Engine host exception: ") + exception.what() + "\n");
+   } catch (...) {
+      receiver_.ShowMessage("Engine host caught an unknown exception.\n");
+   }
+   if (!loaded) {
+      send_load_error();
+      receiver_.finish_loading();
+      channel_.send_end("load-error", -1, 0);
+      return true;
+   }
+   receiver_.finish_loading();
+   try {
+      if (send_sequence_tree(moderator_, channel_))
+         channel_.send_end("completed", 1, 0);
+   } catch (const BaseException& exception) {
+      send_sequence_error(channel_, exception.GetFullMessage());
+   } catch (const std::exception& exception) {
+      send_sequence_error(channel_, std::string("Engine host exception: ") + exception.what());
+   } catch (...) {
+      send_sequence_error(channel_, "Engine host caught an unknown exception.");
+   }
+   return true;
 }

@@ -34,9 +34,11 @@ propagation.
 The host test prints the measured plot throughput and the elapsed time for a
 20 day propagation with and without an XY plot. Plot points are sent in
 batches of up to 32 rows and remain lossless while the caller reads. The
-engine build has no `OpenFramesInterface`; this host receives OrbitView data
-through GMAT's `PlotReceiver::UpdateGlPlot` callback, which is exercised by the
-OrbitView fixture.
+engine build has no `OpenFramesInterface` plugin. The host defines its own
+OpenFrames resource types instead (see "OpenFrames types" below). Its
+`OpenFramesInterface` is an OrbitView, so its plot data reaches the host through
+GMAT's `PlotReceiver::UpdateGlPlot` callback, which the OrbitView fixture
+exercises.
 
 ## Engine build
 
@@ -44,6 +46,75 @@ The engine build spike builds the GMAT R2026a console natively for Apple Silicon
 `scripts/fetch-deps` first, then `scripts/build-engine`. The console is at
 `build/engine/gmat/bin/GmatConsole` after a successful build. Run
 `scripts/smoke-engine` to execute the Hohmann transfer check without a GUI.
+
+## OpenFrames types
+
+The host registers four resource types at startup, with no window library and
+no NASA prebuilt plugin:
+
+- `OpenFramesInterface` is a subclass of GMAT's `OrbitView`, so it sends the
+  same plot points as an OrbitView. Only the OrbitView settings a stock script
+  uses keep their meaning here (`Add`, `CoordinateSystem`, `DrawObject`,
+  `ShowPlot`, `Axes`, `XYPlane`, `EclipticPlane`, `EnableStars`, `StarCount`).
+  The Subscriber settings `SolverIterations`, `Maximized`, `UpperLeft`, `Size`
+  and `RelativeZOrder` are GMAT's own: the base class checks and stores them.
+  Other OrbitView names, such as `ViewPointReference`, are unknown fields.
+- Setting ids: `OpenFramesView`, `OpenFramesVector` and `OpenFramesSensorMask`
+  number their settings after GMAT's own base ids, so no id collides with one.
+- A `[ ... ]` list is written one element at a time, from element 0 up. Element
+  0 starts a new value, so a list replaces the old one, longer or shorter.
+  GMAT's script syntax has no single-element write for an object property
+  (`V.X[0] = 5` and `V.X(0) = 5` are both rejected), so no other path reaches
+  this.
+- A plain (unindexed) string-list assignment appends, as stock `OrbitView.Add`
+  does (checked on the stock engine: `Add = {Sat, Earth, Luna}` then
+  `Add = {Sat2}` saves as `{Sat, Earth, Luna, Sat2}`). So `O.View = {A, B, C}`
+  then `O.View = {D}` gives `{A, B, C, D}`.
+- GMAT's writer saves an empty vector as `[  ]`, which it cannot read back. So
+  each vector setting starts with a value (for example `DefaultEye` starts at
+  `[ 0 0 30000 ]`) and each boolean list starts as `[ false ]`.
+- `OpenFramesView`, `OpenFramesVector` and `OpenFramesSensorMask` store their
+  settings and draw nothing.
+
+The setting names and value kinds come from the stock samples and from the
+stock `OpenFramesInterface` help. The stock plugin's own field list is not in
+the source tree, so a setting the samples never use is unknown here.
+
+Settings that are stored but have no effect yet:
+
+- `OpenFramesInterface`: every setting beyond the OrbitView set (`View`,
+  `Vector`, `DrawXYPlane`, `DrawLabel`, `DrawGrid`, `DrawTrajectory`,
+  `DrawAxes`, `DrawUsePropLabel`, `DrawCenterPoint`, `DrawEndPoints`,
+  `DrawVelocity`, `DrawLineWidth`, `DrawMarkerSize`, `DrawFontSize`,
+  `DrawFontPosition`, `AxesLength`, `MinStarMag`, `MaxStarMag`,
+  `MinStarDimRatio`, `PlaybackTimeScale`, `AxesLabels`, `FrameLabel`,
+  `MultisampleAntiAliasing`, `StarCatalog`, `SensorMask`, `StarSettings`,
+  `TimeSyncParent`, `MinStarPixels`,
+  `MaxStarPixels`, `SolverIterLastN`, `MSAASamples`, `ShowToolbar`,
+  `ShowVR`). The OrbitView settings it keeps (`Add`, `CoordinateSystem`,
+  `DrawObject`, `ShowPlot`, `Axes`, `XYPlane`, `EclipticPlane`,
+  `EnableStars`, `StarCount`) keep their OrbitView meaning. The Subscriber
+  settings keep GMAT's checks and storage. No window is drawn, so none of
+  these has a visible effect. The names in `View` are not checked against the
+  objects.
+- `OpenFramesView`: every setting (`ViewFrame`, `ViewTrajectory`,
+  `InertialFrame`, `SetDefaultLocation`, `SetCurrentLocation`, `DefaultEye`,
+  `DefaultCenter`, `DefaultUp`, `FOVy`, `CurrentEye`, `CurrentCenter`,
+  `CurrentUp`, `LookAtFrame`, `ShortestAngle`).
+- `OpenFramesVector`: every setting (`VectorColor`, `SourceObject`,
+  `VectorType`, `DestinationObject`, `VectorLabel`, `VectorLengthType`,
+  `BFStartPoint`, `BFDirection`).
+- `OpenFramesSensorMask`: every setting (`Source`, `Hardware`, `Label`,
+  `LengthType`, `Length`).
+
+The object references (`SourceObject`, `DestinationObject`, `Source`,
+`Hardware`, `View`) are stored as names only. They are not checked, and no
+object reference is created.
+
+`openframes-save` is a test helper built next to `engine-host`. It loads one
+script and writes it back with GMAT's writer. The host tests use it to compare
+set and saved values, and to load every stock sample that creates one of these
+types.
 
 ## Reproducible inputs
 

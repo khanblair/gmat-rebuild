@@ -11,7 +11,9 @@ bytes  payload
 
 Control frames use type `16` and a UTF-8 JSON object payload of at most 1024
 bytes. The supported actions are `{"action":"run"}`, `{"action":"pause"}`,
-`{"action":"resume"}`, `{"action":"check"}` and `{"action":"stop"}`. The host runs the script
+`{"action":"resume"}`, `{"action":"check"}`, `{"action":"describe"}`,
+`{"action":"stop"}`, `summary` (see Command summary below) and `sequence` (see
+Mission sequence below). The host runs the script
 supplied on its command line once. A `stop` received before `run` ends the
 session at once: the host sends `end` with status `stopped` and
 `engine_status` -1, and ignores any later `run`. A closed socket asks the host
@@ -45,6 +47,9 @@ Host frames use JSON payloads unless noted otherwise:
 | 8 | `plot-points` | XY: `{ "name": "XYPlot1", "kind": "xy", "points": [{ "x": 21545.0, "y": [100.0] }] }`; OrbitView: `{ "name": "Orbit", "kind": "orbit-view", "points": [{ "epoch": 21545.0, "object": "Sat", "position": [7000.0, 0.0, 0.0], "velocity": [0.0, 7.5, 0.0] }] }` |
 | 9 | `plot-end` | `{ "name": "XYPlot1", "kind": "xy", "dropped_points": 0 }` |
 | 10 | `check-result` | The pre-run report described below. |
+| 11 | `describe` | One part of the describe answer described below. |
+| 12 | `summary` | One part of a command summary answer described below. |
+| 13 | `sequence` | One part of a mission sequence answer described below. |
 
 A plot number that is not finite is sent as `null`. The host batches up to 32 points in a `plot-points` frame. XY `y` values are in
 curve order. OrbitView emits one point per object in each callback, with the
@@ -125,3 +130,93 @@ reported as `unknown` when the host can identify them. The check is an
 inventory, not a sandbox: every run still starts under the run-host sandbox.
 On socket close, a run receives Stop and the host exits after at most five
 seconds if GMAT has not returned.
+
+## Describe
+
+`{"action":"describe"}` is accepted once, instead of `run` or `check`. The host
+lists the engine's creatable resource types, their fields and the mission
+command names. It does not interpret the script, call `RunMission` or write
+mission output. The host sends each answer part in its own `describe` frame:
+
+* `{"kind":"resource-type","name":"Spacecraft","fields":[{"name":"SMA","type":"Real","read_only":null}],"fields_truncated":false,"skipped_fields":0}`
+  once per creatable resource type. `read_only` is `null` when the engine
+  does not answer it (Spacecraft element names such as `SMA` are one case).
+  A field whose name or type the engine will not report is counted in
+  `skipped_fields`, never invented.
+* `{"kind":"commands","names":["Propagate"]}`, in blocks of at most 500 names.
+* `{"kind":"summary","resource_types_truncated":false,"commands_truncated":false,"skipped_types":0}`
+  once, after every other part. A resource type the engine lists but cannot
+  create is counted in `skipped_types`.
+
+Every list is capped at 1,000 entries, and the flags say when a cap was hit.
+The answer ends with `end` (status `completed`, `engine_status` 1). A
+`describe` frame after the summary is a protocol error for the client.
+
+## Command summary
+
+`{"action":"summary","coordinate_system":"EarthMJ2000Eq"}` asks for the
+spacecraft state after each mission command, in the named coordinate system.
+Add `"command":3` to ask for one command by its position in the sequence (the
+first command is 0; the sequence includes the leading `NoOp`). The request is
+accepted after a run that ended `completed`. The host does not run the mission
+again: GMAT buffered each command's state during the run, and the text is built
+from that buffer in the requested system. The coordinate system must exist in
+the run's object list (the name is letters, digits and underscores, up to 64
+characters).
+
+The answer uses type 12 frames in mission order:
+
+* `{"kind":"command","index":0,"type":"Propagate","summary":"...","summary_truncated":false}`
+  once per command. `summary` is GMAT's own summary text, which holds the
+  Cartesian and Keplerian states and the epoch. Text over 64 KiB is cut and
+  flagged with `summary_truncated`. Only text is sent: no structured values.
+* `{"kind":"summary-end","commands":5,"commands_truncated":false}`, once. A
+  sequence longer than 1,000 commands sends the first 1,000 and sets
+  `commands_truncated`. `commands` always gives the full count.
+
+The answer ends with `end` (status `completed`, `engine_status` 1). A failed
+request sends one `{"kind":"error","message":"..."}` part instead and no `end`.
+The message is GMAT's text when GMAT raises one (for example a coordinate system
+that the run did not define) and the host's text otherwise: a request during a
+run, before a run, after a run that did not complete, a bad payload, or a
+command position that does not exist. The host stays in its loop after an
+error. A `summary` frame during a run gets the error at once, and the run
+continues.
+
+## Mission sequence
+
+`{"action":"sequence"}` is accepted once, instead of `run`, `check` or
+`describe`. The host loads the script the way a pre-run check does (the source
+guard, then interpretation) and never calls `RunMission`, so no mission step runs
+and no output file is written. The answer is the mission tree in the order the
+GMAT mission tree shows it, with the children of each branch command nested
+under it. It uses type 13 frames:
+
+* `{"kind":"command","index":3,"parent":1,"depth":1,"type":"While","name":"","script":"While count < 2","script_truncated":false,"has_children":true,"children_truncated":false}`
+  once per command. `index` counts the parts in the order sent, from 0. `parent`
+  is the index of the branch command that holds the command, or `null` at the top
+  level. `depth` is 0 at the top level. `script` is the command's own script text,
+  not its children's. `name` is the name the mission tree shows. An unnamed command takes its
+  type and a count of that type in tree order (`GMAT` shows as `Equation`,
+  `BeginScript` as `ScriptEvent`), for example `While1`. An unnamed `End` takes
+  `End` and the name of the branch it closes (`End While1`). An unnamed `Else`
+  is `Else` and the count of its `If` (`Else1`). Names and script text are valid
+  UTF-8, and no character is split at a cap.
+* `{"kind":"sequence-end","commands":6,"commands_truncated":false,"depth_truncated":false}`,
+  once. `commands` counts every command the host read, including those it did not
+  send. The leading `NoOp` and `BeginMissionSequence` are commands too.
+* `{"kind":"error","message":"..."}` in place of the answer. It is sent for a
+  malformed request or a request made after a run started. No `end` follows, and
+  the host stays usable.
+
+The answer ends with `end` (status `completed`, `engine_status` 1). A script that
+does not load sends `load-error` and then `end` with status `load-error`, as a
+pre-run check does. After a sequence answer the host ends its session, as after
+`check` and `describe`.
+
+Caps: at most 1,000 command parts. `commands_truncated` is set when more were
+read. A branch deeper than 32 levels is not read: its parent has
+`children_truncated` true, and `depth_truncated` is set. Script text is cut at
+64 KiB per command (`script_truncated`). A sequence of more than 100,000 commands
+is refused with an error part. The `index` here is not the position that the
+command summary request takes. That request counts top-level commands only.

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstring>
 #include <mutex>
+#include <regex>
 #include <vector>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -361,4 +362,25 @@ std::string json_quote(const std::string& value)
 std::string json_string(const std::string& key, const std::string& value)
 {
    return json_quote(key) + ":" + json_quote(value);
+}
+
+// Returns the action name of a control payload, or "" when it is not a known action.
+// The `summary` payload has more fields; summary.cpp checks those. A `sequence`
+// payload is routed whatever its fields; sequence.cpp refuses a malformed one.
+std::string control_action(const std::string& json)
+{
+   static const std::regex action_regex(
+      "^\\s*\\{\\s*\\\"action\\\"\\s*:\\s*\\\"(run|check|describe|pause|resume|stop)\\\"\\s*\\}\\s*$");
+   static const std::regex summary_regex(
+      "^\\s*\\{\\s*\\\"action\\\"\\s*:\\s*\\\"summary\\\"[^{}]*\\}\\s*$");
+   static const std::regex sequence_regex(
+      "^\\s*\\{\\s*\\\"action\\\"\\s*:\\s*\\\"sequence\\\"[^{}]*\\}\\s*$");
+   std::smatch match;
+   if (std::regex_match(json, match, action_regex))
+      return match[1].str();
+   if (std::regex_match(json, summary_regex))
+      return "summary";
+   if (std::regex_match(json, sequence_regex))
+      return "sequence";
+   return {};
 }

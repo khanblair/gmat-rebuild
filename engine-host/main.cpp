@@ -10,6 +10,7 @@
 
 #include "BaseException.hpp"
 #include "host.hpp"
+#include "openframes_factory.hpp"
 
 namespace {
 
@@ -94,6 +95,7 @@ int main(int argc, char** argv)
          return 1;
       }
       initialized = true;
+      RegisterOpenFramesTypes();
       const bool protocol_ok = host.serve();
       host.stop();
       return protocol_ok ? 0 : 1;

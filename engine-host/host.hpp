@@ -29,6 +29,9 @@ public:
 private:
    void run_mission();
    bool check_mission();
+   void describe_mission();
+   void answer_summary(const std::string& payload);
+   bool answer_sequence(const std::string& payload);
    void wait_for_mission();
    void finish_run_state();
    void wait_if_paused();
@@ -42,7 +45,6 @@ private:
    void request_pause();
    void request_resume();
    bool write_startup_file(const std::string& path);
-   static std::string command_name(const std::string& json);
    static std::vector<int> line_numbers(const std::string& text);
 
    std::string engine_directory_;
@@ -60,6 +62,7 @@ private:
    std::atomic<bool> run_active_{false};
    std::atomic<bool> run_started_{false};
    std::atomic<bool> ended_{false};
+   std::atomic<bool> run_completed_{false};
    bool pause_requested_ = false;
    bool paused_ = false;
    bool run_finished_ = false;

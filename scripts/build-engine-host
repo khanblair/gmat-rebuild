@@ -72,8 +72,20 @@ echo "Linking engine-host"
     "$build_dir/main.o" "$build_dir/host.o" "$build_dir/message_receiver.o" \
     "$build_dir/protocol.o" "$build_dir/plot_receiver.o" "$build_dir/ui_hook.o" \
     "$build_dir/check.o" "$build_dir/check_host.o" "$build_dir/check_objects.o" \
+    "$build_dir/describe.o" "$build_dir/summary.o" "$build_dir/sequence.o" \
+    "$build_dir/openframes_fields.o" "$build_dir/openframes_resource.o" \
+    "$build_dir/openframes_interface.o" "$build_dir/openframes_factory.o" \
     "$base_library" "$util_library" \
     -Wl,-rpath,"$framework_dir" -o "$build_dir/engine-host"
+
+echo "Linking openframes-save"
+"$compiler" $engine_flags \
+    "$build_dir/openframes_save.o" "$build_dir/message_receiver.o" \
+    "$build_dir/openframes_fields.o" \
+    "$build_dir/openframes_resource.o" "$build_dir/openframes_interface.o" \
+    "$build_dir/openframes_factory.o" \
+    "$base_library" "$util_library" \
+    -Wl,-rpath,"$framework_dir" -o "$build_dir/openframes-save"
 
 if ! lipo -archs "$build_dir/engine-host" | tr ' ' '\n' | grep -qx arm64; then
     echo "engine-host is not arm64: $(lipo -archs "$build_dir/engine-host")" >&2
