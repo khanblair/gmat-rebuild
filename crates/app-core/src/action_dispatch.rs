@@ -24,7 +24,7 @@ use crate::arg_digest::streamed_json_digest;
 use crate::audit::{Actor, ArgumentDigest, AuditEvent, AuditLog, AuditResult};
 use crate::permissions::{
     ActionApproval, Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances,
-    decide,
+    decide_as,
 };
 use crate::run_check::{CheckedStart, RunFinding};
 use crate::undo::{UndoStack, UndoStep};
@@ -45,7 +45,7 @@ pub(crate) struct StoredPending {
 
 impl StoredPending {
     pub(crate) fn view(&self, id: &str) -> PendingRequest {
-        self.request.view(id, &self.action)
+        self.request.view(id, &self.action, self.risk)
     }
 
     pub(crate) fn summary(&self, id: &str) -> PendingSummary {
@@ -214,7 +214,8 @@ pub(crate) fn authorize_approval(
         stored.action.clone(),
         stored.arg_digest.as_str(),
     );
-    let decision = decide(
+    let decision = decide_as(
+        ctx.actor,
         PermissionRequest {
             mode: state.mode,
             risk: stored.risk,

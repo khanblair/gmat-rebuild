@@ -2,7 +2,7 @@
 //! the guards that release them. Only `RunRegistry` values keep the owner
 //! guard alive, so follow threads never stop their own registry.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
@@ -13,6 +13,10 @@ use crate::runs::RunTracker;
 
 /// Most runs that may be live or reserved at once.
 pub(crate) const MAX_LIVE_RUNS: usize = 4;
+
+/// Most ended runs whose messages are kept after they end. Older ones are
+/// no longer held, so their messages are gone.
+pub(crate) const MAX_KEPT_RUNS: usize = 8;
 
 /// The tracker and host handle of one live run.
 pub(crate) struct LiveRun {
@@ -29,6 +33,8 @@ pub(crate) struct RegistryInner<L> {
     pub(crate) engine_dir: Option<PathBuf>,
     slots: Mutex<usize>,
     pub(crate) live: Mutex<HashMap<String, Arc<LiveRun>>>,
+    /// Trackers of the newest ended runs, oldest first, for their messages.
+    pub(crate) kept: Mutex<VecDeque<(String, Arc<Mutex<RunTracker>>)>>,
     pub(crate) threads: Mutex<HashMap<String, JoinHandle<()>>>,
     pub(crate) follow_errors: Mutex<HashMap<String, String>>,
 }
@@ -47,6 +53,7 @@ impl<L> RegistryInner<L> {
             engine_dir,
             slots: Mutex::new(0),
             live: Mutex::new(HashMap::new()),
+            kept: Mutex::new(VecDeque::new()),
             threads: Mutex::new(HashMap::new()),
             follow_errors: Mutex::new(HashMap::new()),
         }
@@ -75,10 +82,26 @@ impl<L> RegistryInner<L> {
     }
 
     /// Removes a live run and frees its slot. Does nothing for an unknown id,
-    /// so a slot is never released twice.
+    /// so a slot is never released twice. The run's messages are kept before
+    /// it leaves the live map, so a reader never sees neither.
     pub(crate) fn finish(&self, id: &str) {
+        let Some(live) = lock(&self.live).get(id).cloned() else {
+            return;
+        };
+        self.keep_tracker(id, Arc::clone(&live.tracker));
         if lock(&self.live).remove(id).is_some() {
             self.release_slot();
+        }
+    }
+
+    /// Keeps an ended run's tracker for its messages, and drops the oldest
+    /// kept run once more than `MAX_KEPT_RUNS` are held.
+    fn keep_tracker(&self, id: &str, tracker: Arc<Mutex<RunTracker>>) {
+        let mut kept = lock(&self.kept);
+        kept.retain(|(kept_id, _)| kept_id != id);
+        kept.push_back((id.to_string(), tracker));
+        while kept.len() > MAX_KEPT_RUNS {
+            kept.pop_front();
         }
     }
 

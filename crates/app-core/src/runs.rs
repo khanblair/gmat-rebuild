@@ -12,6 +12,8 @@ use engine_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::audit::utc_now_rfc3339;
+use crate::run_log::{RunLog, RunMessages};
+use crate::run_plots::{PlotPointsRead, RunPlotList, RunPlots};
 use crate::script_facts::ScriptFacts;
 
 /// Solver results kept in a record. Later results are counted, not kept.
@@ -105,6 +107,8 @@ pub struct RunTracker {
     facts: ScriptFacts,
     not_converged: bool,
     seen_solvers: BTreeSet<String>,
+    log: RunLog,
+    plots: RunPlots,
 }
 
 impl RunTracker {
@@ -115,12 +119,32 @@ impl RunTracker {
             facts,
             not_converged: false,
             seen_solvers: BTreeSet::new(),
+            log: RunLog::new(),
+            plots: RunPlots::new(),
         }
     }
 
     #[must_use]
     pub const fn record(&self) -> &RunRecord {
         &self.record
+    }
+
+    /// Engine messages after `after_seq`. Not saved in the record.
+    #[must_use]
+    pub fn messages(&self, after_seq: u64) -> RunMessages {
+        self.log.since(after_seq)
+    }
+
+    /// The plots of this run. Not saved in the record.
+    #[must_use]
+    pub fn plots(&self) -> RunPlotList {
+        self.plots.list()
+    }
+
+    /// One plot's points numbered after `after_point`. `None` for an unknown plot.
+    #[must_use]
+    pub fn plot_points_after(&self, plot_id: u64, after_point: u64) -> Option<PlotPointsRead> {
+        self.plots.points_after(plot_id, after_point)
     }
 
     #[must_use]
@@ -149,10 +173,10 @@ impl RunTracker {
             RunEvent::SolverResult(frame) => self.solver_result(frame),
             RunEvent::LoadError(frame) => self.load_error(frame),
             RunEvent::Ended(end) => self.ended(end),
-            RunEvent::Log(_)
-            | RunEvent::PlotOpen(_)
-            | RunEvent::PlotPoints(_)
-            | RunEvent::PlotEnd(_) => {}
+            RunEvent::Log(frame) => self.log.push(&frame.text),
+            RunEvent::PlotOpen(frame) => self.plots.open(frame),
+            RunEvent::PlotPoints(frame) => self.plots.points(frame),
+            RunEvent::PlotEnd(frame) => self.plots.end(frame),
         }
     }
 

@@ -12,10 +12,10 @@ use crate::action_dispatch::{
     validate_call,
 };
 use crate::action_fs::{
-    PlannedWrite, prepare_mission_new, prepare_script_edit, run_mission_open, run_script_read,
-    validate_mission_path,
+    PlannedWrite, prepare_mission_new, run_mission_open, run_script_read, validate_mission_path,
 };
 use crate::action_results::{read_action, read_action_audited};
+pub use crate::action_run::StartedRun;
 use crate::action_run::{RunHandles, RunWork, check_start, run_direct, run_status, run_work};
 use crate::action_search::run_script_search;
 pub use crate::action_types::{
@@ -26,11 +26,13 @@ pub use crate::action_types::{
     ScriptSearchArgs, SearchMatch, list_actions,
 };
 use crate::action_types::{ParsedArgs, find_action};
+use crate::action_user_write::run_user_script_edit;
 use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, AuditResult};
 use crate::permissions::{
-    Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances, decide,
+    Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances, decide_as,
 };
 use crate::run_check::{CheckedStart, EngineRunChecker, RunChecker};
+use crate::run_log::RunMessages;
 use crate::run_registry::{EngineRunLauncher, RunLauncher, RunRegistry, RunRegistryError};
 use crate::run_store::RunStore;
 pub use crate::undo::{MAX_UNDO_BYTES, MAX_UNDO_STEPS};
@@ -44,7 +46,7 @@ use crate::workspace_guard::home_folder;
 /// never blocks other actions.
 pub struct ActionSession {
     state: Arc<Mutex<SessionState>>,
-    runs: RunHandles,
+    pub(crate) runs: RunHandles,
     store: Arc<RunStore>,
     launcher: Arc<dyn RunLauncher>,
     checker: Arc<dyn RunChecker>,
@@ -156,6 +158,13 @@ impl ActionSession {
         list_actions()
     }
 
+    /// The engine messages of a run after sequence `after_seq` (0 for all kept),
+    /// for the Messages panel to poll. No audit line: it is the user's own view.
+    /// A run no longer held answers with no messages. An unknown run id is an error.
+    pub fn run_messages(&self, run_id: &str, after_seq: u64) -> Result<RunMessages, ActionError> {
+        Ok(self.runs.registry().run_messages(run_id, after_seq)?)
+    }
+
     pub fn mode(&self) -> Result<PermissionMode, ActionError> {
         Ok(self.lock()?.mode)
     }
@@ -183,12 +192,18 @@ impl ActionSession {
         Ok(())
     }
 
-    /// Allows `edit` actions for the rest of the session when in `ask` mode.
+    /// Allows `edit` actions for the rest of the session when in `ask` mode, for the agent.
     pub fn allow_edit_for_session(&self) -> Result<(), ActionError> {
+        self.allow_edit_for_session_as(Actor::Agent)
+    }
+
+    /// Allows `edit` actions for `actor` for the rest of the session when in `ask` mode. The
+    /// allowance covers that actor only. A mode change drops it.
+    pub fn allow_edit_for_session_as(&self, actor: Actor) -> Result<(), ActionError> {
         let mut state = self.lock()?;
         let mode = state.mode;
         let mut updated = state.allowances.clone();
-        updated.allow_for_session(mode, RiskClass::Edit)?;
+        updated.allow_for_session_as(actor, mode, RiskClass::Edit)?;
         let digest = ArgumentDigest::of_str("edit");
         let ctx = AuditCtx {
             actor: Actor::User,
@@ -272,9 +287,7 @@ impl ActionSession {
             ParsedArgs::MissionOpen(a) => run_mission_open(&workspace, &a),
             ParsedArgs::ScriptRead(a) => run_script_read(&workspace, &a),
             ParsedArgs::ScriptEdit(a) => {
-                let planned = prepare_script_edit(&workspace, &a)?;
-                state.apply_planned_write(&planned)?;
-                Ok(planned.to_output())
+                run_user_script_edit(&mut state, &workspace, def.name, &arg_digest, &a)
             }
             ParsedArgs::ScriptSearch(a) => run_script_search(&workspace, &a),
             ParsedArgs::RunStart(_) | ParsedArgs::RunStop(_) | ParsedArgs::RunStatus(_) => {
@@ -436,7 +449,8 @@ impl ActionHandle {
             _ => None,
         };
         let risk = checked.as_ref().map_or(def.risk, |checked| checked.risk);
-        let decision = decide(
+        let decision = decide_as(
+            self.actor,
             PermissionRequest {
                 mode: state.mode,
                 risk,

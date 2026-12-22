@@ -8,6 +8,8 @@ use engine_client::{LaunchConfig, RunEvent};
 use futures::channel::mpsc::Receiver;
 use thiserror::Error;
 
+use crate::run_log::RunMessages;
+use crate::run_plots::{PlotPointsRead, RunPlotList};
 use crate::run_store::{OUTPUT_DIR, RunInspection, RunStore, RunStoreError, existing_dir, follow};
 use crate::runs::{RunRecord, RunTracker};
 
@@ -277,6 +279,72 @@ where
             live: false,
             follow_error,
         })
+    }
+
+    /// The engine messages of a run after sequence `after_seq` (0 for all kept).
+    /// A live run, or one of the newest `MAX_KEPT_RUNS` ended runs, answers with
+    /// its kept messages. An older run is still a run, so it answers with no
+    /// messages. An unknown id is an error.
+    pub fn run_messages(&self, id: &str, after_seq: u64) -> Result<RunMessages, RunRegistryError> {
+        let inner = self.inner();
+        let live = lock(&inner.live)
+            .get(id)
+            .map(|live| Arc::clone(&live.tracker));
+        let tracker = live.or_else(|| {
+            lock(&inner.kept)
+                .iter()
+                .find(|(kept_id, _)| kept_id == id)
+                .map(|(_, tracker)| Arc::clone(tracker))
+        });
+        match tracker {
+            Some(tracker) => Ok(lock(&tracker).messages(after_seq)),
+            None => {
+                inner.store.load(id)?;
+                Ok(RunMessages::default())
+            }
+        }
+    }
+
+    /// The plots of a run. A run that is not held (see `run_messages`) has no
+    /// plots here. An unknown id is an error.
+    pub fn run_plots(&self, id: &str) -> Result<RunPlotList, RunRegistryError> {
+        match self.held_tracker(id)? {
+            Some(tracker) => Ok(lock(&tracker).plots()),
+            None => Ok(RunPlotList::default()),
+        }
+    }
+
+    /// One plot's points after point number `after_point` (0 for all kept).
+    /// `None` when the run has no plot with `plot_id`, or is not held.
+    pub fn run_plot_points(
+        &self,
+        id: &str,
+        plot_id: u64,
+        after_point: u64,
+    ) -> Result<Option<PlotPointsRead>, RunRegistryError> {
+        match self.held_tracker(id)? {
+            Some(tracker) => Ok(lock(&tracker).plot_points_after(plot_id, after_point)),
+            None => Ok(None),
+        }
+    }
+
+    /// The tracker of a live run or one of the newest kept ended runs. `None`
+    /// for an older run, which is still a run. An unknown id is an error.
+    fn held_tracker(&self, id: &str) -> Result<Option<Arc<Mutex<RunTracker>>>, RunRegistryError> {
+        let inner = self.inner();
+        let live = lock(&inner.live)
+            .get(id)
+            .map(|live| Arc::clone(&live.tracker));
+        let tracker = live.or_else(|| {
+            lock(&inner.kept)
+                .iter()
+                .find(|(kept_id, _)| kept_id == id)
+                .map(|(_, tracker)| Arc::clone(tracker))
+        });
+        if tracker.is_none() {
+            inner.store.load(id)?;
+        }
+        Ok(tracker)
     }
 
     /// Lists the newest runs, at most `limit`, each with its status. The flag is

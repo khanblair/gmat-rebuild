@@ -10,7 +10,8 @@ use engine_client::LaunchConfig;
 
 use crate::action_dispatch::{AuditCtx, SessionState};
 use crate::action_types::{ActionError, ActionOutput, ParsedArgs};
-use crate::audit::{AuditEvent, AuditLog, AuditResult};
+use crate::actions::ActionSession;
+use crate::audit::{Actor, AuditEvent, AuditLog, AuditResult};
 use crate::permissions::Decision;
 use crate::run_check::{
     CHECK_TIME_LIMIT, CheckDir, CheckScope, CheckedStart, RunChecker, classify,
@@ -39,6 +40,14 @@ struct RunConfig {
 #[derive(Clone)]
 pub(crate) struct RunHandles {
     config: Arc<Mutex<RunConfig>>,
+    started: Arc<Mutex<Vec<StartedRun>>>,
+}
+
+/// A run that an action of this session started, and who started it. Listed in start order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartedRun {
+    pub run_id: String,
+    pub actor: Actor,
 }
 
 impl RunHandles {
@@ -53,7 +62,25 @@ impl RunHandles {
                 engine,
                 checker,
             })),
+            started: Arc::new(Mutex::new(Vec::new())),
         }
+    }
+
+    /// Records a run start that succeeded. Kept for the life of the session.
+    pub(crate) fn record_start(&self, run_id: &str, actor: Actor) {
+        let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+        started.push(StartedRun {
+            run_id: run_id.to_owned(),
+            actor,
+        });
+    }
+
+    /// The runs started so far, in start order.
+    pub(crate) fn started(&self) -> Vec<StartedRun> {
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Swaps in a new registry and settings for every handle of the session. The
@@ -178,6 +205,7 @@ pub(crate) fn run_work(
             let slot = reserve_start(&state, &registry, ctx)?;
             drop(state);
             let run_id = start_reserved_run(&audit, &registry, ctx, slot, inspection)?;
+            runs.record_start(&run_id, ctx.actor);
             Ok(ActionOutput::RunStart { run_id })
         }
         RunWork::Stop { run_id } => {
@@ -327,4 +355,12 @@ fn record(
         result,
     })?;
     Ok(())
+}
+
+impl ActionSession {
+    /// The runs this session started, with who started each, in start order. Runs that
+    /// failed to start are not listed. A run stays listed after it ends.
+    pub fn started_runs(&self) -> Vec<StartedRun> {
+        self.runs.started()
+    }
 }

@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::audit::Actor;
+
 /// Risk class assigned to an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -44,10 +46,12 @@ pub enum PermissionError {
 
 /// Session-scoped permission allowances.
 ///
-/// Only `edit` in `ask` mode can be allowed for the session.
+/// Only `edit` in `ask` mode can be allowed for the session, and an allowance belongs to the
+/// actor whose request the user allowed: the agent's allowance does not cover an MCP client's
+/// edits, and the reverse. A mode change drops every allowance.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionAllowances {
-    allow_edit_in_ask: bool,
+    allow_edit_in_ask: Vec<Actor>,
 }
 
 impl SessionAllowances {
@@ -55,21 +59,44 @@ impl SessionAllowances {
         Self::default()
     }
 
+    /// Allows `edit` for the agent for the session. See [`Self::allow_for_session_as`].
     pub fn allow_for_session(
         &mut self,
         mode: PermissionMode,
         risk: RiskClass,
     ) -> Result<(), PermissionError> {
-        if mode == PermissionMode::Ask && risk == RiskClass::Edit {
-            self.allow_edit_in_ask = true;
+        self.allow_for_session_as(Actor::Agent, mode, risk)
+    }
+
+    /// Allows `risk` for `actor` for the session. Only the agent and MCP clients can hold an
+    /// allowance, and only `edit` in `ask` mode.
+    pub fn allow_for_session_as(
+        &mut self,
+        actor: Actor,
+        mode: PermissionMode,
+        risk: RiskClass,
+    ) -> Result<(), PermissionError> {
+        let actor_may_hold = matches!(actor, Actor::Agent | Actor::Mcp);
+        if actor_may_hold && mode == PermissionMode::Ask && risk == RiskClass::Edit {
+            if !self.allow_edit_in_ask.contains(&actor) {
+                self.allow_edit_in_ask.push(actor);
+            }
             Ok(())
         } else {
             Err(PermissionError::SessionAllowanceNotAllowed { mode, risk })
         }
     }
 
+    /// True when the agent's allowance covers this request. See [`Self::allows_as`].
     pub fn allows(&self, mode: PermissionMode, risk: RiskClass) -> bool {
-        self.allow_edit_in_ask && mode == PermissionMode::Ask && risk == RiskClass::Edit
+        self.allows_as(Actor::Agent, mode, risk)
+    }
+
+    /// True when `actor`'s own allowance covers this request.
+    pub fn allows_as(&self, actor: Actor, mode: PermissionMode, risk: RiskClass) -> bool {
+        mode == PermissionMode::Ask
+            && risk == RiskClass::Edit
+            && self.allow_edit_in_ask.contains(&actor)
     }
 }
 
@@ -148,7 +175,18 @@ pub fn decide(
     session: &SessionAllowances,
     approval: Option<&mut ActionApproval>,
 ) -> Decision {
-    let base = base_decision(request.mode, request.risk, session);
+    decide_as(Actor::Agent, request, session, approval)
+}
+
+/// Same as [`decide`], for a request made by `actor`. Only that actor's session allowance
+/// applies.
+pub fn decide_as(
+    actor: Actor,
+    request: PermissionRequest<'_>,
+    session: &SessionAllowances,
+    approval: Option<&mut ActionApproval>,
+) -> Decision {
+    let base = base_decision(actor, request.mode, request.risk, session);
     if base != Decision::Ask {
         return base;
     }
@@ -162,13 +200,20 @@ pub fn decide(
     Decision::Ask
 }
 
-fn base_decision(mode: PermissionMode, risk: RiskClass, session: &SessionAllowances) -> Decision {
+fn base_decision(
+    actor: Actor,
+    mode: PermissionMode,
+    risk: RiskClass,
+    session: &SessionAllowances,
+) -> Decision {
     match (mode, risk) {
         (_, RiskClass::Forbidden) => Decision::Refuse,
         (PermissionMode::ReadOnly, RiskClass::Read) => Decision::Allow,
         (PermissionMode::ReadOnly, RiskClass::Edit | RiskClass::External) => Decision::Refuse,
         (PermissionMode::Ask, RiskClass::Read) => Decision::Allow,
-        (PermissionMode::Ask, RiskClass::Edit) if session.allows(mode, risk) => Decision::Allow,
+        (PermissionMode::Ask, RiskClass::Edit) if session.allows_as(actor, mode, risk) => {
+            Decision::Allow
+        }
         (PermissionMode::Ask, RiskClass::Edit | RiskClass::External) => Decision::Ask,
         (PermissionMode::Auto, RiskClass::Read | RiskClass::Edit) => Decision::Allow,
         (PermissionMode::Auto, RiskClass::External) => Decision::Ask,

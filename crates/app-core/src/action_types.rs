@@ -346,6 +346,9 @@ pub enum ActionOutput {
 pub struct PendingRequest {
     pub id: String,
     pub action: String,
+    /// The risk class the permission check used for this request. For a run start it is the
+    /// class after the pre-run check (`edit` only for a clean check).
+    pub risk: RiskClass,
     pub path: String,
     pub before: String,
     pub after: String,

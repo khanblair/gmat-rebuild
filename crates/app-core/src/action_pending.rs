@@ -27,7 +27,12 @@ impl StoredRequest {
         }
     }
 
-    pub(crate) fn view(&self, id: &str, action: &str) -> PendingRequest {
+    pub(crate) fn view(
+        &self,
+        id: &str,
+        action: &str,
+        risk: crate::permissions::RiskClass,
+    ) -> PendingRequest {
         let (before, after, changes_files, files, findings, note) = match self {
             Self::Write(planned) => (
                 planned.before_text.clone(),
@@ -66,6 +71,7 @@ impl StoredRequest {
         PendingRequest {
             id: id.to_string(),
             action: action.to_string(),
+            risk,
             path: self.path(),
             before,
             after,
