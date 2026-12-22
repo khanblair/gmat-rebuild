@@ -13,12 +13,12 @@ Only the workspace skeleton exists. Every command marked `(planned)` is confirme
 | SWIG | 4.4.1, only for GMAT's Python or Java API | `swig -version` | not installed |
 | gfortran | for IPOPT's linear solver (P6) and MSISE-86 | `gfortran --version` | not installed |
 | Node and Bun | v2 phone app only | `node --version` | 25.9, 1.3.14 |
-| Stock GMAT R2026a | parity baseline | open the app | not installed (R2025a is) |
-| Rosetta 2 | runs stock GMAT, which is Intel | `arch -x86_64 /usr/bin/true` | present |
+| Stock GMAT R2026a | parity baseline (universal x86_64 and arm64, signed with NASA's Developer ID and notarized) | run from a copy with `bin/GmatConsole --run <script>` | not installed (installed app is R2025a); R2026a package unpacked at `third_party/gmat-mac` (ignored by git), where Python, MATLAB and proprietary plugins fail to load |
+| Rosetta 2 | not needed for stock GMAT R2026a (universal app) | `arch -x86_64 /usr/bin/true` | present |
 | Apple Metal Toolchain | builds GPUI shaders | `xcrun -sdk macosx metal --version` | not installed |
 | gitleaks | secret scan | `gitleaks version` | present |
 
-The R2026a Mac package on SourceForge is named `gmat-mac-x64`. If it is Intel only, it runs under Rosetta 2 (Q13).
+The R2026a Mac package on SourceForge is named `gmat-mac-x64`, which is misleading: the package is universal (x86_64 and arm64), signed with NASA's Developer ID and notarized, so Rosetta 2 is not needed on Apple Silicon. A native arm64 build of the R2026a source gives a Hohmann report identical to the stock package's.
 
 ## First-time setup (planned)
 
@@ -107,6 +107,6 @@ Semantic versioning, starting at 0.1.0. Each release records the GMAT version it
 | --- | --- | --- |
 | Stock GMAT Python interface does not load | It expects the python.org 3.12 framework | Install that build and point the startup file at it |
 | Run succeeds but results look wrong | A solver did not converge | Read the warnings and solver status |
-| Stock GMAT app is blocked by macOS | It is not notarized | Follow NASA's note in the download |
+| Stock GMAT app is blocked by macOS | R2026a is signed and notarized | For an older release, follow NASA's note in the download |
 | Sample needs VF13ad or SNOPT | Plugin not published | Swap to Yukon until our stand-ins exist; check the answer |
 | Sample needs MATLAB | Licensed software | Supply your own copy |
