@@ -210,7 +210,10 @@ fn paint_quads(
     let diameter = px(2.0 * body.r);
     window.paint_quad(quad(
         Bounds {
-            origin: point(origin.x + px(body.x - body.r), origin.y + px(body.y - body.r)),
+            origin: point(
+                origin.x + px(body.x - body.r),
+                origin.y + px(body.y - body.r),
+            ),
             size: size(diameter, diameter),
         },
         px(body.r),
@@ -250,7 +253,9 @@ fn paint_image(
         return;
     };
     let image = Arc::new(RenderImage::new(vec![Frame::new(buffer)]));
-    if let Err(error) = window.paint_image(bounds, bounds, Corners::default(), image.clone(), 0, false) {
+    if let Err(error) =
+        window.paint_image(bounds, bounds, Corners::default(), image.clone(), 0, false)
+    {
         eprintln!("paint_image failed: {error:#}");
     }
     // Each frame is a new image, so the old one must leave the atlas.
@@ -266,9 +271,10 @@ fn report(bench: &Bench, s: &Shared, window: &Window, cx: &App) -> ! {
         eprintln!("bench: no frames were measured");
         std::process::exit(2);
     };
-    let refresh = window
-        .refresh_interval(cx)
-        .map_or_else(|| "unknown".to_string(), |d| format!("{:.2} ms", d.as_secs_f64() * 1000.0));
+    let refresh = window.refresh_interval(cx).map_or_else(
+        || "unknown".to_string(),
+        |d| format!("{:.2} ms", d.as_secs_f64() * 1000.0),
+    );
     let size = window.viewport_size();
     println!(
         "bench route={} points={} drawn_last_frame={} frames={}",
@@ -286,10 +292,11 @@ fn report(bench: &Bench, s: &Shared, window: &Window, cx: &App) -> ! {
         summary.cpu.p50, summary.cpu.p99, summary.cpu.max
     );
     println!(
-        "window={:.0}x{:.0} scale={} display refresh={refresh}",
+        "window={:.0}x{:.0} scale={} display refresh={refresh} focused={}",
         f32::from(size.width),
         f32::from(size.height),
-        window.scale_factor()
+        window.scale_factor(),
+        window.is_window_active()
     );
     let pass = summary.interval.p99 <= BUDGET_MS;
     println!(

@@ -81,8 +81,10 @@ impl Cloud {
                 let pz = (rng.unit() - 0.5) * spread;
                 // Perifocal frame to world frame: argument of periapsis,
                 // inclination, ascending node.
-                let x = px * (co * cw - so * sw * ci) - py * (co * sw + so * cw * ci) + pz * so * si;
-                let y = px * (so * cw + co * sw * ci) - py * (so * sw - co * cw * ci) - pz * co * si;
+                let x =
+                    px * (co * cw - so * sw * ci) - py * (co * sw + so * cw * ci) + pz * so * si;
+                let y =
+                    px * (so * cw + co * sw * ci) - py * (so * sw - co * cw * ci) - pz * co * si;
                 let z = px * (sw * si) + py * (cw * si) + pz * ci;
                 cloud.x.push(x);
                 cloud.y.push(y);

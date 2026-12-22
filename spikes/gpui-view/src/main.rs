@@ -133,7 +133,12 @@ impl Render for Workbench {
                             .text_color(cx.theme().muted_foreground)
                             .child("LeoMission.script"),
                     )
-                    .child(div().flex_1().min_h_0().child(Editor::new(&self.editor).h_full())),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .child(Editor::new(&self.editor).h_full()),
+                    ),
             )
             .child(div().flex_1().min_w_0().h_full().child(self.orbit.clone()))
     }
@@ -166,18 +171,21 @@ fn main() {
             gpui_kit::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
             let bounds = Bounds::centered(None, size(px(1280.0), px(760.0)), cx);
-            gpui_kit::open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    ..Default::default()
-                },
-                cx,
-                move |window, cx| {
-                    let editor = cx.new(|cx| EditorState::new(window, cx).default_value(SCRIPT));
-                    let orbit = cx.new(|_| OrbitView::new(config));
-                    cx.new(|_| Workbench { editor, orbit })
-                },
-            )
+            let mut options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                ..Default::default()
+            };
+            if config.bench_seconds.is_some() {
+                // GPUI caps frames at 33 ms in Low Power Mode and for unfocused
+                // windows. A bench must measure the drawing, not the cap.
+                options.inactive_frame_interval = None;
+                options.low_power_frame_interval = None;
+            }
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                let editor = cx.new(|cx| EditorState::new(window, cx).default_value(SCRIPT));
+                let orbit = cx.new(|_| OrbitView::new(config));
+                cx.new(|_| Workbench { editor, orbit })
+            })
             .detach_and_log_err(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             cx.activate(true);

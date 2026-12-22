@@ -2,7 +2,7 @@
 
 Question: can one GPUI window hold a code editor and a 3D view of 100,000 points with a 99th percentile frame time of at most 16.7 ms on an Apple M3? How should the 3D view be drawn (Q4 in the progress tracker)?
 
-**Status: built, not measured.** The worker was not allowed to open the window. Both routes build, and `cargo clippy --release --offline -- -D warnings` is clean. The lead has to run the bench and fill in the table at the end. Nothing below about speed is a measured number.
+**Status: measured once, not met.** All three routes hold 60 Hz at the median with 100,000 points. The 99th percentile is over 16.7 ms in every route, by 0.18 ms in the best one. The run was on battery in Low Power Mode on a 60 Hz display, so repeat it on mains power with Low Power Mode off before deciding Q4. See Results.
 
 ## Run it
 
@@ -41,8 +41,8 @@ On a ProMotion display the display link may run at up to 120 Hz. The bench print
 
 | Route | Needs | Verdict |
 | --- | --- | --- |
-| A. One GPUI quad per point (`Window::paint_quad`) | Nothing extra | Built, `--route quads`. The simplest route. Expected to miss. See below |
-| B. CPU pixel buffer painted as one image (`Window::paint_image` with a `RenderImage`) | `image` crate for the buffer type (already in the build through GPUI; no codecs enabled) | Built, `--route image`, the default. Expected to fit |
+| A. One GPUI quad per point (`Window::paint_quad`) | Nothing extra | Built, `--route quads`. The simplest route. Predicted to miss; it holds the median and has the worst p99 |
+| B. CPU pixel buffer painted as one image (`Window::paint_image` with a `RenderImage`) | `image` crate for the buffer type (already in the build through GPUI; no codecs enabled) | Built, `--route image`, the default. Closest to the budget |
 | C. CPU pixel buffer as a Core Video surface (`Window::paint_surface`) | `objc2-core-video`, which is a dependency of GPUI but not re-exported | Not built. Would avoid the atlas copy. Worth trying only if B misses |
 | D. `wgpu` or raw Metal into a texture, shown in the window | `wgpu` 31 (it is in the registry cache, but the brief says do not add it), or `objc2-metal` | Not built. This is the app-quality route |
 | E. GPUI `PathBuilder` paths | Nothing extra | Rejected without building. Paths are tessellated on the CPU every frame (lyon). 100,000 of them is far worse than quads |
@@ -77,10 +77,22 @@ Why B should fit. The CPU draws all points into one buffer (a few hundred thousa
 - That the editor and the view get the mouse and keyboard focus correctly when both are active.
 - Behavior when the window is occluded or on a second display.
 
-## Results (lead fills in)
+## Results
 
-| Route | Display refresh | Scale | p50 ms | p99 ms | max ms | Our paint code p99 ms | Result |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| image |  |  |  |  |  |  |  |
-| image, `--raster-scale 1` |  |  |  |  |  |  |  |
-| quads |  |  |  |  |  |  |  |
+2026-12-22, Apple M3, battery, Low Power Mode on, 60 Hz display, window 1280 by 761, scale 2, 20 s after warm-up, nothing compiling.
+
+| Route | p50 ms | p99 ms | max ms | Our paint code p99 ms | Against 16.7 ms |
+| --- | --- | --- | --- | --- | --- |
+| image | 16.66 | 16.88 | 28.54 | 7.84 | over by 0.18 |
+| image, `--raster-scale 1` | 16.66 | 17.23 | 21.79 | 4.32 | over by 0.53 |
+| quads | 16.69 | 19.54 | 20.50 | 7.60 | over by 2.84 |
+
+One run per route, so a difference of a few tenths is noise.
+
+## Frame caps found while measuring
+
+GPUI 0.3.0 limits a window to one frame every 33 ms while the Mac is in Low Power Mode or the window is not focused (`WindowOptions::low_power_frame_interval` and `inactive_frame_interval`). The first bench read exactly 33.33 ms for every route for this reason. Bench mode now turns both caps off. The app should keep them: they save battery, and they mean the 3D view runs at 30 Hz in Low Power Mode by design.
+
+## About the budget
+
+On a 60 Hz display a frame interval cannot be shorter than 16.67 ms, so a p99 budget of 16.7 ms leaves 0.03 ms for timer jitter. A budget that can be met and still catches stutter would be: at most 1 percent of intervals longer than 1.5 refresh periods, and our own paint work under 8 ms at p99. This is a proposal; the build plan still says 16.7 ms.
