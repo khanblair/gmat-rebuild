@@ -1,0 +1,89 @@
+# UI registry
+
+Every interface component. Check here before creating one.
+
+## How to read an entry
+
+Status: `planned`, `building`, `done`, `deprecated`. "Phase" is from [build-plan.md](build-plan.md). A component with no states listed is not done.
+
+## Where components live
+
+Our components: `crates/ui/src/components/`, one file each, unit tests beside them. Plot and 3D views: `crates/viz/`. Panels that assemble components: `crates/app-desktop/src/panels/`. Icons: `assets/icons/`.
+
+## Used from GPUI Kit
+
+Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](https://gpui-kit.com); do not repeat them here.
+
+| Need | GPUI Kit component |
+| --- | --- |
+| Buttons, inputs, choices | `button`, `input`, `checkbox`, `radio`, `switch`, `combobox`, `slider` |
+| Layout | `dock`, `resizable`, `sidebar`, `tab`, `title_bar`, `status_bar` |
+| Data | `tree`, `table`, `virtual_list`, `list`, `description_list`, `chart`, `plot` |
+| Overlays | `dialog`, `popover`, `menu`, `native_menu`, `tooltip`, `notification`, `command` |
+| Feedback | `spinner`, `skeleton`, `progress`, `empty`, `alert`, `badge` |
+| Chat | `message`, `message_scroller`, `bubble`, `attachment` |
+| Code | the `input` code editor with `highlighter`, `diff` |
+
+## Our components
+
+### Shell and trees
+
+| Name | Purpose | Props | States | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| `RunToolbar` | Run, pause, stop, run status | run state, outcome | idle, queued, loading, running, paused, stopping, ended | P1 | planned |
+| `AppStatusBar` | Sync, mode, model, engine version | sync, mode, model, version | normal, warning | P1 | planned |
+| `OutputTree` | Runs and their reports and plots | runs, selection | empty, loading, filled, error | P1 | planned |
+| `ResourceTree` | Resources by group | resources, selection | empty, filled, item-error | P3 | planned |
+| `MissionTree` | Command sequence | steps, selection, filters | empty, filled, running-step, item-error | P4 | planned |
+
+### Editor and messages
+
+| Name | Purpose | Props | States | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| `ScriptEditor` | GMAT script editing | text, diagnostics, completion source | synchronized, gui-modified, script-modified, unsynchronized, read-only | P1 | planned |
+| `DiffReview` | Show a change before or after it lands | before, after | pending, applied, refused | P1 | planned |
+| `MessageList` | Engine messages by run | messages, filter | empty, streaming, filled | P1 | planned |
+| `ReportViewer` | Report file as table | path | loading, filled, too-large, missing | P1 | planned |
+
+### Resources and forms
+
+| Name | Purpose | Props | States | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| `ResourcePanel` | Property page for one resource | type, fields, values | loading, clean, modified, invalid | P3 | planned |
+| `FieldRow` | Label, value, unit, error | field info, value | clean, modified, invalid, disabled | P3 | planned |
+| `EpochInput` | Epoch with time system | epoch, format | valid, invalid | P3 | planned |
+| `StateInput` | Orbit state in a chosen element set | state, type, frame | valid, invalid, converting | P3 | planned |
+| `CommandPanel` | Property page for one command | command, fields | clean, modified, invalid | P4 | planned |
+| `CommandSummaryView` | State after a command | state, frame | empty, filled | P4 | planned |
+
+### Plots
+
+| Name | Purpose | Props | States | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| `OrbitView3d` | 3D orbit view | plot id, camera | empty, streaming, filled, error | P2 | planned |
+| `GroundTrackView` | Ground track map | plot id | empty, streaming, filled | P2 | planned |
+| `XyPlotView` | XY plot with table view | plot id, series | empty, streaming, filled | P2 | planned |
+| `AnimationBar` | Replay controls | range, position | stopped, playing | P2 | planned |
+| `LiveDataTable` | Dynamic data display | values | empty, streaming, filled | P2 | planned |
+
+### Agent and safety
+
+| Name | Purpose | Props | States | Phase | Status |
+| --- | --- | --- | --- | --- | --- |
+| `AgentPanel` | Conversation with the agent | session | empty, streaming, awaiting-approval, stopped, error | P1 | planned |
+| `ToolCallRow` | One action the agent took | action, target, result | running, done, failed, refused | P1 | planned |
+| `ApprovalCard` | Ask for permission | action, files, diff, risk | pending, allowed, refused | P1 | planned |
+| `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | planned |
+| `ModeMenu` | Choose permission mode | mode | read-only, ask, auto | P1 | planned |
+| `ProviderSettings` | Keys and models | providers | empty, testing, ready, error | P1 | planned |
+
+## Icons
+
+Fixed icon per resource group and per outcome, from Lucide; chosen names are recorded here when the component lands.
+
+## Rules for changing entries
+
+- Check this registry before creating a component; reuse or extend.
+- Add or remove the entry in the same change as the component.
+- A renamed or changed prop is breaking: update every use and note it in [progress-tracker.md](progress-tracker.md).
+- Mark `deprecated` for one phase before deleting, and name the replacement.

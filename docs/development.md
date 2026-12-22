@@ -1,0 +1,106 @@
+# Development
+
+No code exists yet. Every command marked `(planned)` is confirmed or replaced in phase P0.
+
+## Required tools
+
+| Tool | Minimum | Check | Seen on the first dev Mac (2026-12-22) |
+| --- | --- | --- | --- |
+| macOS | 14.5 (proposed, from GMAT's build settings) | `sw_vers` | 27.3 |
+| Xcode | 27 (proposed) | `xcodebuild -version` | 27.0 |
+| Rust | 1.99 | `rustc --version` | 1.99.1 |
+| CMake | 3.19 | `cmake --version` | 4.3.2 |
+| SWIG | 4.4.1, only for GMAT's Python or Java API | `swig -version` | not installed |
+| gfortran | for IPOPT's linear solver (P6) and MSISE-86 | `gfortran --version` | not installed |
+| Node and Bun | v2 phone app only | `node --version` | 25.9, 1.3.14 |
+| Stock GMAT R2026a | parity baseline | open the app | not installed (R2025a is) |
+| Rosetta 2 | runs stock GMAT, which is Intel | `arch -x86_64 /usr/bin/true` | present |
+| Apple Metal Toolchain | builds GPUI shaders | `xcrun -sdk macosx metal --version` | not installed |
+| gitleaks | secret scan | `gitleaks version` | present |
+
+The R2026a Mac package on SourceForge is named `gmat-mac-x64`. If it is Intel only, it runs under Rosetta 2 (Q13).
+
+## First-time setup (planned)
+
+1. Clone the repository.
+2. `scripts/fetch-deps` downloads GMAT R2026a and native libraries and checks SHA-256.
+3. `scripts/build-engine` builds GMAT with `GMAT_INCLUDE_GUI=OFF`, then the engine host. Expect a long first build.
+4. `cargo build`
+5. `cargo run -p app-desktop` opens the window.
+
+## Workspace layout
+
+See [project-structure.md](project-structure.md). One crate is run with `cargo run -p <name>`.
+
+## Dev mode
+
+`cargo run -p app-desktop` (planned). There is no server and no port in v1.
+
+## Environment variables
+
+Used only by developers and live tests. The app itself reads keys from the Keychain. The key names are specific to this project so that agent tools on the same machine do not pick them up; set them only for a live test, never in a shell profile. Names go in `.env.example`; values never go into the repository.
+
+| Name | Purpose | Placeholder | Required |
+| --- | --- | --- | --- |
+| `GMAT_STOCK_DIR` | Stock GMAT folder for parity runs | `/path/to/GMAT R2026a` | For parity |
+| `GMAT_TEST_ANTHROPIC_API_KEY` | Live provider test | `your-key` | No |
+| `GMAT_TEST_OPENAI_API_KEY` | Live provider test | `your-key` | No |
+| `GMAT_TEST_OPENROUTER_API_KEY` | Live provider test | `your-key` | No |
+| `GMAT_TEST_DEEPSEEK_API_KEY` | Live provider test | `your-key` | No |
+| `GMAT_TEST_GEMINI_API_KEY` | Live provider test | `your-key` | No |
+
+## Real services in dev
+
+Only AI providers. Live tests cost money, so they are off by default and started by hand. Use a separate key with a spending limit.
+
+## Everyday commands (planned)
+
+| Task | Command |
+| --- | --- |
+| Run | `cargo run -p app-desktop` |
+| Format check | `cargo fmt --check` |
+| Lint | `cargo clippy --all-targets -- -D warnings` |
+| All tests | `cargo test` |
+| One test | `cargo test -p app-core permissions` |
+| Coverage | `cargo llvm-cov` |
+| Dependency check | `cargo deny check` |
+| Parity run | `scripts/parity` (over a minute; run in the background) |
+| Docs check | `scripts/lint-docs` |
+
+## Testing notes
+
+- End-to-end tests need a built engine host.
+- Fixtures are in `tests/fixtures/`; a test copies them to a temporary folder before changing them.
+- Stock GMAT writes `output/GmatLog.txt` inside its own folder even when output is redirected, so parity runs use a copy of the install.
+- GMAT exits 0 when a targeter fails to converge. Tests read solver status.
+
+## Production builds (planned)
+
+`scripts/build-release` makes a signed `.app` in a `.dmg` for Apple Silicon. Intel Macs are not a v1 target (proposed).
+
+## Signing
+
+An Apple Developer ID certificate and notarization credentials, kept in the CI secret store. Only the maintainer can sign a release.
+
+## Versions
+
+Semantic versioning, starting at 0.1.0. Each release records the GMAT version it contains.
+
+## Release steps (planned)
+
+1. Full parity run and test suite pass.
+2. Security checklist in [security.md](security.md).
+3. Update the change log and version.
+4. Build, sign, notarize, publish checksums.
+5. Smoke test on a clean Mac: open, run the Hohmann sample, ask the agent one question.
+6. Rollback: withdraw the release and restore the previous download.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Stock GMAT Python interface does not load | It expects the python.org 3.12 framework | Install that build and point the startup file at it |
+| Run succeeds but results look wrong | A solver did not converge | Read the warnings and solver status |
+| Stock GMAT app is blocked by macOS | It is not notarized | Follow NASA's note in the download |
+| Sample needs VF13ad or SNOPT | Plugin not published | Swap to Yukon until our stand-ins exist; check the answer |
+| Sample needs MATLAB | Licensed software | Supply your own copy |
