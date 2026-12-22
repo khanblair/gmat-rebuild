@@ -171,4 +171,264 @@ if ! grep -q "changes 16 files" "$commit_fault_output" || ! grep -q "limit is 15
 fi
 echo "Caught commit limit for 16 files."
 
+lint_section=$(python3 -I - "$project_root/Cargo.toml" <<'PY'
+import sys
+
+lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
+emitting = False
+output = []
+for line in lines:
+    stripped = line.strip()
+    if stripped.startswith("["):
+        emitting = stripped.startswith("[workspace.lints")
+    if emitting:
+        output.append(line)
+if not output:
+    sys.exit("No [workspace.lints] section found in Cargo.toml")
+print("\n".join(output))
+PY
+)
+
+lint_folder="$temporary_folder/repo-lints"
+mkdir -p "$lint_folder/app/src"
+cp "$project_root/clippy.toml" "$lint_folder/clippy.toml"
+cat > "$lint_folder/Cargo.toml" <<EOF
+[workspace]
+members = ["app"]
+resolver = "3"
+
+$lint_section
+EOF
+cat > "$lint_folder/app/Cargo.toml" <<'EOF'
+[package]
+name = "repo-lint-check"
+version = "0.1.0"
+edition = "2024"
+
+[lints]
+workspace = true
+EOF
+
+write_rust_function() {
+    target=$1
+    increment_count=$2
+    {
+        printf 'fn sample_function() -> i32 {\n'
+        printf '    let mut total = 0_i32;\n'
+        line_number=1
+        while [ "$line_number" -le "$increment_count" ]; do
+            printf '    total += 1;\n'
+            line_number=$((line_number + 1))
+        done
+        printf '    total\n'
+        printf '}\n\n'
+        printf 'fn main() {\n'
+        printf '    let result = sample_function();\n'
+        printf '    println!("{result}");\n'
+        printf '}\n'
+    } > "$target"
+}
+
+write_rust_function "$lint_folder/app/src/main.rs" 48
+long_fn_control_output="$temporary_folder/long-fn-control.log"
+if (cd "$lint_folder" && cargo clippy --offline -- -D warnings) >"$long_fn_control_output" 2>&1; then
+    echo "50-line function clean control passed."
+else
+    cat "$long_fn_control_output" >&2
+    echo "CI check test failed: clean 50-line function control did not pass." >&2
+    exit 1
+fi
+
+write_rust_function "$lint_folder/app/src/main.rs" 78
+long_fn_fault_output="$temporary_folder/long-fn-fault.log"
+if (cd "$lint_folder" && cargo clippy --offline -- -D warnings) >"$long_fn_fault_output" 2>&1; then
+    echo "CI check test failed: 80-line function was accepted." >&2
+    exit 1
+fi
+cat "$long_fn_fault_output"
+if ! grep -q "too_many_lines" "$long_fn_fault_output"; then
+    echo "CI check test failed: clippy output did not name too_many_lines." >&2
+    exit 1
+fi
+echo "Caught 80-line function with too_many_lines."
+
+cat > "$lint_folder/app/src/main.rs" <<'EOF'
+fn used_function() {
+    println!("used");
+}
+
+fn main() {
+    used_function();
+}
+EOF
+unused_control_output="$temporary_folder/unused-control.log"
+if (cd "$lint_folder" && cargo clippy --offline -- -D warnings) >"$unused_control_output" 2>&1; then
+    echo "Used function clean control passed."
+else
+    cat "$unused_control_output" >&2
+    echo "CI check test failed: clean used function control did not pass." >&2
+    exit 1
+fi
+
+cat > "$lint_folder/app/src/main.rs" <<'EOF'
+fn unused_function() {
+    println!("unused");
+}
+
+fn main() {
+    println!("main");
+}
+EOF
+unused_fault_output="$temporary_folder/unused-fault.log"
+if (cd "$lint_folder" && cargo clippy --offline -- -D warnings) >"$unused_fault_output" 2>&1; then
+    echo "CI check test failed: unused function was accepted." >&2
+    exit 1
+fi
+cat "$unused_fault_output"
+if ! grep -q "dead_code" "$unused_fault_output"; then
+    echo "CI check test failed: clippy output did not name dead_code." >&2
+    exit 1
+fi
+echo "Caught unused function with dead_code."
+
+write_lines() {
+    target=$1
+    total_lines=$2
+    line_text=$3
+    line_number=1
+    while [ "$line_number" -le "$total_lines" ]; do
+        printf '%s\n' "$line_text"
+        line_number=$((line_number + 1))
+    done > "$target"
+}
+
+write_script_lines() {
+    target=$1
+    shebang=$2
+    total_lines=$3
+    {
+        printf '%s\n' "$shebang"
+        line_number=2
+        while [ "$line_number" -le "$total_lines" ]; do
+            printf '# line\n'
+            line_number=$((line_number + 1))
+        done
+    } > "$target"
+}
+
+length_folder="$temporary_folder/file-length"
+mkdir -p "$length_folder/scripts"
+git -C "$length_folder" init -q
+git -C "$length_folder" config user.name ci-check-test
+git -C "$length_folder" config user.email ci-check-test@invalid
+cat > "$length_folder/.gitignore" <<'EOF'
+ignored.rs
+EOF
+write_lines "$length_folder/ok.rs" 500 "// line"
+write_lines "$length_folder/notes.txt" 501 "text line"
+write_lines "$length_folder/scripts/plain-data" 501 "data line"
+write_lines "$length_folder/ignored.rs" 501 "// ignored"
+write_script_lines "$length_folder/scripts/ok-tool" "#!/bin/sh" 500
+git -C "$length_folder" add .gitignore ok.rs notes.txt scripts/plain-data scripts/ok-tool
+git -C "$length_folder" commit -qm "clean files"
+
+length_control_output="$temporary_folder/length-control.log"
+if sh "$project_root/scripts/check-file-length" "$length_folder" >"$length_control_output" 2>&1; then
+    echo "File length clean control passed."
+else
+    cat "$length_control_output" >&2
+    echo "CI check test failed: clean file length control did not pass." >&2
+    exit 1
+fi
+
+write_lines "$length_folder/too-long.rs" 501 "// line"
+write_lines "$length_folder/untracked-long.py" 501 "# line"
+write_script_lines "$length_folder/scripts/long-shell" "#!/bin/sh" 501
+write_script_lines "$length_folder/scripts/long-python" "#!/usr/bin/env python3" 501
+git -C "$length_folder" add too-long.rs scripts/long-shell scripts/long-python
+git -C "$length_folder" commit -qm "too long files"
+
+length_fault_output="$temporary_folder/length-fault.log"
+if sh "$project_root/scripts/check-file-length" "$length_folder" >"$length_fault_output" 2>&1; then
+    echo "CI check test failed: 501-line files were accepted." >&2
+    exit 1
+fi
+cat "$length_fault_output"
+for expected_long in too-long.rs untracked-long.py scripts/long-shell scripts/long-python; do
+    if ! grep -Fq "$expected_long" "$length_fault_output"; then
+        echo "CI check test failed: file length output did not name $expected_long." >&2
+        exit 1
+    fi
+done
+for expected_clean in ok.rs notes.txt scripts/plain-data ignored.rs scripts/ok-tool; do
+    if grep -Fq "$expected_clean" "$length_fault_output"; then
+        echo "CI check test failed: file length output unexpectedly named $expected_clean." >&2
+        exit 1
+    fi
+done
+echo "Caught 501-line source files."
+
+secret_folder="$temporary_folder/secret-scan"
+mkdir -p "$secret_folder"
+git -C "$secret_folder" init -q
+git -C "$secret_folder" config user.name ci-check-test
+git -C "$secret_folder" config user.email ci-check-test@invalid
+echo "clean" > "$secret_folder/README.txt"
+git -C "$secret_folder" add README.txt
+git -C "$secret_folder" commit -qm "clean commit"
+
+secret_control_output="$temporary_folder/secret-control.log"
+if sh "$project_root/scripts/scan-secrets" "$secret_folder" >"$secret_control_output" 2>&1; then
+    echo "Secret scan clean control passed."
+else
+    cat "$secret_control_output" >&2
+    echo "CI check test failed: clean secret scan control did not pass." >&2
+    exit 1
+fi
+
+part_prefix_a="gh"
+part_prefix_b="p_"
+part_body_1="aB3dE6gH"
+part_body_2="9jKlM2nP"
+part_body_3="5qRsT8uV"
+part_body_4="1wXyZ4bC"
+part_body_5="7fGh"
+sample_body="${part_body_1}${part_body_2}${part_body_3}${part_body_4}${part_body_5}"
+sample_value="${part_prefix_a}${part_prefix_b}${sample_body}"
+printf 'service_token = "%s"\n' "$sample_value" > "$secret_folder/settings.toml"
+git -C "$secret_folder" add settings.toml
+git -C "$secret_folder" commit -qm "add settings"
+git -C "$secret_folder" rm -q settings.toml
+git -C "$secret_folder" commit -qm "remove settings"
+
+secret_fault_output="$temporary_folder/secret-fault.log"
+if sh "$project_root/scripts/scan-secrets" "$secret_folder" >"$secret_fault_output" 2>&1; then
+    echo "CI check test failed: committed fake key was accepted." >&2
+    exit 1
+fi
+cat "$secret_fault_output"
+if grep -Fq "$sample_value" "$secret_fault_output" || grep -Fq "$sample_body" "$secret_fault_output"; then
+    echo "CI check test failed: secret scan output printed the fake key." >&2
+    exit 1
+fi
+if ! grep -Fq "settings.toml" "$secret_fault_output"; then
+    echo "CI check test failed: secret scan output did not name settings.toml." >&2
+    exit 1
+fi
+echo "Caught committed fake key without printing it."
+
+empty_bin="$temporary_folder/empty-bin"
+mkdir -p "$empty_bin"
+missing_gitleaks_output="$temporary_folder/missing-gitleaks.log"
+if PATH="$empty_bin" /bin/sh "$project_root/scripts/scan-secrets" "$secret_folder" >"$missing_gitleaks_output" 2>&1; then
+    echo "CI check test failed: scan-secrets passed without gitleaks." >&2
+    exit 1
+fi
+if ! grep -Fq "gitleaks" "$missing_gitleaks_output"; then
+    cat "$missing_gitleaks_output" >&2
+    echo "CI check test failed: missing gitleaks error did not name gitleaks." >&2
+    exit 1
+fi
+echo "Reported missing gitleaks clearly."
+
 echo "CI failure checks passed."

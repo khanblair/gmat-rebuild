@@ -1,0 +1,142 @@
+#!/bin/sh
+set -eu
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+test_root=$(mktemp -d "${TMPDIR:-/tmp}/gmat-parity.XXXXXX")
+trap 'rm -rf "$test_root"' EXIT
+trap 'rm -rf "$test_root"; exit 1' HUP INT TERM
+mkdir -p "$test_root/engine/bin" "$test_root/engine/output" "$test_root/samples"
+printf '%s\n' 'GMAT Version R2026a' > "$test_root/engine/README.txt"
+cat > "$test_root/engine/bin/GmatConsole" <<'SH'
+#!/bin/sh
+mission=$2
+case "$mission" in
+ *timeout.script) sleep 30 & echo $! > output/child.pid; echo started; wait ;;
+ *crash.script) kill -SEGV $$ ;;
+ *badexit.script) echo 'Mission run completed.'; exit 1 ;;
+ *run-error.script) echo '*** ERROR *** Cannot open output file for object TestSC'; echo '*** Mission run failed.'; exit 1 ;;
+ *load-error.script) echo 'Interpreter Exception'; echo 'Errors were found in the script named'; exit 1 ;;
+ *collision.script)
+   if [ "$(grep -c 'Create ReportFile ParityReport' "$mission")" -gt 1 ]; then
+     echo 'Interpreter Exception'; echo 'Errors were found in the script named'; exit 1
+   fi ;;
+esac
+mkdir -p output
+if [ "${mission##*/}" = completed.script ]; then
+ echo '% changed only in this clone' >> samples/multi.script
+fi
+if [ "${mission##*/}" = completed.script ]; then
+ grep -q 'Create ReportFile ParityReport' "$mission"
+ grep -q 'Report ParityReport TestSC.A1ModJulian' "$mission"
+fi
+if [ "${mission##*/}" = multi.script ]; then
+ ! grep -q 'changed only in this clone' "$mission"
+ grep -q 'Precision = 17' "$mission"
+ grep -q 'Report ParityReport SatA.A1ModJulian .*SatB.A1ModJulian' "$mission"
+ printf '%s\n' 'SatA.A1ModJulian SatA.EarthMJ2000Eq.X SatB.A1ModJulian SatB.EarthMJ2000Eq.X' '1 2 3 4' > output/ParityState.txt
+else
+ printf '%s\n' 'TestSC.A1ModJulian TestSC.EarthMJ2000Eq.X' '1 2' > output/ParityState.txt
+fi
+case "$mission" in
+ *nonconverged.script) printf '%s\n' '*** Targeting did not converge in 4 iterations' '!!! WARNING: Targeter did NOT converge!' '*** Optimization did not converge in 2 iterations' 'Estimation did not converge!' ;;
+ *privacy.script) echo "Path: $HOME/private mission" ;;
+ *stray.script) echo bogus > output/console.log ;;
+esac
+echo 'Mission run completed.'
+SH
+chmod +x "$test_root/engine/bin/GmatConsole"
+for name in completed nonconverged load-error timeout crash badexit run-error privacy stray collision; do
+ printf '%s\n' 'Create Spacecraft TestSC;' 'BeginMissionSequence;' > "$test_root/samples/$name.script"
+done
+printf '%s\n' 'Create Spacecraft SatA SatB;' 'BeginMissionSequence; % comment' > "$test_root/samples/multi.script"
+printf '%s\n' 'Create ReportFile ParityReport;' 'Create Spacecraft TestSC;' 'BeginMissionSequence;' > "$test_root/samples/collision.script"
+printf 'Create Spacecraft TestSC;\r\nBeginMissionSequence;\r\n' > "$test_root/samples/completed.script"
+ln -s "$test_root/samples" "$test_root/engine/samples"
+sh "$script_dir/parity" run --engine "$test_root/engine" --samples "$test_root/samples" --out "$test_root/out" --jobs 2 --timeout 1
+sh "$script_dir/parity" record --out "$test_root/out" --to "$test_root/first.json"
+sh "$script_dir/parity" record --out "$test_root/out" --to "$test_root/repeated.json"
+cmp "$test_root/first.json" "$test_root/repeated.json"
+sh "$script_dir/parity" compare "$test_root/first.json" "$test_root/repeated.json"
+python3 -I - "$test_root" "$script_dir" <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[2])
+from parity_tool.common import normalize, numeric_tokens
+from parity_tool.run import classify, inject_script, spacecraft_names
+from parity_tool.common import check_private
+from unittest.mock import patch
+root = Path(sys.argv[1])
+record = json.loads((root / "first.json").read_text())
+samples = {item["path"]: item for item in record["samples"]}
+assert len(samples) == 11, samples.keys()
+for name, expected in {"completed": "completed", "badexit": "run-error", "run-error": "run-error", "load-error": "load-error", "crash": "crash", "timeout": "timeout", "collision": "completed"}.items():
+    assert samples[name + ".script"]["status"] == expected, name
+assert samples["collision.script"]["first_error"] is None
+assert samples["run-error.script"]["first_error"] is not None
+counts = samples["nonconverged.script"]["solver_runs"]
+assert all(counts[name]["not_converged"] == 1 for name in counts), counts
+states = {state["spacecraft"]: state["values"] for state in samples["multi.script"]["final_state"]}
+assert states["SatA"]["SatA.EarthMJ2000Eq.X"] == "2"
+assert states["SatB"]["SatB.EarthMJ2000Eq.X"] == "4"
+assert samples["completed.script"]["final_state"][0]["values"]["TestSC.EarthMJ2000Eq.X"] == "2"
+assert record["engine_version"] == "R2026a"
+assert str(Path.home()) not in (root / "first.json").read_text()
+assert "private mission" not in (root / "first.json").read_text()
+assert not any(item["path"].endswith("/output") for item in record["samples"])
+assert (root / "engine/samples").is_symlink()
+assert "Create ReportFile ParityReport" not in (root / "samples/completed.script").read_text()
+assert classify(139, "Mission run completed.", False) == "crash"
+assert classify(0, "Mission run completed.\n*** Mission run failed.", False) == "run-error"
+assert classify(1, "*** ERROR *** Cannot open output file", False) == "run-error"
+assert spacecraft_names("Create Spacecraft SatA SatB;") == ["SatA", "SatB"]
+assert inject_script("Create Spacecraft SatA;\nBeginMissionSequence; % comment\n", "/tmp/result") is not None
+assert numeric_tokens("1.0 NaN 2D+03") == ["1.0", "NaN", "2D+03"]
+for stamp in ("Tue Dec 22, 2026 15:05:26", "Tue Dec 22 15:05:26 2026", "Wed Dec  2 05:06:07 2026"):
+    assert normalize("Run Date : " + stamp) == "Run Date : <timestamp>", stamp
+assert "/Users/" not in normalize("Path: /Users/Some User/private file")
+with patch("getpass.getuser", return_value="sam"):
+    assert normalize("sample optimizer") == "sample optimizer"
+    check_private('{"samples": [], "totals": {}}')
+with patch("socket.gethostname", return_value="box.local"):
+    assert "BOX" not in normalize("Host: BOX")
+    assert "<private>" in normalize("Host: BOX")
+assert "/users/" not in normalize("Path: /users/Some User/private file").lower()
+try:
+    check_private(str(Path.home()))
+except ValueError:
+    pass
+else:
+    raise AssertionError("private path was accepted")
+pid = int((root / "out/timeout.script/output/child.pid").read_text())
+try:
+    os.kill(pid, 0)
+except ProcessLookupError:
+    pass
+else:
+    assert Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z", "child survived"
+changed = json.loads((root / "first.json").read_text())
+for item in changed["samples"]:
+    if item["path"] == "multi.script":
+        item["final_state"] = item["final_state"][1:]
+    if item["path"] == "completed.script":
+        item["final_state"][0]["values"]["TestSC.EarthMJ2000Eq.X"] = "3"
+(root / "changed.json").write_text(json.dumps(changed))
+reordered = json.loads((root / "first.json").read_text())
+for item in reordered["samples"]:
+    item["final_state"].reverse()
+    item["outputs"].reverse()
+    for output in item["outputs"]:
+        output["size"] += 1
+(root / "reordered.json").write_text(json.dumps(reordered))
+PY
+sh "$script_dir/parity" compare "$test_root/first.json" "$test_root/reordered.json"
+if sh "$script_dir/parity" compare "$test_root/first.json" "$test_root/changed.json" > "$test_root/compare.log"; then exit 1; fi
+grep -q 'max_abs=1' "$test_root/compare.log"
+grep -q 'unmatched/nonfinite values' "$test_root/compare.log"
+mkdir -p "$test_root/out/completed.script/output"
+echo stale > "$test_root/out/completed.script/output/stale.txt"
+sh "$script_dir/parity" run --engine "$test_root/engine" --samples "$test_root/samples" --out "$test_root/out" --only completed.script --jobs 1
+test ! -e "$test_root/out/completed.script/output/stale.txt"
+echo 'parity offline test passed'

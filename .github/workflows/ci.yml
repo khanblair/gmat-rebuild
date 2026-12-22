@@ -45,6 +45,25 @@ jobs:
           echo "$RUNNER_TEMP/cargo-deny-bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/cargo-deny-bin/cargo-deny" --version
 
+      - name: Install gitleaks 8.30.1
+        env:
+          GITLEAKS_URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_darwin_arm64.tar.gz
+          GITLEAKS_SHA256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/gitleaks-8.30.1.tar.gz"
+          curl --fail --location --silent --show-error "$GITLEAKS_URL" --output "$archive"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" "$archive" | shasum -a 256 --check -
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+
+      - name: Scan for secrets
+        run: sh scripts/scan-secrets
+
+      - name: Check file length
+        run: sh scripts/check-file-length
+
       - name: Check formatting
         run: cargo fmt --check
 
@@ -62,6 +81,9 @@ jobs:
 
       - name: Test text style check
         run: sh scripts/test-lint-text
+
+      - name: Test parity tool
+        run: sh scripts/test-parity
 
       - name: Check commit sizes on pull requests
         if: github.event_name == 'pull_request'

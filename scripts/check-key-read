@@ -1,0 +1,57 @@
+#!/bin/sh
+# Did a worker read the keys in .env? Prints names and counts, never values.
+# usage: scripts/check-key-read TASK_ID    (exit 1 when a value is in the logs)
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+python3 -I - "$root" "${1:?usage: scripts/check-key-read TASK_ID}" <<'PY'
+import glob
+import os
+import re
+import sys
+
+root, task = sys.argv[1], sys.argv[2]
+logs = glob.glob(f"{root}/.agents/logs/{glob.escape(task)}.*")
+if not logs:
+    sys.exit(f"no logs for {task}")
+if not os.path.exists(f"{root}/.env"):
+    print("no .env, nothing to check")
+    sys.exit(0)
+
+def read(path):
+    return open(path, encoding="utf-8", errors="replace").read()
+
+
+text = "\n".join(read(path) for path in logs)
+# agy logs only its final answer; its commands and their output are in its own folders.
+store = os.path.expanduser("~/.gemini/antigravity-cli")
+for run in sorted(set(re.findall(r'"conversation_id"\s*:\s*"([0-9a-f-]+)"', text))):
+    saved = glob.glob(f"{store}/brain/{run}/**/*", recursive=True, include_hidden=True)
+    saved = [path for path in saved + glob.glob(f"{store}/conversations/{run}*") if os.path.isfile(path)]
+    print(f"agy transcript files read: {len(saved)}")
+    if not saved:
+        sys.exit("agy transcript not found, cannot check what the worker read")
+    text = "\n".join([text] + [read(path) for path in saved])
+keys = {}
+for line in open(f"{root}/.env", encoding="utf-8"):
+    match = re.match(r"\s*(?:export\s+)?(\w+)\s*=\s*(.*)", line)
+    value = match.group(2).strip().strip("\"'") if match else ""
+    if len(value) >= 8:
+        keys[match.group(1)] = value
+
+found = 0
+for name, value in keys.items():
+    found += text.count(value)
+    print(f"{name}: value appears {text.count(value)} times")
+
+# Split so that this file, when a worker reads it, does not match itself.
+name = r"\.env"
+command = r'(-lc |^\$ ).*' + name + r'\b|"CommandLine":"[^"]*' + name + r'\b|(Path|File|path|file)":"[^"]*' + name + '"'
+opened = [match.group(0) for line in text.splitlines() for match in re.finditer(command, line)]
+print(f"commands naming .env: {len(opened)}")
+for line in opened[:10]:
+    for value in keys.values():
+        line = line.replace(value, "<key>")
+    print("  " + line[:160])
+sys.exit(1 if found else 0)
+PY

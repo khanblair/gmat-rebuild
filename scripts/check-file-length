@@ -1,0 +1,126 @@
+#!/bin/sh
+
+set -eu
+
+exec python3 -I - "$@" <<'PY'
+import argparse
+import subprocess
+import sys
+from pathlib import Path, PurePosixPath
+
+MAXIMUM_LINES = 500
+SOURCE_EXTENSIONS = {".rs", ".py", ".sh", ".c", ".cpp", ".h", ".hpp"}
+SCRIPT_PROGRAMS = {"sh", "bash", "dash", "zsh", "ksh", "ash", "python", "python3"}
+
+
+def is_shell_or_python_shebang(first_line: bytes) -> bool:
+    if not first_line.startswith(b"#!"):
+        return False
+    parts = first_line[2:].decode("utf-8", errors="ignore").split()
+    if not parts:
+        return False
+    program = Path(parts[0]).name
+    if program == "env":
+        index = 1
+        while index < len(parts) and parts[index].startswith("-"):
+            index += 1
+        if index >= len(parts):
+            return False
+        program = Path(parts[index]).name
+    return program in SCRIPT_PROGRAMS or program.startswith("python3.")
+
+
+def repo_prefix(root: Path) -> PurePosixPath:
+    result = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--show-prefix"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    prefix = result.stdout.strip()
+    return PurePosixPath(prefix) if prefix else PurePosixPath()
+
+
+def listed_paths(root: Path) -> list[str]:
+    result = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(root),
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    paths = [
+        item.decode("utf-8", errors="surrogateescape")
+        for item in result.stdout.split(b"\0")
+        if item
+    ]
+    return sorted(set(paths))
+
+
+def is_in_scripts(relative_path: str, prefix: PurePosixPath) -> bool:
+    repo_path = prefix / relative_path
+    return len(repo_path.parts) >= 2 and repo_path.parts[0] == "scripts"
+
+
+def source_line_count(path: Path, relative_path: str, prefix: PurePosixPath) -> int | None:
+    has_extension = PurePosixPath(relative_path).suffix.lower() in SOURCE_EXTENSIONS
+    in_scripts = is_in_scripts(relative_path, prefix)
+    if not has_extension and not in_scripts:
+        return None
+    with path.open("rb") as handle:
+        if has_extension:
+            return sum(1 for _ in handle)
+        first_line = handle.readline()
+        if not is_shell_or_python_shebang(first_line):
+            return None
+        return (1 if first_line else 0) + sum(1 for _ in handle)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Fail when tracked or non-ignored source files exceed 500 lines."
+    )
+    parser.add_argument("folder", nargs="?", default=".", help="Folder to check")
+    args = parser.parse_args()
+    root = Path(args.folder).resolve()
+
+    if not root.is_dir():
+        print(f"Folder does not exist: {root}", file=sys.stderr)
+        return 1
+
+    try:
+        prefix = repo_prefix(root)
+        paths = listed_paths(root)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"Could not list git files in {root}: {error}", file=sys.stderr)
+        return 1
+
+    oversized: list[tuple[str, int]] = []
+    for relative_path in paths:
+        path = root / relative_path
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            count = source_line_count(path, relative_path, prefix)
+        except OSError as error:
+            print(f"{relative_path}: could not read file: {error}", file=sys.stderr)
+            return 1
+        if count is not None and count > MAXIMUM_LINES:
+            oversized.append((relative_path, count))
+
+    for relative_path, count in oversized:
+        print(f"{relative_path}: {count} lines (limit is {MAXIMUM_LINES})", file=sys.stderr)
+
+    return 1 if oversized else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PY
