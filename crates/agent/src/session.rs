@@ -191,4 +191,6 @@ pub struct SessionOutcome {
     pub executed_call_ids: Vec<String>,
     /// Replies the model started.
     pub turns: usize,
+    /// Total tokens reported by provider replies. Zero means no reply reported usage.
+    pub tokens: u64,
 }

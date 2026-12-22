@@ -1,0 +1,23 @@
+{
+  "name": "simple-orbit-transfer",
+  "goal": "Build the Simple Orbit Transfer tutorial mission, run it, and report the checked result.",
+  "starting_files": [
+    {
+      "path": "mission.script",
+      "content": "Create Spacecraft Sat;\nBeginMissionSequence;\n"
+    }
+  ],
+  "permission_mode": "ask",
+  "max_turns": 24,
+  "max_tokens": 60000,
+  "checks": [
+    { "type": "run-completed" },
+    {
+      "type": "named-value-within-tolerance",
+      "output_path": "orbit_report.txt",
+      "name": "apogee_km",
+      "expected": 42164.0,
+      "tolerance": 5.0
+    }
+  ]
+}

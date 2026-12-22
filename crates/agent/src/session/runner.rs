@@ -93,6 +93,7 @@ impl Session<'_> {
             messages: self.messages,
             executed_call_ids: self.executed,
             turns: self.turns,
+            tokens: self.tokens,
         }
     }
 
