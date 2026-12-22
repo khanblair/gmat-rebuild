@@ -97,6 +97,14 @@ pub enum Message {
     ToolResults(Vec<ToolResult>),
 }
 
+/// Tokens a provider reports for one reply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub total_tokens: u64,
+}
+
 /// Final reply assembled at the end of a provider stream.
 #[derive(Debug, Clone)]
 pub struct Reply {
@@ -104,6 +112,8 @@ pub struct Reply {
     pub tool_calls: Vec<ToolCall>,
     pub stop_reason: Option<String>,
     pub provider_data: Option<ProviderData>,
+    /// `None` when the provider reported no usage.
+    pub usage: Option<TokenUsage>,
 }
 
 /// Event yielded by a streaming provider call.

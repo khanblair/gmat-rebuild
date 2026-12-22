@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::http_client::build_http_client;
 use crate::{
     EventStream, Message, Provider, ProviderConfig, ProviderData, ProviderError, ProviderKind,
-    Reply, Secret, StreamEvent, ToolCall, ToolDef, redact_secret, validate_base_url,
+    Reply, Secret, StreamEvent, TokenUsage, ToolCall, ToolDef, redact_secret, validate_base_url,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -77,7 +77,8 @@ impl GenAiProvider {
         let options = ChatOptions::default()
             .with_capture_content(true)
             .with_capture_tool_calls(true)
-            .with_capture_reasoning_content(true);
+            .with_capture_reasoning_content(true)
+            .with_capture_usage(true);
 
         Ok(Self {
             client,
@@ -318,11 +319,32 @@ fn reply_from_end(end: StreamEnd, fallback_text: &str) -> Result<Reply, Provider
         None
     };
 
+    let usage = end.captured_usage.as_ref().and_then(token_usage);
+
     Ok(Reply {
         text,
         tool_calls,
         stop_reason,
         provider_data,
+        usage,
+    })
+}
+
+/// `None` when the provider gave no token counts at all.
+fn token_usage(usage: &genai::chat::Usage) -> Option<TokenUsage> {
+    let count = |value: Option<i32>| value.map(|n| u64::from(n.max(0).unsigned_abs()));
+    let input = count(usage.prompt_tokens);
+    let output = count(usage.completion_tokens);
+    let total = count(usage.total_tokens);
+    if input.is_none() && output.is_none() && total.is_none() {
+        return None;
+    }
+    let input_tokens = input.unwrap_or(0);
+    let output_tokens = output.unwrap_or(0);
+    Some(TokenUsage {
+        input_tokens,
+        output_tokens,
+        total_tokens: total.unwrap_or(input_tokens + output_tokens),
     })
 }
 
@@ -386,6 +408,36 @@ mod tests {
         let disp = mapped.to_string();
         assert!(!disp.contains(secret));
         assert!(disp.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn token_usage_uses_reported_total_and_fills_missing_parts() {
+        let reported = genai::chat::Usage {
+            prompt_tokens: Some(10),
+            completion_tokens: Some(5),
+            total_tokens: Some(20),
+            ..Default::default()
+        };
+        assert_eq!(
+            token_usage(&reported),
+            Some(TokenUsage {
+                input_tokens: 10,
+                output_tokens: 5,
+                total_tokens: 20,
+            })
+        );
+
+        let no_total = genai::chat::Usage {
+            prompt_tokens: Some(10),
+            completion_tokens: Some(5),
+            ..Default::default()
+        };
+        assert_eq!(token_usage(&no_total).map(|u| u.total_tokens), Some(15));
+    }
+
+    #[test]
+    fn token_usage_is_none_without_counts() {
+        assert_eq!(token_usage(&genai::chat::Usage::default()), None);
     }
 
     #[test]
