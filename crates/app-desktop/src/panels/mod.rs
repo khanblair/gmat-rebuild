@@ -1,0 +1,8 @@
+//! Panels assembled by the main window.
+
+pub mod agent_panel;
+pub mod left_panel;
+pub mod messages_panel;
+pub mod status_bar;
+pub mod toolbar;
+pub mod work_area;
