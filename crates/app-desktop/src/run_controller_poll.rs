@@ -1,0 +1,279 @@
+//! Background polling, window-close, and quit coordination for `RunController`.
+
+use std::sync::Arc;
+
+use app_core::actions::ActionSession;
+use gpui_kit::{AsyncApp, BackgroundExecutor, Context, Task, WeakEntity, Window};
+use ui::components::{MessageListState, MessageRun, RunOutcome, RunPhase, RunStatus};
+
+use crate::run_config::{map_run_status, messages_from_record, upsert_message_run};
+use crate::run_controller::{POLL_INTERVAL, PollOutcome, read_status_once};
+use crate::shell::MainWindow;
+
+pub(crate) struct PollTarget {
+    pub(crate) session: Arc<ActionSession>,
+    pub(crate) epoch: u64,
+    pub(crate) run_id: String,
+}
+
+impl MainWindow {
+    pub(crate) fn start_poll_loop(&mut self, epoch: u64, run_id: String, cx: &mut Context<Self>) {
+        let Some(runner) = self.runner.as_mut() else {
+            return;
+        };
+        let Some(session) = runner.session.clone() else {
+            return;
+        };
+        let bg = cx.background_executor().clone();
+        let target = PollTarget {
+            session,
+            epoch,
+            run_id,
+        };
+        let task = cx.spawn(
+            async move |this, cx| {
+                while poll_step(&this, cx, &bg, &target).await {}
+            },
+        );
+        runner.poll_task = Some(task);
+    }
+
+    pub(crate) fn apply_poll_outcome(
+        &mut self,
+        epoch: u64,
+        run_id: &str,
+        poll: Result<PollOutcome, String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(runner) = self.runner.as_ref() else {
+            return false;
+        };
+        let matches_run = runner
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.id == run_id);
+        if runner.generation != epoch || !matches_run {
+            return false;
+        }
+        let outcome = match poll {
+            Ok(outcome) => outcome,
+            Err(err) => return self.fail_poll(err, cx),
+        };
+        self.apply_poll_record(run_id, outcome, cx)
+    }
+
+    fn fail_poll(&mut self, err: String, cx: &mut Context<Self>) -> bool {
+        if let Some(runner) = self.runner.as_mut() {
+            if let Some(run) = runner.active_run.as_mut() {
+                run.live = false;
+            }
+            runner.poll_task = None;
+            runner.status_message = Some("Run status unavailable".to_owned());
+        }
+        self.run_status = RunStatus::new(RunPhase::Ended(RunOutcome::RunError)).with_detail(err);
+        cx.notify();
+        false
+    }
+
+    fn apply_poll_record(
+        &mut self,
+        run_id: &str,
+        outcome: PollOutcome,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(runner) = self.runner.as_mut() else {
+            return false;
+        };
+        let (elapsed, mission_name) = match runner.active_run.as_mut() {
+            Some(run) if run.id == run_id => {
+                run.live = outcome.live;
+                if run.started_utc.is_none() {
+                    run.started_utc = Some(outcome.record.started.clone());
+                }
+                (
+                    Some(run.started_instant.elapsed()),
+                    run.mission_name.clone(),
+                )
+            }
+            _ => return false,
+        };
+        if let Some(version) = outcome.record.engine_version.clone() {
+            runner.engine_version = Some(version);
+        }
+        let blocked = runner.blocked_reason();
+        self.run_status = map_run_status(
+            &outcome.record,
+            outcome.live,
+            elapsed,
+            outcome.follow_error.as_deref(),
+            blocked.as_deref(),
+        );
+        let messages = messages_from_record(
+            &outcome.record,
+            outcome.live,
+            outcome.follow_error.as_deref(),
+        );
+        if !messages.is_empty() {
+            upsert_message_run(
+                &mut runner.message_runs,
+                MessageRun {
+                    id: outcome.record.id,
+                    mission_name,
+                    started_at: outcome.record.started,
+                    messages,
+                },
+            );
+        }
+        if !outcome.live {
+            runner.poll_task = None;
+            runner.status_message = Some(self.run_status.phase.label().to_owned());
+        }
+        self.refresh_messages(outcome.live, cx);
+        cx.notify();
+        outcome.live
+    }
+
+    /// Handles Cmd+Q (`Quit` action): stops any live, starting, or stopping run
+    /// before closing the window and quitting the app.
+    pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.runner.is_none() {
+            cx.quit();
+            return;
+        }
+        if self.begin_shutdown(true, window, cx) {
+            window.remove_window();
+            cx.quit();
+        }
+    }
+
+    /// Handles window close requests: stops any live, starting, or stopping run
+    /// before allowing the window to close.
+    pub(crate) fn handle_window_should_close(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.runner.is_none() {
+            return true;
+        }
+        self.begin_shutdown(false, window, cx)
+    }
+
+    /// Handles app-level quit (`cx.on_app_quit` / `cx.shutdown()`) so quits that
+    /// bypass the `Quit` action still wait for any live or starting run to stop.
+    pub(crate) fn begin_app_quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let bg = cx.background_executor().clone();
+        let Some(runner) = self.runner.as_mut() else {
+            return Task::ready(());
+        };
+        runner.quit_after_close = true;
+        if runner.can_close_immediately() {
+            runner.close_ready = true;
+            return Task::ready(());
+        }
+        runner.close_in_progress = true;
+        runner.generation = runner.generation.wrapping_add(1);
+        let wait = runner.begin_stop_current(&bg);
+        self.run_status =
+            RunStatus::new(RunPhase::Stopping).with_detail("Stopping run before quitting.");
+        cx.notify();
+
+        cx.spawn(async move |this, cx| {
+            if let Some(wait) = wait {
+                let _ = wait.wait(&bg).await;
+            }
+            let _ = this.update(cx, |this, cx| this.mark_close_ready(cx));
+        })
+    }
+
+    fn begin_shutdown(
+        &mut self,
+        quit_app: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let bg = cx.background_executor().clone();
+        let Some(runner) = self.runner.as_mut() else {
+            return true;
+        };
+        runner.quit_after_close |= quit_app;
+        if runner.can_close_immediately() {
+            runner.close_ready = true;
+            return true;
+        }
+        if runner.close_in_progress {
+            return false;
+        }
+        runner.close_in_progress = true;
+        runner.generation = runner.generation.wrapping_add(1);
+        let wait = runner.begin_stop_current(&bg);
+        let detail = if runner.quit_after_close {
+            "Stopping run before quitting."
+        } else {
+            "Stopping run before closing."
+        };
+        self.run_status = RunStatus::new(RunPhase::Stopping).with_detail(detail);
+        cx.notify();
+
+        let window_handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            if let Some(wait) = wait {
+                let _ = wait.wait(&bg).await;
+            }
+            let should_quit = this
+                .update(cx, |this, cx| this.mark_close_ready(cx))
+                .unwrap_or(false);
+            let _ = window_handle.update(cx, |_, window, _| window.remove_window());
+            if should_quit {
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+        false
+    }
+
+    fn mark_close_ready(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut should_quit = false;
+        if let Some(runner) = self.runner.as_mut() {
+            runner.active_run = None;
+            runner.starting_run = None;
+            runner.close_ready = true;
+            runner.close_in_progress = false;
+            should_quit = runner.quit_after_close;
+        }
+        cx.notify();
+        should_quit
+    }
+
+    pub(crate) fn refresh_messages(&self, streaming: bool, cx: &mut Context<Self>) {
+        let Some(runner) = self.runner.as_ref() else {
+            return;
+        };
+        let runs = runner.message_runs.clone();
+        self.message_list.update(cx, |list, cx| {
+            if runs.is_empty() {
+                list.set_state(MessageListState::Empty, cx);
+            } else if streaming {
+                list.set_state(MessageListState::Streaming(runs), cx);
+            } else {
+                list.set_state(MessageListState::Filled(runs), cx);
+            }
+        });
+    }
+}
+
+async fn poll_step(
+    this: &WeakEntity<MainWindow>,
+    cx: &mut AsyncApp,
+    bg: &BackgroundExecutor,
+    target: &PollTarget,
+) -> bool {
+    bg.timer(POLL_INTERVAL).await;
+    let sess = Arc::clone(&target.session);
+    let id = target.run_id.clone();
+    let poll = bg.spawn(async move { read_status_once(&sess, &id) }).await;
+    this.update(cx, |this, cx| {
+        this.apply_poll_outcome(target.epoch, &target.run_id, poll, cx)
+    })
+    .unwrap_or(false)
+}

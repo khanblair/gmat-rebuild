@@ -1,0 +1,319 @@
+//! Headless window tests for `RunToolbar` and `RunOutcomeBadge`.
+
+use std::time::Duration;
+
+use gpui_kit::{
+    AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
+    VisualTestContext, base::Root, component::ActiveTheme as _, px, size, test::TestWindowExt as _,
+};
+use ui::{
+    components::{RunOutcome, RunOutcomeBadge, RunPhase, RunStatus},
+    tokens::{TOOLBAR_HEIGHT, TYPE_LABEL_LINE, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH},
+};
+
+use crate::{actions, shell::MainWindow};
+
+fn open_window(
+    cx: &mut TestAppContext,
+    width: f32,
+    height: f32,
+) -> (Entity<MainWindow>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        ui::init_theme(cx).expect("embedded theme loads");
+        actions::bind_keys(cx);
+        cx.set_reduce_motion(true);
+    });
+
+    let mut shell: Option<Entity<MainWindow>> = None;
+    let (_, visual_cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| MainWindow::new(window, cx));
+        shell = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    visual_cx.simulate_resize(size(px(width), px(height)));
+    settle(visual_cx);
+    (shell.expect("main window created"), visual_cx)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.update(|window, cx| window.render_frame(cx));
+        cx.run_until_parked();
+    }
+}
+
+fn press_key(cx: &mut VisualTestContext, key: &'static str) {
+    let keystroke = Keystroke::parse(key).expect("valid keystroke");
+    cx.simulate_event(KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(KeyUpEvent { keystroke });
+    settle(cx);
+}
+
+fn set_status(shell: &Entity<MainWindow>, status: RunStatus, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.set_run_status(status, cx);
+        });
+    });
+    settle(cx);
+}
+
+fn clear_notice(shell: &Entity<MainWindow>, cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.set_notice("", cx);
+        });
+    });
+    settle(cx);
+}
+
+fn check_button(
+    shell: &Entity<MainWindow>,
+    id: &'static str,
+    rule: ui::components::ButtonRule,
+    expected_notice: Option<&'static str>,
+    cx: &mut VisualTestContext,
+) {
+    clear_notice(shell, cx);
+    let (center, label, focus) = cx.update(|window, cx| {
+        let node = window.find(id);
+        let focus_handles = shell.read(cx).run_toolbar_focus();
+        let focus = match id {
+            "tb-run" => focus_handles.run.clone(),
+            "tb-pause" => focus_handles.pause.clone(),
+            "tb-stop" => focus_handles.stop.clone(),
+            _ => panic!("unexpected button id: {id}"),
+        };
+        (
+            node.bounds().center(),
+            node.label().map(str::to_owned),
+            focus,
+        )
+    });
+
+    if rule.enabled {
+        assert_eq!(
+            label.as_deref(),
+            Some(rule.label),
+            "{id} enabled label mismatch"
+        );
+        cx.simulate_click(center, Modifiers::default());
+        settle(cx);
+        cx.update(|_, cx| {
+            assert_eq!(
+                shell.read(cx).notice(),
+                expected_notice,
+                "{id} click should emit notice when enabled"
+            );
+        });
+        return;
+    }
+
+    let reason = rule.disabled_reason.expect("disabled button has reason");
+    let aria = label.expect("disabled button keeps accessibility label");
+    assert!(
+        aria.contains("(disabled)") && aria.contains(reason),
+        "{id} label must explain why disabled, got: {aria}"
+    );
+
+    cx.simulate_click(center, Modifiers::default());
+    settle(cx);
+    cx.update(|_, cx| {
+        assert_eq!(
+            shell.read(cx).notice(),
+            Some(""),
+            "{id} click must do nothing when disabled"
+        );
+    });
+
+    cx.update(|window, cx| focus.focus(window, cx));
+    settle(cx);
+    press_key(cx, "enter");
+    press_key(cx, "space");
+    cx.update(|_, cx| {
+        assert_eq!(
+            shell.read(cx).notice(),
+            Some(""),
+            "{id} keyboard Enter/Space must do nothing when disabled"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn idle_run_button_keeps_not_available_yet_notice(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+
+    let run_center = cx.update(|window, _| {
+        assert_eq!(window.find("run-toolbar-status").label(), Some("Idle"));
+        assert!(window.try_find("run-outcome-badge").is_none());
+        assert!(window.try_find("run-toolbar-detail").is_none());
+        window.find("tb-run").bounds().center()
+    });
+    cx.simulate_click(run_center, Modifiers::default());
+    settle(cx);
+
+    cx.update(|_, cx| {
+        assert_eq!(
+            shell.read(cx).notice(),
+            Some("Run mission is not available yet.")
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn every_phase_enables_only_allowed_buttons_and_blocks_disabled_keys(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+
+    for &phase in RunPhase::ALL {
+        let status = RunStatus::new(phase).with_duration(Duration::from_millis(2400));
+        set_status(&shell, status, cx);
+
+        cx.update(|window, _| {
+            let status = window.find("run-toolbar-status");
+            let status_label = status.label().expect("status label");
+            assert_eq!(
+                status_label,
+                format!("{}, 2.4 s", phase.label()),
+                "status label for {phase:?}"
+            );
+            if matches!(phase, RunPhase::Ended(_)) {
+                assert!(
+                    window.try_find("run-outcome-badge").is_some(),
+                    "ended phase {phase:?} must show RunOutcomeBadge"
+                );
+            } else {
+                assert!(
+                    window.try_find("run-outcome-badge").is_none(),
+                    "active/idle phase {phase:?} must not show RunOutcomeBadge"
+                );
+            }
+        });
+
+        let controls = phase.controls();
+        let pause_notice = if phase.is_paused() {
+            Some("Resume run is not available yet.")
+        } else {
+            Some("Pause run is not available yet.")
+        };
+        check_button(
+            &shell,
+            "tb-run",
+            controls.run,
+            Some("Run mission is not available yet."),
+            cx,
+        );
+        check_button(
+            &shell,
+            "tb-pause",
+            controls.pause_or_resume,
+            pause_notice,
+            cx,
+        );
+        check_button(
+            &shell,
+            "tb-stop",
+            controls.stop,
+            Some("Stop run is not available yet."),
+            cx,
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn outcome_badges_show_non_success_styling_for_unverified_and_not_converged(
+    cx: &mut TestAppContext,
+) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+    let theme = cx.update(|_, cx| cx.theme().clone());
+
+    for &outcome in RunOutcome::ALL {
+        let badge = RunOutcomeBadge::new(outcome).duration(Duration::from_millis(1200));
+        assert_eq!(badge.label(), outcome.label());
+        assert_eq!(badge.icon(), outcome.icon());
+        if outcome == RunOutcome::Completed {
+            assert!(outcome.is_success());
+            assert_eq!(outcome.color(&theme), theme.success);
+        } else {
+            assert!(!outcome.is_success());
+            assert_ne!(outcome.color(&theme), theme.success);
+        }
+
+        set_status(
+            &shell,
+            RunStatus::new(RunPhase::Ended(outcome)).with_duration(Duration::from_millis(1200)),
+            cx,
+        );
+        cx.update(|window, _| {
+            let badge = window.find("run-outcome-badge");
+            let label = badge.label().expect("outcome badge label");
+            assert_eq!(label, format!("{}, 1.2 s", outcome.label()));
+        });
+    }
+}
+
+#[gpui_kit::test]
+fn long_detail_text_wraps_at_minimum_window_width(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
+
+    cx.update(|window, _| {
+        let bar = window.find("run-toolbar").bounds();
+        assert!(
+            (f32::from(bar.size.height) - TOOLBAR_HEIGHT).abs() <= 1.0,
+            "toolbar without detail should stay at {TOOLBAR_HEIGHT} px, got {:?}",
+            bar.size.height
+        );
+    });
+
+    let long_sentence = "Targeter DC1 did not converge after 50 iterations: apogee altitude missed by 120.4 km and inclination missed by 0.85 deg. Inspect the mission sequence and initial guess before running again.";
+    set_status(
+        &shell,
+        RunStatus::new(RunPhase::Ended(RunOutcome::NotConverged))
+            .with_duration(Duration::from_secs(14))
+            .with_detail(long_sentence),
+        cx,
+    );
+
+    cx.update(|window, _| {
+        let toolbar = window.find("run-toolbar").bounds();
+        let detail = window.find("run-toolbar-detail");
+        let bounds = detail.bounds();
+        assert_eq!(detail.label(), Some(long_sentence));
+        assert!(
+            bounds.right() <= toolbar.right() + px(1.0),
+            "detail overflowed minimum window width: {:?} > {:?}",
+            bounds.right(),
+            toolbar.right()
+        );
+        assert!(
+            bounds.size.height > px(TYPE_LABEL_LINE + 1.0),
+            "long detail did not wrap at {WINDOW_MIN_WIDTH} px: height {:?}",
+            bounds.size.height
+        );
+        assert!(
+            window.find("tb-toggle-agent").bounds().right() <= toolbar.right() + px(1.0),
+            "panel toggles clipped at minimum window width"
+        );
+    });
+
+    let unbroken = format!("E{}\u{202E}", "x".repeat(220));
+    set_status(
+        &shell,
+        RunStatus::new(RunPhase::Ended(RunOutcome::RunError)).with_detail(unbroken),
+        cx,
+    );
+
+    cx.update(|window, _| {
+        let toolbar = window.find("run-toolbar").bounds();
+        let detail = window.find("run-toolbar-detail");
+        let label = detail.label().expect("detail label");
+        assert!(label.contains("\\u{202E}"));
+        assert!(!label.contains('\u{202E}'));
+        assert!(detail.bounds().right() <= toolbar.right() + px(1.0));
+        assert!(detail.bounds().size.height > px(TYPE_LABEL_LINE + 1.0));
+    });
+}
