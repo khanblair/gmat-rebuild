@@ -1,0 +1,16 @@
+[package]
+name = "viz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+engine-protocol = { path = "../engine-protocol" }
+gpui-kit.workspace = true
+ui = { path = "../ui" }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true
