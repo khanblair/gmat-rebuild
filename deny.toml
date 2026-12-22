@@ -1,9 +1,18 @@
 [advisories]
 # Security advisories are denied by cargo-deny's default advisory lint level.
-ignore = []
+ignore = [
+    # "Unmaintained" notices, not vulnerabilities. Both come through GPUI, the
+    # chosen UI framework, and no safe upgrade exists yet.
+    { id = "RUSTSEC-2024-0436", reason = "paste, unmaintained, used by GPUI" },
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser, unmaintained, used by GPUI" },
+]
 
 [bans]
 multiple-versions = "warn"
+
+[graph]
+# v1 ships for macOS only, so check what a macOS build uses.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
 
 [licenses]
 allow = [
