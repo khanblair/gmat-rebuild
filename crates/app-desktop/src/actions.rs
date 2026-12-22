@@ -16,6 +16,9 @@ actions!(
         NextTab,
         PrevTab,
         CloseOverlay,
+        OpenMission,
+        RunMission,
+        StopRun,
     ]
 );
 
@@ -23,6 +26,9 @@ actions!(
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-o", OpenMission, None),
+        KeyBinding::new("cmd-r", RunMission, None),
+        KeyBinding::new("cmd-.", StopRun, None),
         KeyBinding::new("cmd-b", ToggleLeftPanel, None),
         KeyBinding::new("cmd-shift-a", ToggleAgentPanel, None),
         KeyBinding::new("cmd-j", ToggleMessagesPanel, None),
@@ -32,6 +38,6 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-4", FocusMessagesPanel, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PrevTab, None),
-        KeyBinding::new("escape", CloseOverlay, None),
+        KeyBinding::new("escape", CloseOverlay, Some("MainWindow")),
     ]);
 }

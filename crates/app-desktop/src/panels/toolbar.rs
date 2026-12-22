@@ -1,88 +1,63 @@
-//! Main window toolbar rendered inside GPUI Kit's `TitleBar`.
+//! Main window toolbar rendered inside GPUI Kit's `TitleBar` with run status.
 
 use gpui_kit::{
-    Context, IntoElement, ParentElement, Styled, Window,
+    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, Sizable as _, TitleBar,
+        ActiveTheme as _, Disableable as _, Sizable as _, TitleBar,
         button::{Button, ButtonVariants as _},
-        h_flex,
+        h_flex, v_flex,
     },
     div, px,
 };
-use ui::tokens::{SPACE_2, SPACE_3, TOOLBAR_HEIGHT, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE};
+use ui::{
+    components::{
+        RunStatus, RunToolbarAction, RunToolbarFocus, escape_visible_text, render_run_controls,
+        render_run_detail_strip, render_run_status,
+    },
+    tokens::{SPACE_2, SPACE_3, TOOLBAR_HEIGHT, TYPE_DENSE_SIZE},
+};
 
 use crate::shell::MainWindow;
 
-/// Action button specification for the toolbar.
-struct ToolbarButtonSpec {
-    id: &'static str,
-    label: &'static str,
-    tooltip: &'static str,
-    icon: LucideIcon,
-    notice: &'static str,
-    primary: bool,
+fn build_open_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button {
+    let has_runner = view.has_runner();
+    let blocked = view.run_actions_blocked();
+    let focus = view.open_focus().clone();
+    Button::new("tb-open")
+        .small()
+        .ghost()
+        .icon(LucideIcon::FolderOpen)
+        .label("Open")
+        .tooltip("Open a mission file (Cmd+O)")
+        .accessibility_label("Open mission")
+        .track_focus(&focus)
+        .tab_stop(true)
+        .disabled(blocked)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            if blocked {
+                return;
+            }
+            if has_runner {
+                this.open_mission_dialog(window, cx);
+            } else {
+                this.set_notice("Open mission is not available yet.", cx);
+            }
+        }))
 }
 
-const LEFT_BUTTONS: &[ToolbarButtonSpec] = &[
-    ToolbarButtonSpec {
-        id: "tb-open",
-        label: "Open",
-        tooltip: "Open a mission file",
-        icon: LucideIcon::FolderOpen,
-        notice: "Open mission is not available yet.",
-        primary: false,
-    },
-    ToolbarButtonSpec {
-        id: "tb-save",
-        label: "Save",
-        tooltip: "Save the current mission",
-        icon: LucideIcon::Save,
-        notice: "Save mission is not available yet.",
-        primary: false,
-    },
-    ToolbarButtonSpec {
-        id: "tb-run",
-        label: "Run",
-        tooltip: "Run the mission in the GMAT engine",
-        icon: LucideIcon::Play,
-        notice: "Run mission is not available yet.",
-        primary: true,
-    },
-    ToolbarButtonSpec {
-        id: "tb-pause",
-        label: "Pause",
-        tooltip: "Pause the current run",
-        icon: LucideIcon::Pause,
-        notice: "Pause run is not available yet.",
-        primary: false,
-    },
-    ToolbarButtonSpec {
-        id: "tb-stop",
-        label: "Stop",
-        tooltip: "Stop the current run",
-        icon: LucideIcon::Square,
-        notice: "Stop run is not available yet.",
-        primary: false,
-    },
-];
-
-fn build_action_button(spec: &ToolbarButtonSpec, cx: &mut Context<MainWindow>) -> Button {
-    let notice = spec.notice;
-    let button = Button::new(spec.id)
+fn build_save_button(cx: &mut Context<MainWindow>) -> Button {
+    Button::new("tb-save")
         .small()
-        .icon(spec.icon)
-        .label(spec.label)
-        .tooltip(spec.tooltip)
-        .accessibility_label(spec.label)
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.set_notice(notice, cx);
-        }));
-    if spec.primary {
-        button.primary()
-    } else {
-        button.ghost()
-    }
+        .ghost()
+        .icon(LucideIcon::Save)
+        .label("Save")
+        .tooltip("Save the current mission")
+        .accessibility_label("Save")
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.set_notice("Save mission is not available yet.", cx);
+        }))
 }
 
 fn panel_toggle_button(
@@ -100,111 +75,152 @@ fn panel_toggle_button(
         .toggled(active)
 }
 
-/// Renders the title bar with mission actions, status summary, and panel toggles.
+/// Renders the title bar with mission actions, run controls, status badge,
+/// optional wrapped detail strip, and panel toggles.
 pub fn render_toolbar(
     view: &MainWindow,
     _: &mut Window,
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement {
-    let theme = cx.theme();
-    let left_open = view.left_panel_open();
-    let agent_open = view.agent_panel_open();
-    let messages_open = view.messages_visible();
+    let has_runner = view.has_runner();
+    let status = view.run_status().clone();
+    let focus = view.run_toolbar_focus().clone();
+    let theme = cx.theme().clone();
+    let detail_strip = render_run_detail_strip(&status, &theme);
+    let has_detail = detail_strip.is_some();
 
-    TitleBar::new()
+    let bar = TitleBar::new()
         .h(px(TOOLBAR_HEIGHT))
+        .flex_shrink_0()
         .bg(theme.title_bar)
-        .border_b_1()
         .border_color(theme.title_bar_border)
         .child(
             h_flex()
                 .w_full()
                 .h_full()
+                .min_w_0()
                 .items_center()
                 .justify_between()
                 .gap(px(SPACE_3))
                 .pr(px(SPACE_3))
-                .child(render_left_actions(cx))
-                .child(render_right_controls(
-                    left_open,
-                    messages_open,
-                    agent_open,
-                    cx,
-                )),
-        )
+                .child(render_left_actions(view, &status, &focus, has_runner, cx))
+                .child(render_right_controls(view, &status, cx)),
+        );
+    let bar = if has_detail { bar } else { bar.border_b_1() };
+
+    v_flex()
+        .id("run-toolbar")
+        .test_support()
+        .w_full()
+        .min_w_0()
+        .flex_shrink_0()
+        .child(bar)
+        .children(detail_strip)
 }
 
-fn render_left_actions(cx: &mut Context<MainWindow>) -> impl IntoElement {
-    h_flex().items_center().gap(px(SPACE_2)).children(
-        LEFT_BUTTONS
-            .iter()
-            .map(|spec| build_action_button(spec, cx)),
-    )
+fn render_left_actions(
+    view: &MainWindow,
+    status: &RunStatus,
+    focus: &RunToolbarFocus,
+    has_runner: bool,
+    cx: &mut Context<MainWindow>,
+) -> impl IntoElement {
+    let handle = cx.entity().downgrade();
+    let run_controls = render_run_controls(status, focus, move |action, cx| {
+        let _ = handle.update(cx, |this, cx| {
+            if !has_runner {
+                this.set_notice(action.notice(), cx);
+                return;
+            }
+            match action {
+                RunToolbarAction::Run => this.start_run(cx),
+                RunToolbarAction::Stop => this.stop_run(cx),
+                RunToolbarAction::Pause | RunToolbarAction::Resume => {
+                    this.set_notice(action.notice(), cx);
+                }
+            }
+        });
+    });
+
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(SPACE_2))
+        .child(build_open_button(view, cx))
+        .child(build_save_button(cx))
+        .child(run_controls)
 }
 
 fn render_right_controls(
-    left_open: bool,
-    messages_open: bool,
-    agent_open: bool,
+    view: &MainWindow,
+    status: &RunStatus,
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement {
+    let toggles = render_panel_toggles(view, cx);
     let theme = cx.theme();
-    let status_text = div()
+    let display_mission = view
+        .mission_name()
+        .map(|name| escape_visible_text(name).text)
+        .unwrap_or_else(|| "No mission open".to_owned());
+    let mission_text = div()
+        .id("toolbar-mission-name")
+        .test_support()
+        .aria_label(display_mission.clone())
+        .min_w_0()
+        .truncate()
         .text_size(px(TYPE_DENSE_SIZE))
         .text_color(theme.foreground)
-        .child("No mission open");
-    let state_label = div()
-        .text_size(px(TYPE_LABEL_SIZE))
-        .text_color(theme.muted_foreground)
-        .child("Idle");
+        .child(display_mission);
+    let status_view = render_run_status(status, theme);
 
     h_flex()
+        .min_w_0()
         .items_center()
         .gap(px(SPACE_3))
-        .flex_shrink_0()
         .child(
             h_flex()
+                .min_w_0()
                 .items_center()
                 .gap(px(SPACE_2))
-                .child(status_text)
-                .child(state_label),
+                .child(mission_text)
+                .child(status_view),
+        )
+        .child(toggles)
+}
+
+fn render_panel_toggles(
+    view: &MainWindow,
+    cx: &mut Context<MainWindow>,
+) -> impl IntoElement + use<> {
+    h_flex()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(SPACE_2))
+        .child(
+            panel_toggle_button(
+                "tb-toggle-left",
+                "Toggle left panel (Cmd+B)",
+                LucideIcon::PanelLeft,
+                view.left_panel_open(),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_left_panel(window, cx))),
         )
         .child(
-            h_flex()
-                .items_center()
-                .gap(px(SPACE_2))
-                .child(
-                    panel_toggle_button(
-                        "tb-toggle-left",
-                        "Toggle left panel (Cmd+B)",
-                        LucideIcon::PanelLeft,
-                        left_open,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_left_panel(window, cx);
-                    })),
-                )
-                .child(
-                    panel_toggle_button(
-                        "tb-toggle-messages",
-                        "Toggle messages panel (Cmd+J)",
-                        LucideIcon::PanelBottom,
-                        messages_open,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_messages_panel(window, cx);
-                    })),
-                )
-                .child(
-                    panel_toggle_button(
-                        "tb-toggle-agent",
-                        "Toggle agent panel (Cmd+Shift+A)",
-                        LucideIcon::PanelRight,
-                        agent_open,
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_agent_panel(window, cx);
-                    })),
-                ),
+            panel_toggle_button(
+                "tb-toggle-messages",
+                "Toggle messages panel (Cmd+J)",
+                LucideIcon::PanelBottom,
+                view.messages_visible(),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_messages_panel(window, cx))),
+        )
+        .child(
+            panel_toggle_button(
+                "tb-toggle-agent",
+                "Toggle agent panel (Cmd+Shift+A)",
+                LucideIcon::PanelRight,
+                view.agent_panel_open(),
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_agent_panel(window, cx))),
         )
 }

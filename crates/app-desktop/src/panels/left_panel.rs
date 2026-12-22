@@ -36,12 +36,22 @@ const MISSION_SECTION: SectionSpec = SectionSpec {
     icon: LucideIcon::ListTree,
 };
 
-const OUTPUT_SECTION: SectionSpec = SectionSpec {
-    header: "Output",
-    title: "Runs and output",
-    description: "Completed runs, reports, and saved plots will appear here.",
-    icon: LucideIcon::FileText,
-};
+fn render_output_section(view: &MainWindow, cx: &App) -> impl IntoElement {
+    let output_tree = view.output_tree().clone();
+    v_flex()
+        .id("output-section")
+        .test_support()
+        .size_full()
+        .min_h_0()
+        .child(panel_header("Output", None, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(output_tree),
+        )
+}
 
 fn render_section(spec: SectionSpec, trailing: Option<AnyElement>, cx: &App) -> impl IntoElement {
     v_flex()
@@ -86,7 +96,7 @@ pub fn render_left_panel(
 
     let resources = render_section(RESOURCES_SECTION, close_button, cx);
     let mission = render_section(MISSION_SECTION, None, cx);
-    let output = render_section(OUTPUT_SECTION, None, cx);
+    let output = render_output_section(view, cx);
 
     v_flex()
         .id("left-panel")

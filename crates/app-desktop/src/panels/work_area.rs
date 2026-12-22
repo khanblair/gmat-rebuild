@@ -1,8 +1,8 @@
 //! Center work area with tabs, plus side-by-side script and plot in wide windows.
 
 use gpui_kit::{
-    App, Context, InteractiveElement, IntoElement, ParentElement, Styled, TestSupportExt as _,
-    Window,
+    App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled,
+    TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, h_resizable, resizable_panel,
@@ -12,7 +12,7 @@ use gpui_kit::{
     div, px,
 };
 use ui::{
-    components::{panel_header, panel_placeholder},
+    components::{ReportViewer, panel_header, panel_placeholder},
     tokens::CONTROL_HEIGHT,
 };
 
@@ -118,17 +118,11 @@ pub fn render_work_area(
                 .map(|tab| Tab::new().label(tab.label()).aria_label(tab.label())),
         );
 
+    let report_viewer = view.report_viewer().cloned();
     let body = if wide {
-        render_wide_split(active_tab, cx).into_any_element()
+        render_wide_split(active_tab, report_viewer, cx).into_any_element()
     } else {
-        let (title, description) = active_tab.placeholder();
-        div()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .overflow_hidden()
-            .child(panel_placeholder(active_tab.icon(), title, description, cx))
-            .into_any_element()
+        render_tab_body(active_tab, report_viewer, cx).into_any_element()
     };
 
     v_flex()
@@ -145,7 +139,33 @@ pub fn render_work_area(
         .child(body)
 }
 
-fn render_wide_split(active_tab: WorkTab, cx: &App) -> impl IntoElement {
+fn render_tab_body(
+    active_tab: WorkTab,
+    report_viewer: Option<Entity<ReportViewer>>,
+    cx: &App,
+) -> impl IntoElement {
+    let content = if active_tab == WorkTab::Report {
+        report_viewer.map(|viewer| viewer.into_any_element())
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        let (title, description) = active_tab.placeholder();
+        panel_placeholder(active_tab.icon(), title, description, cx).into_any_element()
+    });
+    div()
+        .flex_1()
+        .min_h_0()
+        .min_w_0()
+        .overflow_hidden()
+        .child(content)
+}
+
+fn render_wide_split(
+    active_tab: WorkTab,
+    report_viewer: Option<Entity<ReportViewer>>,
+    cx: &App,
+) -> impl IntoElement {
     let primary_tab = if active_tab == WorkTab::Plot {
         WorkTab::Script
     } else {
@@ -153,6 +173,14 @@ fn render_wide_split(active_tab: WorkTab, cx: &App) -> impl IntoElement {
     };
     let (left_title, left_desc) = primary_tab.placeholder();
     let (right_title, right_desc) = WorkTab::Plot.placeholder();
+    let left_body = if primary_tab == WorkTab::Report {
+        report_viewer.map(|viewer| viewer.into_any_element())
+    } else {
+        None
+    }
+    .unwrap_or_else(|| {
+        panel_placeholder(primary_tab.icon(), left_title, left_desc, cx).into_any_element()
+    });
 
     div().flex_1().min_h_0().min_w_0().child(
         h_resizable("work-area-wide-split")
@@ -163,12 +191,7 @@ fn render_wide_split(active_tab: WorkTab, cx: &App) -> impl IntoElement {
                         .min_w_0()
                         .min_h_0()
                         .child(panel_header(primary_tab.label(), None, cx))
-                        .child(div().flex_1().min_h_0().child(panel_placeholder(
-                            primary_tab.icon(),
-                            left_title,
-                            left_desc,
-                            cx,
-                        ))),
+                        .child(div().flex_1().min_h_0().child(left_body)),
                 ),
             )
             .child(

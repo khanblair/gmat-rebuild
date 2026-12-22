@@ -1,7 +1,8 @@
 //! Bottom status bar rendered with GPUI Kit's `StatusBar`.
 
 use gpui_kit::{
-    Context, IntoElement, ParentElement, Styled, Window,
+    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Sizable as _,
         button::{Button, ButtonVariants as _},
@@ -9,7 +10,10 @@ use gpui_kit::{
     },
     div, px,
 };
-use ui::tokens::{STATUS_BAR_HEIGHT, TYPE_LABEL_SIZE, WindowTier};
+use ui::{
+    components::escape_visible_text,
+    tokens::{STATUS_BAR_HEIGHT, TYPE_LABEL_SIZE, WindowTier},
+};
 
 use crate::shell::MainWindow;
 
@@ -22,7 +26,18 @@ pub fn render_status_bar(
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement {
     let theme = cx.theme();
-    let notice = view.notice().unwrap_or("No mission");
+    let notice = view
+        .notice()
+        .map(|text| escape_visible_text(text).text)
+        .or_else(|| {
+            view.runner_message()
+                .map(|text| escape_visible_text(text).text)
+        })
+        .unwrap_or_else(|| "No mission".to_owned());
+    let engine_text = match view.engine_version() {
+        Some(version) => format!("Engine: {}", escape_visible_text(version).text),
+        None => "Engine: GMAT R2026a".to_owned(),
+    };
 
     let mode_button = Button::new("sb-permission-mode")
         .xsmall()
@@ -56,9 +71,12 @@ pub fn render_status_bar(
         )
         .right(
             div()
+                .id("sb-engine-version")
+                .test_support()
+                .aria_label(engine_text.clone())
                 .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(theme.muted_foreground)
-                .child("Engine: GMAT R2026a"),
+                .child(engine_text),
         )
         .right(
             div()

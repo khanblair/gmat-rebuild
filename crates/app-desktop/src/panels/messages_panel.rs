@@ -1,4 +1,4 @@
-//! Bottom messages panel placeholder.
+//! Bottom messages panel hosting the virtualized `MessageList`.
 
 use gpui_kit::{
     Context, InteractiveElement, IntoElement, ParentElement, Styled, TestSupportExt as _, Window,
@@ -10,7 +10,7 @@ use gpui_kit::{
     },
     div,
 };
-use ui::components::{panel_header, panel_placeholder};
+use ui::components::panel_header;
 
 use crate::shell::MainWindow;
 
@@ -22,6 +22,7 @@ pub fn render_messages_panel(
 ) -> impl IntoElement {
     let theme = cx.theme();
     let focus_handle = view.messages_focus().clone();
+    let message_list = view.message_list().clone();
     let close_button = Button::new("messages-close")
         .xsmall()
         .ghost()
@@ -50,12 +51,8 @@ pub fn render_messages_panel(
             div()
                 .flex_1()
                 .min_h_0()
+                .min_w_0()
                 .overflow_hidden()
-                .child(panel_placeholder(
-                    LucideIcon::SquareTerminal,
-                    "No messages yet",
-                    "Engine messages, warnings, errors, and solver status will appear here after a load or run.",
-                    cx,
-                )),
+                .child(message_list),
         )
 }

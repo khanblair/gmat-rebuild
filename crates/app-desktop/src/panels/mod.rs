@@ -3,6 +3,7 @@
 pub mod agent_panel;
 pub mod left_panel;
 pub mod messages_panel;
+pub mod settings_overlay;
 pub mod status_bar;
 pub mod toolbar;
 pub mod work_area;
