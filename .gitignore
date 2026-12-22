@@ -1,0 +1,17 @@
+# Build output
+target/
+build/
+
+# Downloads and third-party source, fetched by script
+.cache/
+third_party/
+
+# Agent working files
+.worktrees/
+.agents/logs/
+
+# Local secrets and clutter
+.env
+.env.*
+!.env.example
+.DS_Store

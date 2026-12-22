@@ -1,0 +1,8 @@
+gmat-rebuild
+Copyright 2026 the gmat-rebuild contributors
+
+This project uses the General Mission Analysis Tool (GMAT), developed by NASA
+and licensed under the Apache License, Version 2.0. GMAT source code is not
+stored in this repository; a build script downloads it.
+
+This is an independent project. It is not affiliated with or endorsed by NASA.
