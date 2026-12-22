@@ -178,7 +178,7 @@ The host sets GMAT's output path to the run folder. Backups are the user's (git 
 
 | Path | Metric | Budget | Measured by |
 | --- | --- | --- | --- |
-| Interface during a run | 99th percentile frame time | 16.7 ms | Frame timing log (G4) |
+| Interface during a run | Late frames (over 25 ms); our paint time, 99th percentile | 1 in 100; 8 ms | Frame timing log (G4) |
 | Input | Longest block | 100 ms | Frame timing log |
 | App start | Time to usable window | 2 s | Timed cold start |
 | Run start | Click to engine running | 500 ms (the console adds about 0.3 s) | Run record |

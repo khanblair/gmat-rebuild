@@ -53,7 +53,8 @@ const USAGE: &str = "\
 usage: gpui-view-spike [--bench SECONDS] [--route quads|image] [--points N] [--raster-scale F]
 
   --bench SECONDS    run for SECONDS after a 2 s warm-up, print frame times, exit
-                     0 when p99 <= 16.7 ms, 1 when over, 2 when nothing was measured
+                     0 when at most 1 frame in 100 is over 25 ms and our paint
+                     p99 is at most 8 ms, 1 when not, 2 when nothing was measured
   --route ROUTE      how points reach the screen (default image)
   --points N         number of points (default 100000)
   --raster-scale F   image route only: device pixels per logical pixel

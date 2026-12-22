@@ -38,7 +38,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
 | P0-06 | lead | In progress | Mac package verified (NASA signed, notarized, universal); stock Hohmann converges; parity list recheck next |
 | P0-09 | Codex | In progress | Trial configure passed on arm64; scripts and first native build running |
-| P0-12 | agy (Sonnet), lead | In progress | Builds; frame-time bench not yet run |
+| P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
 
 ## Decisions log
 
@@ -60,6 +60,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | 2026-12-22 | A release workflow publishes downloads; the README and repository About describe the project with topics | Owner | build plan |
 | 2026-12-22 | Rust 1.100.1 | GPUI Kit does not compile on 1.99 | development, library docs |
 | 2026-12-22 | At most three worktrees at once, removed after merge | Owner: they use disk | CLAUDE.md |
+| 2026-12-22 | Frame budget counts late frames (over 25 ms, at most 1 in 100) and paint time (8 ms) | Owner; a 16.7 ms p99 cannot be met on a 60 Hz screen | overview, architecture, build plan |
 | 2026-12-22 | App operations are called "actions" | "Command" already means a GMAT mission step | all |
 
 ## Standing approvals
@@ -78,7 +79,7 @@ Given by the owner on 2026-12-22:
 
 ## For the owner to check
 
-Nothing yet.
+- P0-12: look at the 3D view spike (`cargo run --release` in `spikes/gpui-view`). Drag to rotate, scroll to zoom. Throwaway code: only smoothness and feel matter.
 
 ## Open questions
 
@@ -87,7 +88,7 @@ Nothing yet.
 | Q1 | Product name (`gmat-rebuild` is a working name) | Owner | 2026-12-22 | Open |
 | Q2 | Project licence | Owner | 2026-12-22 | Answered: Apache 2.0 |
 | Q3 | Provider layer: `genai` or separate clients | Maintainer | 2026-12-22 | Open, spike D |
-| Q4 | How to draw 3D inside GPUI | Maintainer | 2026-12-22 | Open, spike C |
+| Q4 | How to draw 3D inside GPUI | Maintainer | 2026-12-22 | Answered: CPU image buffer first; GPU texture later, with its own spike |
 | Q5 | Stock plugins with no public source (OpenFrames, proprietary ones): which scripts need them, and do OrbitView scripts load without them | Maintainer | 2026-12-22 | Open, P0-14 |
 | Q6 | Numeric tolerances per value type | Maintainer | 2026-12-22 | Open, P0-08 |
 | Q7 | Must G3 pass on every provider, or only the default model (proposed) | Owner | 2026-12-22 | Open |

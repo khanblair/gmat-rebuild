@@ -12,8 +12,12 @@
 
 use std::time::{Duration, Instant};
 
-/// Frame budget at 60 Hz.
-pub const BUDGET_MS: f64 = 16.7;
+/// A frame interval longer than this missed a 60 Hz refresh.
+pub const LATE_MS: f64 = 25.0;
+/// Largest share of late frames that still passes.
+pub const MAX_LATE_SHARE: f64 = 0.01;
+/// Budget for our own paint code at the 99th percentile.
+pub const PAINT_BUDGET_MS: f64 = 8.0;
 
 /// Frames at the start of a run that are thrown away: window creation, glyph
 /// and atlas warm-up, and display link start.
@@ -37,6 +41,7 @@ pub struct Stats {
 
 pub struct Summary {
     pub frames: usize,
+    pub late: usize,
     pub interval: Stats,
     pub cpu: Stats,
 }
@@ -83,6 +88,7 @@ impl Bench {
         }
         Some(Summary {
             frames: self.intervals_ms.len(),
+            late: self.intervals_ms.iter().filter(|ms| **ms > LATE_MS).count(),
             interval: stats(&self.intervals_ms),
             cpu: stats(&self.cpu_ms),
         })

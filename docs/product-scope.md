@@ -79,7 +79,7 @@ Status for every feature is `Not started`. Live status is in [progress-tracker.m
 - What: 3D orbit view, ground track, XY plots, animation controls, dynamic data display, window tiling.
 - How: the engine host receives plot data from GMAT and streams it to the app.
 - Why: G1, G2.
-- Checks: plotted points match the report values for the same run; no frame over the G4 limit while streaming; lines differ by more than color.
+- Checks: plotted points match the report values for the same run; the G4 limits hold while streaming; lines differ by more than color.
 
 ### F6 Resources tree and panels (P3)
 - What: add, clone, rename, delete and edit every resource type, with "show script".

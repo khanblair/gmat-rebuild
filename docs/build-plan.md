@@ -36,7 +36,7 @@ Goal: prove the risky parts and set up checks. Depends on: these documents.
 | P0-09 | Spike A: build the R2026a engine natively, no GUI, with checksummed downloads | Our build runs the Hohmann sample within tolerance |
 | P0-10 | Spike B: engine host with plot and message receivers, pause and stop | XY and OrbitView scripts stream points (OrbitView with `OVtoOFI` not loaded); pause and stop work; a failed targeter is reported |
 | P0-11 | Decide on a sandbox for run hosts | Decision and test recorded in `security.md` |
-| P0-12 | Spike C: 3D orbit view and code editor in one GPUI window | 99th percentile frame time at most 16.7 ms with 100,000 points (proposed load) |
+| P0-12 | Spike C: 3D orbit view and code editor in one GPUI window | With 100,000 points (proposed load), at most 1 frame in 100 is longer than 25 ms and drawing code takes at most 8 ms at the 99th percentile |
 | P0-13 | Spike D: agent tool loop on all five providers | A multi-turn tool loop passes on each; provider library chosen |
 | P0-14 | Which scripts need a stock plugin with no public source (OpenFrames and others), and can a prebuilt one load in our build (Q5) | Answer recorded per plugin |
 | P0-15 | How much does GMAT's save change a hand-written script (Q14) | Diffs of 5 samples reviewed; decision recorded |

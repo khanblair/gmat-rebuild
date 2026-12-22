@@ -17,7 +17,7 @@ All four are measured at the v1.0 release. There is no fixed date.
 | G1 | Same results as GMAT | Every script in the parity set (samples and tutorials that stock GMAT R2026a runs on the reference Mac, an Apple M3) runs in the app, with each compared value inside its tolerance. Tolerances are set in P0 | Parity test suite |
 | G2 | Easy for newcomers | 3 of 3 people new to GMAT finish the Simple Orbit Transfer tutorial in under 15 minutes (tester count proposed) | Timed sessions |
 | G3 | Agent finishes tutorials | From a plain request and with no manual fix, the agent builds and solves 11 of the 12 tutorials (GMAT Users Guide chapters 5 to 16) on the default model. Chapter 9 uses the private VF13ad solver and joins when a stand-in matches NASA's printed result | Scripted agent evaluation |
-| G4 | Always responsive | While a mission runs, 99th percentile frame time is at most 16.7 ms and input is never blocked for more than 100 ms (limits proposed for "60 frames per second, never freezes") | Frame timing log |
+| G4 | Always responsive | While a mission runs, at most 1 frame in 100 is longer than 25 ms (a missed 60 Hz refresh), our drawing code takes at most 8 ms at the 99th percentile, and input is never blocked for more than 100 ms (for "60 frames per second, never freezes") | Frame timing log |
 
 ## Audience
 

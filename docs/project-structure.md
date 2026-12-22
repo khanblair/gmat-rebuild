@@ -26,7 +26,7 @@ gmat-rebuild/
   README.md             public front page
   .githooks/            commit size check
   .cache/               downloads, ignored by git
-  spikes/               (planned) throwaway experiments, each its own workspace
+  spikes/               throwaway experiments, each its own workspace
   SECURITY.md           (planned) how to report; links docs/security.md
   crates/               Rust code
   engine-host/          (planned) C++ program that loads GMAT

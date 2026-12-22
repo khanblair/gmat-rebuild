@@ -2,7 +2,7 @@
 
 Question: can one GPUI window hold a code editor and a 3D view of 100,000 points with a 99th percentile frame time of at most 16.7 ms on an Apple M3? How should the 3D view be drawn (Q4 in the progress tracker)?
 
-**Status: measured.** All three routes hold 60 Hz with 100,000 points and the editor open, and with Low Power Mode off no refresh was missed. The 99th percentile interval is still 0.07 to 0.58 ms over the written budget of 16.7 ms, which is timer jitter on a 60 Hz display. See Results and About the budget.
+**Status: passed.** All three routes hold 60 Hz with 100,000 points and the editor open. With Low Power Mode off no refresh was missed, and our paint code stayed under 6 ms. See Results, About the budget and Answer to Q4.
 
 ## Run it
 
@@ -15,7 +15,7 @@ cargo run --release --offline -- --bench 20 --route quads
 
 Other flags: `--points N` (default 100000), `--raster-scale F` (image route: device pixels per logical pixel, default is the window scale factor, so 2 on a Retina display; try 1 to halve the work), `--help`.
 
-Exit code of a bench run: 0 when p99 is at most 16.7 ms, 1 when over, 2 when no frames were measured or the window never painted (a watchdog ends the run after the bench time plus 40 s).
+Exit code of a bench run: 0 when the budget below holds, 1 when it does not, 2 when no frames were measured or the window never painted (a watchdog ends the run after the bench time plus 40 s).
 
 ## What the window holds
 
@@ -106,4 +106,8 @@ GPUI 0.3.0 limits a window to one frame every 33 ms while the Mac is in Low Powe
 
 ## About the budget
 
-On a 60 Hz display a frame interval cannot be shorter than 16.67 ms, so a p99 budget of 16.7 ms leaves 0.03 ms for timer jitter. A budget that can be met and still catches stutter would be: at most 1 percent of intervals longer than 1.5 refresh periods, and our own paint work under 8 ms at p99. This is a proposal; the build plan still says 16.7 ms.
+The first budget was a 99th percentile frame interval of 16.7 ms. A 60 Hz display refreshes every 16.67 ms, so timer jitter alone breaks it. On 2026-12-22 the owner replaced it: at most 1 frame in 100 longer than 25 ms (a missed refresh), and our own paint code at most 8 ms at the 99th percentile. Every run in the second table had no late frame and paint under 6 ms, so the spike passes.
+
+## Answer to Q4
+
+Start the 3D view with the CPU image route: its cost follows the window size, not the point count, and it was the closest to the budget in Low Power Mode. Orbit lines, shading or a much larger point count will need drawing on the GPU into a texture (route D), which needs its own spike.

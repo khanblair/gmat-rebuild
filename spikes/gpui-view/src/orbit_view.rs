@@ -6,7 +6,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc, time::Instant};
 use gpui_kit::*;
 use image::{Frame, RgbaImage};
 
-use crate::bench::{BUDGET_MS, Bench};
+use crate::bench::{Bench, LATE_MS, MAX_LATE_SHARE, PAINT_BUDGET_MS};
 use crate::scene::{self, Body, Camera, Cloud, ORBITS, PALETTE, Raster, Splat};
 
 /// How the points reach the screen.
@@ -264,8 +264,8 @@ fn paint_image(
     }
 }
 
-/// Print the bench result and end the process. The exit code is 1 when the 99th
-/// percentile frame time is over the budget, 2 when no frames were measured.
+/// Print the bench result and end the process. The exit code is 1 when too many
+/// frames are late or the paint code is over budget, 2 when nothing was measured.
 fn report(bench: &Bench, s: &Shared, window: &Window, cx: &App) -> ! {
     let Some(summary) = bench.summary() else {
         eprintln!("bench: no frames were measured");
@@ -298,11 +298,14 @@ fn report(bench: &Bench, s: &Shared, window: &Window, cx: &App) -> ! {
         window.scale_factor(),
         window.is_window_active()
     );
-    let pass = summary.interval.p99 <= BUDGET_MS;
+    let late_share = summary.late as f64 / summary.frames as f64;
+    let pass = late_share <= MAX_LATE_SHARE && summary.cpu.p99 <= PAINT_BUDGET_MS;
     println!(
-        "result: {} (p99 {:.2} ms, budget {BUDGET_MS} ms)",
+        "result: {} ({} of {} frames over {LATE_MS} ms; paint p99 {:.2} ms, budget {PAINT_BUDGET_MS} ms)",
         if pass { "PASS" } else { "FAIL" },
-        summary.interval.p99
+        summary.late,
+        summary.frames,
+        summary.cpu.p99
     );
     use std::io::Write as _;
     let _ = std::io::stdout().flush();
