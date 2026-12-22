@@ -52,7 +52,6 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
-| 2026-12-22 | Subagents are Codex, `agy` or Haiku only, at most 5 at once; a tool out of usage hands over to the other, then Haiku | Owner | CLAUDE.md |
 | 2026-12-22 | `agy` may run Claude Sonnet 5.5 for hard tasks; Claude Code subagents stay Haiku only | Owner | CLAUDE.md |
 | 2026-12-22 | `gpt-5.6-luna` and Gemini Helium write the first version; findings are fixed by `gpt-6-sol` and Gemini Neon | Owner | CLAUDE.md, AGENTS.md |
 | 2026-12-22 | A release workflow publishes downloads; the README and repository About describe the project with topics | Owner | build plan |
@@ -62,6 +61,7 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 | 2026-12-22 | Build the engine with floating-point contraction on (compiler default) | Stock arm64 uses fused multiply-add; with it off, results differ | engine host |
 | 2026-12-22 | App operations are called "actions" | "Command" already means a GMAT mission step | all |
 | 2026-12-22 | Form edits change the script text; GMAT's save is only an export | Its save rewrites hand-written scripts and loses Keplerian input | architecture |
+| 2026-12-22 | Workers check only what they change; the lead and CI run the full set | Owner | AGENTS.md, CLAUDE.md |
 
 ## Standing approvals
 

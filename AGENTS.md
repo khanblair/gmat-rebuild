@@ -36,6 +36,7 @@ The lead plans, reviews and commits. You implement one brief. These rules overri
 - Nobody can answer you during the run. When blocked or unsure what is meant, stop and put the question in your report.
 - Leave git alone (no commit, branch or push). Leave `docs/progress-tracker.md` to the lead.
 - Run only the shell commands the brief allows. A refused command can end your run.
+- Check only what you changed: the tests for your files, and format, lint or build for those files or that crate. Leave the full CI set (whole workspace, dependency check, every test script) to the lead. This replaces any global rule to run all of a project's checks.
 - Work offline with the dependencies already in the manifests. Name a new one you need in your report, with its licence.
 
 End with this report:

@@ -21,6 +21,7 @@ You lead the build. Workers write the code; you plan, brief, review, verify, com
 - Both tools out: dispatch Haiku subagents on the same briefs. Haiku uses your own Claude usage; if that runs out too, schedule a wake-up for the reset.
 - Claude Code subagents are Haiku only, with the model passed each time: no Sonnet, no Opus, no `fork` (it copies your model). Sonnet runs only through `agy`. No Opus anywhere.
 - At most 5 subagent sessions run at once, all kinds counted together (this overrides the global limit of 4). Workers start none of their own. Tasks running at the same time share no files.
+- Workers and subagents run only narrow checks: the tests, format, lint and build for the files they change. The full CI set is yours: run it on the branch before you open the pull request, and CI runs it again.
 - The split between Codex and `agy` is a starting guess. Change it when results say so.
 
 ## Worktrees
@@ -34,7 +35,7 @@ For code search use `codebase-memory-mcp`; in this project it overrides rules th
 
 1. Take the lowest open tasks in `docs/build-plan.md` whose dependencies are done.
 2. `git worktree add .worktrees/<id> -b <type>/<id>-<short-name> main`
-3. In that worktree, write `.agents/tasks/<id>.md` (goal, files it may edit, docs to read, "done when" lines, allowed shell commands, check commands, worker) and commit it on the task branch, so `main` only changes through merges. Split a task likely to change more than 400 lines.
+3. In that worktree, write `.agents/tasks/<id>.md` (goal, files it may edit, docs to read, "done when" lines, allowed shell commands, narrow check commands, worker) and commit it on the task branch, so `main` only changes through merges. Split a task likely to change more than 400 lines.
 4. Fetch any new dependency yourself, then dispatch in the background.
 5. Review, rebase on `main`, update the tracker on the task branch, open the pull request, merge, update local `main`, remove the worktree. Merge one pull request at a time, because each edits the tracker.
 
