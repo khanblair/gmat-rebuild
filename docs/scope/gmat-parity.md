@@ -96,6 +96,28 @@ Stand-in check, 2026-12-22, **stock R2025a** (not re-run on R2026a) with VF13ad 
 
 **Converged is not the same as NASA's answer.** In step 4 of that tutorial NASA prints an orbit insertion burn of about -0.0915 km/s with VF13ad. Yukon converged at -0.1446 km/s. Step 5 is step 4 plus one more limit (flyby periapsis of at least 5000 km), and there Yukon reached -0.0878, so its step 4 answer was a poor one that the starting guess or stopping settings may fix. That is untested, as is IPOPT. No other results were compared. No solver run failed to converge in any other sample log.
 
+### Which samples need them
+
+Checked on 2026-12-22 for task P0-14 (question Q5). The counts come from reading the 162 sample scripts of the stock R2026a Mac package with comments removed. They are not a load test of every sample.
+
+| A sample needs | Samples |
+| --- | --- |
+| `OpenFramesInterface` | 98 |
+| VF13ad or SNOPT | 16 |
+| Optimal control (`Trajectory`, `EMTGSpacecraft`) | 9 |
+| MATLAB or Python calls | 5 |
+| None of the above | 53 |
+| None of the above except `OpenFramesInterface` | 132 |
+
+Tested with our native build: a script that creates an `OpenFramesInterface` does not load at all without a provider ("unknown object type"). With NASA's prebuilt `libOpenFramesInterface` and `libOVtoOFI` plugins, and the stock app's libraries beside them (wxWidgets among them), the unchanged Hohmann sample loads, runs and converges. OpenFramesInterface is Apache 2.0, from Emergent Space Technologies (`README_OpenFramesInterface.txt` in the package); its source is not in GMAT's archive.
+
+| Plugin | Can a prebuilt one load in our build | Plan |
+| --- | --- | --- |
+| OpenFramesInterface, OVtoOFI | Yes, tested; it needs the stock app's window libraries | Our own resource with the same type name and fields that feeds our 3D view, with no window libraries (proposed, task P1-13) |
+| SNOPT, VF13ad, CSALT, EMTG models, MarsGRAM, MSISE-86 | No: the stock package holds no such files | As in the table above |
+| MATLAB interface, FminconOptimizer | Not tested: needs a MATLAB licence | The user supplies MATLAB |
+| Python interface | Not tested: our build leaves it out, and it needs a Python 3.12 framework | P5 |
+
 ## Files, data and interfaces
 
 | Area | Supported |
