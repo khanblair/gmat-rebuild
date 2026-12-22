@@ -97,7 +97,8 @@ fn orbit_tab_and_shift_tab_reach_the_playback_controls(cx: &mut TestAppContext) 
     assert_ne!(reset, table, "Tab leaves the Table button");
     press(cx, "tab");
     assert_ne!(focused(cx), reset, "Tab moves on to the playback bar");
-    press(cx, "enter");
+    cx.update(|window, app| window.press("enter", app));
+    settle(cx);
     let playing = cx.update(|_, app| view.read(app).playback().is_playing());
     assert!(
         playing,
@@ -160,7 +161,8 @@ fn ground_tab_and_shift_tab_reach_the_playback_controls(cx: &mut TestAppContext)
     // Table button -> Play.
     press(cx, "tab");
     assert_ne!(focused(cx), table_button, "Tab leaves the Table button");
-    press(cx, "enter");
+    cx.update(|window, app| window.press("enter", app));
+    settle(cx);
     let playing = cx.update(|_, app| view.read(app).playback().is_playing());
     assert!(
         playing,
