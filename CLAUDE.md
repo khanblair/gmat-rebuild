@@ -8,12 +8,15 @@ You lead the build. Workers write the code; you plan, brief, review, verify, com
 
 | Worker | Model | When |
 | --- | --- | --- |
-| Codex | `gpt-5.6-luna` | Default: engine, C++ and Rust core tasks |
-| Antigravity (`agy`) | `gemini-helium-high` | Default: interface and other bounded tasks |
+| Codex | `gpt-5.6-luna` | First delivery (default): engine, C++ and Rust core tasks |
+| Codex | `gpt-6-sol` | Fixes: findings on a Codex delivery |
+| Antigravity (`agy`) | `gemini-helium-high` | First delivery (default): interface and other bounded tasks |
+| Antigravity (`agy`) | `gemini-4-neon-high` | Fixes: findings on a Helium delivery |
 | Antigravity (`agy`) | `claude-sonnet-5-5-high` | Hard tasks only: design-heavy or cross-module work, engine integration, a task another worker failed, review of a risky change |
 | Claude Code subagent | Haiku (`model: "haiku"`) | Only while Codex and `agy` are both out of usage |
 
-- A usage or quota error in a run's log means that model is out. Try `agy`'s other model before counting `agy` as out. Record it in the tracker (with the reset time, if the message gives one), give its tasks to the other tool, and switch back after the reset.
+- `gpt-5.6-luna` and Helium write a task's first version. Findings on it, from your review, a second reviewer or CI, go to the fix model of the same tool (`gpt-6-sol` or Neon), resuming the same session. If that model is out of usage, use the other tool's fix model, then a first-delivery model.
+- A usage or quota error in a run's log means that model is out. Try `agy`'s other models before counting `agy` as out. Record it in the tracker (with the reset time, if the message gives one), give its tasks to the other tool, and switch back after the reset.
 - A task cut off half way keeps its worktree. Add what is already done to the brief, then dispatch the next worker on it.
 - Both tools out: dispatch Haiku subagents on the same briefs. Haiku uses your own Claude usage; if that runs out too, schedule a wake-up for the reset.
 - Claude Code subagents are Haiku only, with the model passed each time: no Sonnet, no Opus, no `fork` (it copies your model). Sonnet runs only through `agy`. No Opus anywhere.
@@ -48,7 +51,7 @@ codex exec -m gpt-5.6-luna -c model_reasoning_effort='"high"' --no-subagents -s 
 Resume for fixes, from inside the worktree (`resume` has no `-s` flag; the session id is in the log):
 
 ```bash
-codex exec resume <session-id> -m gpt-5.6-luna -c sandbox_mode='"workspace-write"' "<findings>" < /dev/null
+codex exec resume <session-id> -m gpt-6-sol -c model_reasoning_effort='"high"' -c sandbox_mode='"workspace-write"' "<findings>" < /dev/null
 ```
 
 `agy`, sandboxed (writes only in the worktree; allowed commands can reach the network). List only commands under "Standing approvals" in the tracker; ask before adding one:
@@ -57,7 +60,7 @@ codex exec resume <session-id> -m gpt-5.6-luna -c sandbox_mode='"workspace-write
 (cd .worktrees/<id> && agy --model <gemini-helium-high or claude-sonnet-5-5-high> --mode accept-edits --sandbox --output-format json --print-timeout 45m --settings '{"permissions":{"allow":["command(cargo)","command(cmake)","command(ls)","command(cat)","command(grep)","command(rg)"]}}' -p "Follow the Workers section of AGENTS.md and do the task in .agents/tasks/<id>.md" < /dev/null) > .agents/logs/<id>.agy.json 2>&1
 ```
 
-Resume by adding `--conversation <conversation_id from the json>`. `agy` reads files outside its worktree only with `cat`, `grep` or `rg`; its file reading tool is refused there and that ends the run, so say this in the brief. Ignored folders such as `.cache/` and `third_party/` are not in worktrees: give workers absolute paths to them.
+Resume for fixes by adding `--conversation <conversation_id from the json>`, with `--model gemini-4-neon-high` and the findings as the prompt. `agy` reads files outside its worktree only with `cat`, `grep` or `rg`; its file reading tool is refused there and that ends the run, so say this in the brief. Ignored folders such as `.cache/` and `third_party/` are not in worktrees: give workers absolute paths to them.
 
 Haiku: the Agent tool with `model: "haiku"`, told to work in `.worktrees/<id>` with the same prompt. It has no sandbox of its own, so check that nothing outside the worktree changed.
 

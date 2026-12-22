@@ -30,6 +30,7 @@ The lead plans, reviews and commits. You implement one brief. These rules overri
 
 - Edit only the files the brief lists. If another file must change, say so in your report.
 - The files may hold unfinished work from an earlier worker. Continue it rather than start over.
+- A run that hands you findings is a fix run: `gpt-5.6-luna` or Gemini Helium wrote the first version, `gpt-6-sol` or Gemini Neon fixes it. Fix the cause of each finding in the existing work, and say in your report which findings you could not confirm.
 - Start no subagents of your own.
 - Search the code with plain file search unless the brief names another tool.
 - Nobody can answer you during the run. When blocked or unsure what is meant, stop and put the question in your report.

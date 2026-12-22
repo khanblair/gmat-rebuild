@@ -60,6 +60,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | 2026-12-22 | Public GitHub repository; one pull request per task, merged by the lead; at most 15 files a commit | Owner | CLAUDE.md, code standards, build plan |
 | 2026-12-22 | Subagents are Codex, `agy` or Haiku only, at most 5 at once; a tool out of usage hands over to the other, then Haiku | Owner | CLAUDE.md |
 | 2026-12-22 | `agy` may run Claude Sonnet 5.5 for hard tasks; Claude Code subagents stay Haiku only | Owner | CLAUDE.md |
+| 2026-12-22 | `gpt-5.6-luna` and Gemini Helium write the first version; findings are fixed by `gpt-6-sol` and Gemini Neon | Owner | CLAUDE.md, AGENTS.md |
 | 2026-12-22 | A release workflow publishes downloads; the README and repository About describe the project with topics | Owner | build plan |
 | 2026-12-22 | Rust 1.100.1 | GPUI Kit does not compile on 1.99 | development, library docs |
 | 2026-12-22 | At most three worktrees at once, removed after merge | Owner: they use disk | CLAUDE.md |
