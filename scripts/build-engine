@@ -1,0 +1,175 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+third_party=$project_root/third_party
+engine_root=$project_root/build/engine
+xerces_source=$third_party/xerces-c-3.2.2
+xerces_build=$engine_root/xerces-build
+xerces_install=$engine_root/xerces-install
+gmat_source=$engine_root/gmat-source
+gmat_build=$engine_root/gmat-build
+gmat_build_output=$engine_root/gmat-build-output
+gmat_install=$engine_root/gmat
+patch_directory=$project_root/engine-host/patches
+
+patch_set_checksum() {
+    if [ ! -d "$patch_directory" ]; then
+        printf '' | shasum -a 256 | awk '{print $1}'
+        return
+    fi
+    patch_hashes=$(
+        cd "$patch_directory"
+        for patch_file in ./*.patch
+        do
+            if [ -f "$patch_file" ]; then
+                if [ ! -r "$patch_file" ]; then
+                    echo "Patch cannot be read: $patch_file" >&2
+                    exit 1
+                fi
+                shasum -a 256 "$patch_file" || exit 1
+            fi
+        done
+    ) || return 1
+    if [ -n "$patch_hashes" ]; then
+        printf '%s\n' "$patch_hashes" | shasum -a 256 | awk '{print $1}'
+    else
+        printf '' | shasum -a 256 | awk '{print $1}'
+    fi
+}
+
+for required in "$third_party/gmat/CMakeLists.txt" "$third_party/cspice/include/SpiceUsr.h" "$third_party/cspice/lib/cspice.a" "$xerces_source/CMakeLists.txt"
+do
+    if [ ! -e "$required" ]; then
+        echo "Missing dependency: $required" >&2
+        echo "Run scripts/fetch-deps first" >&2
+        exit 1
+    fi
+done
+
+mkdir -p "$engine_root"
+patch_checksum=$(patch_set_checksum)
+
+echo "Configuring Xerces-C 3.2.2"
+cmake -S "$xerces_source" -B "$xerces_build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=14.5 \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DBUILD_SHARED_LIBS=OFF \
+    -Dnetwork=OFF \
+    -Dtranscoder=macosunicodeconverter \
+    -Dmessage-loader=inmemory \
+    -DCMAKE_INSTALL_PREFIX="$xerces_install"
+cmake --build "$xerces_build" --parallel
+cmake --install "$xerces_build"
+
+patch_marker=$gmat_source/.gmat-patch-set.sha256
+if [ -d "$gmat_source" ] && { [ ! -f "$patch_marker" ] || [ "$(sed -n '1p' "$patch_marker")" != "$patch_checksum" ]; }; then
+    echo "GMAT patch set changed; removing the old clone and GMAT build artifacts"
+    rm -rf "$gmat_source" "$gmat_build" "$gmat_build_output" "$gmat_install"
+fi
+
+if [ ! -d "$gmat_source" ]; then
+    echo "Creating APFS clone of third_party/gmat"
+    clone_parent=$(mktemp -d "$engine_root/.gmat-source.XXXXXX")
+    trap 'rm -rf "$clone_parent"' EXIT
+    trap 'rm -rf "$clone_parent"; exit 1' HUP INT TERM
+    cp -cR "$third_party/gmat" "$clone_parent/"
+    clone_temporary=$clone_parent/gmat
+    for patch_file in "$patch_directory"/*.patch
+    do
+        if [ -f "$patch_file" ]; then
+            echo "Applying $(basename -- "$patch_file")"
+            patch -d "$clone_temporary" -p1 --forward < "$patch_file"
+        fi
+    done
+    printf '%s\n' "$patch_checksum" > "$clone_temporary/.gmat-patch-set.sha256"
+    mv -- "$clone_temporary" "$gmat_source"
+    rm -rf "$clone_parent"
+    trap - EXIT HUP INT TERM
+else
+    echo "Using existing GMAT source clone"
+fi
+
+if [ ! -e "$gmat_build_output/data" ]; then
+    cp -cR "$gmat_source/application/." "$gmat_build_output/"
+fi
+
+echo "Configuring GMAT R2026a"
+build_started=$(date +%s)
+cmake -S "$gmat_source" -B "$gmat_build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=14.5 \
+    -DCMAKE_IGNORE_PREFIX_PATH=/opt/homebrew \
+    -DGMAT_INCLUDE_GUI=OFF \
+    -DCSPICE_DIR="$third_party/cspice" \
+    -DCMAKE_PREFIX_PATH="$xerces_install" \
+    -DGMAT_BUILDOUTPUT_DIRECTORY="$gmat_build_output" \
+    -DCMAKE_INSTALL_PREFIX="$gmat_install" \
+    -DCMAKE_DISABLE_FIND_PACKAGE_Matlab=ON \
+    -DMatlab_ENGINE_LIBRARY="$third_party/cspice/lib/cspice.a" \
+    -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+cmake --build "$gmat_build" --parallel
+cmake --install "$gmat_build" --config Release
+
+startup_source=$gmat_source/application/bin/gmat_startup_file_mac_linux.public.txt
+startup_target=$gmat_install/bin/gmat_startup_file.txt
+startup_temporary=$(mktemp "$gmat_install/bin/.gmat-startup.XXXXXX")
+trap 'rm -f "$startup_temporary"' EXIT
+trap 'rm -f "$startup_temporary"; exit 1' HUP INT TERM
+while IFS= read -r line || [ -n "$line" ]
+do
+    case "$line" in
+        PLUGIN[[:space:]]*=*)
+            plugin_path=$(printf '%s\n' "$line" | awk -F= '{gsub(/[[:space:]]/, "", $2); print $2}')
+            if [ -e "$gmat_install/bin/${plugin_path}.dylib" ]; then
+                printf '%s\n' "$line" >> "$startup_temporary"
+            else
+                echo "Leaving out unavailable plugin ${plugin_path}"
+            fi
+            ;;
+        *)
+            printf '%s\n' "$line" >> "$startup_temporary"
+            ;;
+    esac
+done < "$startup_source"
+
+startup_has_plugin() {
+    awk -v plugin_path="$1" '
+        $1 == "PLUGIN" && $2 == "=" && $3 == plugin_path { found = 1 }
+        END { exit found ? 0 : 1 }
+    ' "$startup_temporary"
+}
+
+for plugin_path in \
+    ../plugins/libExtraPropagators \
+    ../plugins/libPolyhedronGravity \
+    ../plugins/libSaveCommand
+do
+    if [ -e "$gmat_install/bin/${plugin_path}.dylib" ] && ! startup_has_plugin "$plugin_path"; then
+        printf 'PLUGIN                  = %s\n' "$plugin_path" >> "$startup_temporary"
+    fi
+done
+mv -- "$startup_temporary" "$startup_target"
+trap - EXIT HUP INT TERM
+
+console=$gmat_install/bin/GmatConsole
+if [ ! -x "$console" ]; then
+    echo "GmatConsole was not installed at $console" >&2
+    exit 1
+fi
+if ! lipo -archs "$console" | tr ' ' '\n' | grep -qx arm64; then
+    echo "GmatConsole is not arm64: $(lipo -archs "$console")" >&2
+    exit 1
+fi
+
+build_seconds=$(( $(date +%s) - build_started ))
+output_size=$(du -sh "$gmat_install" | awk '{print $1}')
+echo "GmatConsole: $console"
+echo "GMAT build time: ${build_seconds}s"
+echo "GMAT output size: $output_size"

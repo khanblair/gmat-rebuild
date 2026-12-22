@@ -1,0 +1,107 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+default_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+if [ -n "${GMAT_FETCH_ROOT:-}" ]; then
+    mkdir -p "$GMAT_FETCH_ROOT"
+fi
+project_root=${GMAT_FETCH_ROOT:-$default_root}
+project_root=$(CDPATH= cd -- "$project_root" && pwd -P)
+cache=${GMAT_DL_CACHE:-$project_root/.cache/dl}
+
+third_party=$project_root/third_party
+mkdir -p "$cache" "$third_party"
+
+fetch_file() {
+    relative=$1
+    expected=$2
+    url=$3
+    file=$cache/$relative
+    directory=$(dirname -- "$file")
+    mkdir -p "$directory"
+
+    if [ ! -f "$file" ]; then
+        temporary=$(mktemp "$directory/.download.XXXXXX")
+        trap 'rm -f "$temporary"' EXIT
+        trap 'rm -f "$temporary"; exit 1' HUP INT TERM
+        echo "Downloading $relative"
+        curl --fail --location --retry 3 --output "$temporary" "$url"
+        actual=$(shasum -a 256 "$temporary" | awk '{print $1}')
+        if [ "$actual" != "$expected" ]; then
+            echo "Checksum mismatch for downloaded $relative" >&2
+            echo "Expected: $expected" >&2
+            echo "Actual:   $actual" >&2
+            exit 1
+        fi
+        mv -- "$temporary" "$file"
+        trap - EXIT HUP INT TERM
+    fi
+
+    actual=$(shasum -a 256 "$file" | awk '{print $1}')
+    if [ "$actual" != "$expected" ]; then
+        echo "Checksum mismatch for cached $relative" >&2
+        echo "Expected: $expected" >&2
+        echo "Actual:   $actual" >&2
+        exit 1
+    fi
+    echo "Verified $relative"
+}
+
+fetch_file \
+    gmat-src/GMAT-src_and_data-R2026a.zip \
+    80b2a625111e5d8c90843a2d15fb718e0cb0b92e7516a2a7ce5596a55c6eac91 \
+    https://sourceforge.net/projects/gmat/files/GMAT/GMAT-R2026a/GMAT-src_and_data-R2026a.zip/download
+fetch_file \
+    cspice/cspice.tar.Z \
+    0deae048443e11ca4d093cac651d9785d4f2594631a183d85a3d58949f4d0aa9 \
+    https://naif.jpl.nasa.gov/pub/naif/misc/toolkit_N0067/C/MacM1_OSX_clang_64bit/packages/cspice.tar.Z
+fetch_file \
+    xerces/xerces-c-3.2.2.tar.gz \
+    dd6191f8aa256d3b4686b64b0544eea2b450d98b4254996ffdfe630e0c610413 \
+    https://archive.apache.org/dist/xerces/c/3/sources/xerces-c-3.2.2.tar.gz
+
+unpack_once() {
+    archive=$1
+    destination=$2
+    format=$3
+    root_name=$4
+
+    if [ -d "$destination" ]; then
+        echo "Already unpacked $destination"
+        return
+    fi
+
+    temporary=$(mktemp -d "$third_party/.unpack.XXXXXX")
+    trap 'rm -rf "$temporary"' EXIT
+    trap 'rm -rf "$temporary"; exit 1' HUP INT TERM
+    case "$format" in
+        zip)
+            unzip -q "$archive" -d "$temporary"
+            ;;
+        tar-z)
+            tar -xZf "$archive" -C "$temporary"
+            ;;
+        tar-gz)
+            tar -xzf "$archive" -C "$temporary"
+            ;;
+        *)
+            echo "Unknown archive format: $format" >&2
+            exit 1
+            ;;
+    esac
+    if [ ! -d "$temporary/$root_name" ]; then
+        echo "Archive $archive did not contain $root_name" >&2
+        exit 1
+    fi
+    mv -- "$temporary/$root_name" "$destination"
+    rm -rf "$temporary"
+    trap - EXIT HUP INT TERM
+    echo "Unpacked $destination"
+}
+
+unpack_once "$cache/gmat-src/GMAT-src_and_data-R2026a.zip" "$third_party/gmat" zip GMAT-R2026a
+unpack_once "$cache/cspice/cspice.tar.Z" "$third_party/cspice" tar-z cspice
+unpack_once "$cache/xerces/xerces-c-3.2.2.tar.gz" "$third_party/xerces-c-3.2.2" tar-gz xerces-c-3.2.2
+
+echo "Dependencies are ready under $third_party"

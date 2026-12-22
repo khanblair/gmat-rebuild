@@ -1,0 +1,52 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+source_cache=${GMAT_DL_CACHE:-$project_root/.cache/dl}
+test_root=$(mktemp -d "${TMPDIR:-/tmp}/gmat-fetch-deps.XXXXXX")
+trap 'rm -rf "$test_root"' EXIT
+trap 'rm -rf "$test_root"; exit 1' HUP INT TERM
+
+for relative in \
+    gmat-src/GMAT-src_and_data-R2026a.zip \
+    cspice/cspice.tar.Z \
+    xerces/xerces-c-3.2.2.tar.gz
+do
+    if [ ! -f "$source_cache/$relative" ]; then
+        echo "Missing offline fixture: $source_cache/$relative" >&2
+        exit 1
+    fi
+    mkdir -p "$test_root/cache/$(dirname -- "$relative")"
+    cp "$source_cache/$relative" "$test_root/cache/$relative"
+done
+
+printf 'corrupt' >> "$test_root/cache/cspice/cspice.tar.Z"
+if GMAT_DL_CACHE="$test_root/cache" GMAT_FETCH_ROOT="$test_root/project" sh "$script_dir/fetch-deps" >"$test_root/corrupt.log" 2>&1; then
+    echo "fetch-deps accepted a corrupted cached file" >&2
+    cat "$test_root/corrupt.log" >&2
+    exit 1
+fi
+if ! grep -q 'Checksum mismatch for cached cspice/cspice\.tar\.Z' "$test_root/corrupt.log"; then
+    echo "fetch-deps rejected corruption without the expected checksum error" >&2
+    cat "$test_root/corrupt.log" >&2
+    exit 1
+fi
+if [ -d "$test_root/project/third_party" ] && [ -n "$(find "$test_root/project/third_party" -mindepth 1 -print -quit)" ]; then
+    echo "fetch-deps unpacked files after rejecting a corrupted cached file" >&2
+    find "$test_root/project/third_party" -mindepth 1 -print >&2
+    exit 1
+fi
+
+cp "$source_cache/cspice/cspice.tar.Z" "$test_root/cache/cspice/cspice.tar.Z"
+GMAT_DL_CACHE="$test_root/cache" GMAT_FETCH_ROOT="$test_root/project" sh "$script_dir/fetch-deps" >"$test_root/good.log" 2>&1
+for directory in gmat cspice xerces-c-3.2.2
+do
+    if [ ! -d "$test_root/project/third_party/$directory" ]; then
+        echo "fetch-deps did not unpack third_party/$directory" >&2
+        cat "$test_root/good.log" >&2
+        exit 1
+    fi
+done
+
+echo "fetch-deps offline checksum test passed"

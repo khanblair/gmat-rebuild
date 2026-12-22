@@ -1,0 +1,117 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+engine_root=${GMAT_ENGINE_ROOT:-$project_root/build/engine}
+gmat_install=${GMAT_ENGINE_DIR:-$engine_root/gmat}
+console=$gmat_install/bin/GmatConsole
+sample_relative=
+for sample_candidate in \
+    samples/Ex_HohmannTransfer.script \
+    application/samples/Ex_HohmannTransfer.script
+do
+    if [ -f "$gmat_install/$sample_candidate" ]; then
+        sample_relative=$sample_candidate
+        break
+    fi
+done
+
+if [ ! -x "$console" ] || [ -z "$sample_relative" ]; then
+    echo "Built GMAT is missing; run scripts/build-engine first" >&2
+    exit 1
+fi
+
+report=${GMAT_SMOKE_REPORT:-$project_root/build/engine/smoke/hohmann-smoke.report}
+case "$report" in
+    /*) ;;
+    *) report=$project_root/$report ;;
+esac
+case "$report" in
+    *\'* | *\\*)
+        echo "GMAT_SMOKE_REPORT must not contain a single quote or backslash" >&2
+        exit 1
+        ;;
+esac
+mkdir -p "$(dirname -- "$report")"
+rm -f "$report"
+
+run_root=$(mktemp -d "${TMPDIR:-/tmp}/gmat-smoke.XXXXXX")
+trap 'rm -rf "$run_root"' EXIT
+trap 'rm -rf "$run_root"; exit 1' HUP INT TERM
+cp -cR "$gmat_install" "$run_root/gmat"
+run_gmat=$run_root/gmat
+mission=$run_root/Ex_HohmannTransfer-smoke.script
+log=$run_gmat/output/GmatLog.txt
+rm -f "$log"
+
+awk -v report="$report" '
+    /^Create OpenFramesInterface OFI_EarthView;/ { state = 1; next }
+    /^%---------- Object Views/ { state = 2; next }
+    /^%---------- Mission Sequence/ { state = 0; print; next }
+    state != 0 { next }
+    /^BeginMissionSequence;/ {
+        print "Create ReportFile SmokeReport;"
+        print "SmokeReport.Filename = '\''" report "'\'';"
+        print "SmokeReport.WriteHeaders = On;"
+        print "SmokeReport.Precision = 16;"
+        print ""
+    }
+    /^EndTarget;/ {
+        print
+        print "Report SmokeReport DefaultSC.ElapsedSecs DefaultSC.SMA DefaultSC.ECC;"
+        next
+    }
+    { print }
+' "$run_gmat/$sample_relative" > "$mission"
+
+set +e
+(cd "$run_root" && "$run_gmat/bin/GmatConsole" "$mission") >"$run_root/console.log" 2>&1
+status=$?
+set -e
+
+if grep -F -q -e 'did not converge' -e 'did NOT converge' "$run_root/console.log" ||
+   { [ -f "$log" ] && grep -F -q -e 'did not converge' -e 'did NOT converge' "$log"; }
+then
+    echo "GMAT output reports solver failure" >&2
+    cat "$run_root/console.log" >&2
+    exit 1
+fi
+if [ "$status" -ne 0 ]; then
+    echo "GmatConsole exited with status $status" >&2
+    cat "$run_root/console.log" >&2
+    exit 1
+fi
+if [ ! -f "$log" ] || ! grep -q 'Mission run completed\.' "$log"; then
+    echo "GMAT log does not show a completed mission" >&2
+    cat "$run_root/console.log" >&2
+    exit 1
+fi
+if [ ! -f "$log" ] || ! grep -q '\*\*\* The Targeter converged!' "$log"; then
+    echo "GMAT log does not show targeter convergence" >&2
+    cat "$run_root/console.log" >&2
+    exit 1
+fi
+if [ ! -s "$report" ] || ! awk '
+    function finite_number(value) {
+        return value ~ /^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?$/
+    }
+    BEGIN { rows = 0; valid = 1 }
+    /^[[:space:]]*$/ { next }
+    $1 == "DefaultSC.ElapsedSecs" && $2 == "DefaultSC.SMA" && $3 == "DefaultSC.ECC" { next }
+    {
+        if (NF != 3 || !finite_number($1) || !finite_number($2) || !finite_number($3)) {
+            valid = 0
+        } else {
+            rows++
+        }
+    }
+    END { exit(valid && rows > 0 ? 0 : 1) }
+' "$report"; then
+    echo "GMAT report has no numeric elapsed time, semi-major axis and eccentricity row" >&2
+    if [ -f "$report" ]; then cat "$report" >&2; fi
+    exit 1
+fi
+
+echo "GMAT smoke test passed"
+echo "Report: $report"
