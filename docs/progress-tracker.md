@@ -40,6 +40,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
 | P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | agy (Gemini), lead | Done | Mac package verified (NASA signed, notarized, universal); parity list checked against R2026a |
+| P0-10 | Codex, lead | Partly done | Engine host loads, runs, reports a failed targeter and stops within 30 ms in a propagation; plot streaming and pause are next |
 | P0-11 | lead | Done | Run hosts start under a sandbox profile; see `security.md` |
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
