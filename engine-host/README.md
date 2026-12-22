@@ -1,6 +1,46 @@
-# Engine build spike
+# Engine host spike
 
-This spike builds the GMAT R2026a console natively for Apple Silicon. Run
+This spike builds `engine-host`, a small process that links to the GMAT core,
+loads one mission, runs it and reports messages, solver status and plot data
+over an already connected Unix socket. It opens no listening socket. The host
+also supports pausing and resuming a run.
+
+Build it after the GMAT engine has been built:
+
+```sh
+sh scripts/build-engine-host build/engine
+sh scripts/test-engine-host build/engine
+```
+
+The executable is `build/engine-host/engine-host`. Its command line is:
+
+```text
+engine-host <engine-folder> <script-path> <socket-fd> <output-folder>
+```
+
+The output folder receives GMAT's log and any mission output. The host's
+standard output is redirected to `engine-stdout.log` there, so it cannot mix
+with the protocol. See [PROTOCOL.md](PROTOCOL.md) for the frame format and
+message types.
+
+The measured stop delay belongs to GMAT's polling behavior. In the included
+fixtures, each still active after 5 seconds without stop, it was 13.6 ms in
+a long `Propagate` and 1.2 ms inside a targeter block.
+The delay can be reduced by adding more frequent interrupt checks inside
+GMAT's propagation and solver loops. `Sandbox::Interrupt` currently checks
+only every few commands, and some propagators do not check it during a single
+propagation.
+
+The host test prints the measured plot throughput and the elapsed time for a
+20 day propagation with and without an XY plot. Plot points are sent in
+batches of up to 32 rows and remain lossless while the caller reads. The
+engine build has no `OpenFramesInterface`; this host receives OrbitView data
+through GMAT's `PlotReceiver::UpdateGlPlot` callback, which is exercised by the
+OrbitView fixture.
+
+## Engine build
+
+The engine build spike builds the GMAT R2026a console natively for Apple Silicon. Run
 `scripts/fetch-deps` first, then `scripts/build-engine`. The console is at
 `build/engine/gmat/bin/GmatConsole` after a successful build. Run
 `scripts/smoke-engine` to execute the Hohmann transfer check without a GUI.

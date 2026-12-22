@@ -1,0 +1,81 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+engine_root=${1:?usage: scripts/build-engine-host ENGINE_ROOT}
+engine_root=$(CDPATH= cd -- "$engine_root" && pwd -P)
+engine_dir=$engine_root/gmat
+engine_build=$engine_root/gmat-build
+ninja_file=$engine_build/build.ninja
+cache_file=$engine_build/CMakeCache.txt
+source_dir=$engine_root/gmat-source
+if [ ! -d "$source_dir" ]; then
+    source_dir=$project_root/third_party/gmat
+fi
+
+if [ ! -f "$ninja_file" ] || [ ! -f "$cache_file" ]; then
+    echo "GMAT build metadata is missing under $engine_build" >&2
+    exit 1
+fi
+if [ ! -d "$engine_dir" ]; then
+    echo "GMAT install folder is missing: $engine_dir" >&2
+    exit 1
+fi
+
+engine_compile_block=$(
+    awk '
+        /build src\/console\/CMakeFiles\/GmatConsole\.dir\/driver\.cpp\.o:/ { found = 1 }
+        found && /^  (DEFINES|FLAGS|INCLUDES) =/ { print }
+        found && /^  OBJECT_DIR =/ { exit }
+    ' "$ninja_file"
+)
+engine_defines=$(printf '%s\n' "$engine_compile_block" | sed -n 's/^  DEFINES = //p')
+engine_flags=$(printf '%s\n' "$engine_compile_block" | sed -n 's/^  FLAGS = //p')
+engine_includes=$(printf '%s\n' "$engine_compile_block" | sed -n 's/^  INCLUDES = //p')
+if [ -z "$engine_defines" ] || [ -z "$engine_flags" ] || [ -z "$engine_includes" ]; then
+    echo "Could not read GmatConsole compile settings from $ninja_file" >&2
+    exit 1
+fi
+
+compiler=$(sed -n 's/^CMAKE_CXX_COMPILER:.*=//p' "$cache_file" | sed -n '1p')
+if [ -z "$compiler" ]; then
+    compiler=c++
+fi
+
+framework_dir=$(find "$engine_dir/bin" -type d -path '*/Contents/Frameworks' -print -quit)
+if [ -z "$framework_dir" ]; then
+    echo "GMAT Frameworks folder is missing under $engine_dir/bin" >&2
+    exit 1
+fi
+base_library=$(find "$framework_dir" -maxdepth 1 -name 'libGmatBase*.dylib' -print -quit)
+util_library=$(find "$framework_dir" -maxdepth 1 -name 'libGmatUtil*.dylib' -print -quit)
+if [ -z "$base_library" ] || [ -z "$util_library" ]; then
+    echo "GMAT core libraries are missing under $framework_dir" >&2
+    exit 1
+fi
+
+build_dir=$project_root/build/engine-host
+rm -rf "$build_dir"
+mkdir -p "$build_dir"
+
+for source in "$project_root"/engine-host/*.cpp
+do
+    object=$build_dir/$(basename "$source" .cpp).o
+    echo "Compiling $(basename "$source")"
+    "$compiler" $engine_defines $engine_flags $engine_includes -Werror \
+        -I"$project_root/engine-host" -c "$source" -o "$object"
+done
+
+echo "Linking engine-host"
+"$compiler" $engine_flags \
+    "$build_dir/main.o" "$build_dir/host.o" "$build_dir/message_receiver.o" \
+    "$build_dir/protocol.o" "$build_dir/plot_receiver.o" "$build_dir/ui_hook.o" \
+    "$base_library" "$util_library" \
+    -Wl,-rpath,"$framework_dir" -o "$build_dir/engine-host"
+
+if ! lipo -archs "$build_dir/engine-host" | tr ' ' '\n' | grep -qx arm64; then
+    echo "engine-host is not arm64: $(lipo -archs "$build_dir/engine-host")" >&2
+    exit 1
+fi
+echo "Built $build_dir/engine-host"
