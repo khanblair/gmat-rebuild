@@ -310,6 +310,7 @@ pub fn fast_config() -> SessionConfig {
         base_backoff: Duration::from_millis(1),
         max_wall_time: None,
         max_total_tokens: None,
+        max_tool_calls: 50,
     }
 }
 

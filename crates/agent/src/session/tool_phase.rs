@@ -5,7 +5,7 @@ use std::time::Instant;
 use providers::{Message, ToolCall, ToolResult};
 
 use super::runner::Session;
-use super::{EndReason, SessionEvent, SessionState};
+use super::{EndReason, Limit, SessionEvent, SessionState};
 use crate::{ApprovalDecision, CallStart, PendingCall, ToolError};
 
 /// What came of one call.
@@ -30,7 +30,7 @@ impl Session<'_> {
             });
             let end = match self.interruption() {
                 Some(reason) => skipped(call, &reason),
-                None => self.run_one(call).await,
+                None => self.run_within_limit(call).await,
             };
             if end.executed {
                 self.executed.push(call.id.clone());
@@ -44,6 +44,19 @@ impl Session<'_> {
             results.push(end.result);
         }
         self.messages.push(Message::ToolResults(results));
+    }
+
+    /// Runs the call unless the session has used its tool call limit. The call past the
+    /// limit gets an error result and ends the session after this reply.
+    async fn run_within_limit(&mut self, call: &ToolCall) -> CallEnd {
+        let limit = self.config.max_tool_calls;
+        if self.tool_calls >= limit {
+            let reason = Limit::ToolCalls(limit);
+            self.tool_limit_hit = Some(reason);
+            return skipped(call, &EndReason::Limit(reason));
+        }
+        self.tool_calls += 1;
+        self.run_one(call).await
     }
 
     async fn run_one(&mut self, call: &ToolCall) -> CallEnd {

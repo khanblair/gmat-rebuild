@@ -54,6 +54,8 @@ impl fmt::Display for EndReason {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Limit {
     Turns(usize),
+    /// Tool calls run in this session. Calls past the limit do not run.
+    ToolCalls(usize),
     WallTime(Duration),
     Tokens(u64),
 }
@@ -62,6 +64,7 @@ impl fmt::Display for Limit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Turns(n) => write!(f, "turn limit reached ({n})"),
+            Self::ToolCalls(n) => write!(f, "tool call limit reached ({n})"),
             Self::WallTime(d) => write!(f, "time limit reached ({} s)", d.as_secs()),
             Self::Tokens(n) => write!(f, "token limit reached ({n})"),
         }
@@ -115,6 +118,9 @@ pub struct SessionConfig {
     /// Counted from the usage the provider reports. A provider that reports
     /// none never reaches it. `None` means no limit.
     pub max_total_tokens: Option<u64>,
+    /// Tool calls one session may run, over all replies. A call past the limit does not run
+    /// and gets an error result, and the session ends with `Limit::ToolCalls`.
+    pub max_tool_calls: usize,
 }
 
 impl Default for SessionConfig {
@@ -125,9 +131,13 @@ impl Default for SessionConfig {
             base_backoff: Duration::from_millis(200),
             max_wall_time: Some(Duration::from_secs(10 * 60)),
             max_total_tokens: Some(1_000_000),
+            max_tool_calls: 50,
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 /// Cloneable handle that asks a session to stop.
 #[derive(Debug, Clone)]

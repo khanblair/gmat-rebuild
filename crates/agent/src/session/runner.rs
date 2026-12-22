@@ -29,6 +29,10 @@ pub(super) struct Session<'a> {
     pub(super) paused: Duration,
     tokens: u64,
     turns: usize,
+    /// Tool calls that have run or started a run in this session.
+    pub(super) tool_calls: usize,
+    /// Set once a call is refused for the tool call limit. Ends the session.
+    pub(super) tool_limit_hit: Option<Limit>,
 }
 
 /// Run one session to its end.
@@ -62,6 +66,8 @@ pub async fn run_session(
         paused: Duration::ZERO,
         tokens: 0,
         turns: 0,
+        tool_calls: 0,
+        tool_limit_hit: None,
     };
     session.run().await
 }
@@ -110,6 +116,9 @@ impl Session<'_> {
     pub(super) fn interruption(&self) -> Option<EndReason> {
         if self.link.stop.is_stopped() {
             return Some(EndReason::Stopped);
+        }
+        if let Some(limit) = self.tool_limit_hit {
+            return Some(EndReason::Limit(limit));
         }
         if let Some(max) = self.config.max_wall_time
             && self.active_elapsed() >= max
