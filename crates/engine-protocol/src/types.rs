@@ -1,0 +1,299 @@
+//! Wire types for the engine host protocol.
+
+use serde::ser::SerializeSeq;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Maximum frame length in bytes (one type byte plus payload).
+pub const MAX_FRAME_LEN: usize = 16 * 1024 * 1024;
+
+/// Frame type byte for `ready`.
+pub const FRAME_TYPE_READY: u8 = 1;
+/// Frame type byte for `log`.
+pub const FRAME_TYPE_LOG: u8 = 2;
+/// Frame type byte for `load-error`.
+pub const FRAME_TYPE_LOAD_ERROR: u8 = 3;
+/// Frame type byte for `run-state`.
+pub const FRAME_TYPE_RUN_STATE: u8 = 4;
+/// Frame type byte for `solver-result`.
+pub const FRAME_TYPE_SOLVER_RESULT: u8 = 5;
+/// Frame type byte for `end`.
+pub const FRAME_TYPE_END: u8 = 6;
+/// Frame type byte for `plot-open`.
+pub const FRAME_TYPE_PLOT_OPEN: u8 = 7;
+/// Frame type byte for `plot-points`.
+pub const FRAME_TYPE_PLOT_POINTS: u8 = 8;
+/// Frame type byte for `plot-end`.
+pub const FRAME_TYPE_PLOT_END: u8 = 9;
+/// Frame type byte for control actions sent from the app to the host.
+pub const FRAME_TYPE_CONTROL: u8 = 16;
+
+/// Control action sent to the host on frame type 16.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "kebab-case")]
+pub enum ControlAction {
+    Run,
+    Pause,
+    Resume,
+    Stop,
+}
+
+/// Frame emitted by the host.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HostFrame {
+    Ready(ReadyFrame),
+    Log(LogFrame),
+    LoadError(LoadErrorFrame),
+    RunState(RunStateFrame),
+    SolverResult(SolverResultFrame),
+    End(EndFrame),
+    PlotOpen(PlotOpenFrame),
+    PlotPoints(PlotPointsFrame),
+    PlotEnd(PlotEndFrame),
+}
+
+impl HostFrame {
+    /// Returns the wire type byte for this frame.
+    #[must_use]
+    pub const fn frame_type(&self) -> u8 {
+        match self {
+            Self::Ready(_) => FRAME_TYPE_READY,
+            Self::Log(_) => FRAME_TYPE_LOG,
+            Self::LoadError(_) => FRAME_TYPE_LOAD_ERROR,
+            Self::RunState(_) => FRAME_TYPE_RUN_STATE,
+            Self::SolverResult(_) => FRAME_TYPE_SOLVER_RESULT,
+            Self::End(_) => FRAME_TYPE_END,
+            Self::PlotOpen(_) => FRAME_TYPE_PLOT_OPEN,
+            Self::PlotPoints(_) => FRAME_TYPE_PLOT_POINTS,
+            Self::PlotEnd(_) => FRAME_TYPE_PLOT_END,
+        }
+    }
+}
+
+/// Payload for `ready` frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyFrame {
+    pub version: String,
+}
+
+/// Payload for `log` frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogFrame {
+    pub text: String,
+}
+
+/// Payload for `load-error` frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoadErrorFrame {
+    pub message: String,
+    #[serde(default)]
+    pub lines: Vec<u32>,
+}
+
+/// Engine run state reported by `run-state` frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RunState {
+    Loading,
+    Running,
+    Paused,
+}
+
+/// Payload for `run-state` frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunStateFrame {
+    pub state: RunState,
+}
+
+/// Solver outcome reported by `solver-result` frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SolverStatus {
+    Converged,
+    NotConverged,
+}
+
+/// Where the host obtained a solver status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SolverSource {
+    EngineStatus,
+    EngineObject,
+    MessageHistory,
+}
+
+/// Payload for `solver-result` frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SolverResultFrame {
+    pub name: String,
+    pub status: SolverStatus,
+    pub source: SolverSource,
+}
+
+/// Terminal run status reported by `end` frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EndStatus {
+    Completed,
+    LoadError,
+    RunError,
+    Stopped,
+}
+
+/// Payload for `end` frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndFrame {
+    pub status: EndStatus,
+    pub engine_status: i32,
+    pub plot_points_dropped: u64,
+}
+
+/// Plot type discriminator used by plot frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PlotKind {
+    Xy,
+    OrbitView,
+}
+
+/// Payload for `plot-open` frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlotOpenFrame {
+    pub name: String,
+    pub kind: PlotKind,
+    #[serde(default)]
+    pub curves: Vec<String>,
+    #[serde(default)]
+    pub objects: Vec<String>,
+    #[serde(default)]
+    pub x_axis: String,
+    #[serde(default)]
+    pub y_axis: String,
+}
+
+/// Single sample in an XY `plot-points` frame.
+///
+/// Non-finite values and missing curves arrive as JSON `null` and decode to `NaN`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct XyPoint {
+    #[serde(
+        deserialize_with = "deserialize_plot_f64",
+        serialize_with = "serialize_plot_f64"
+    )]
+    pub x: f64,
+    #[serde(
+        deserialize_with = "deserialize_plot_f64_vec",
+        serialize_with = "serialize_plot_f64_vec"
+    )]
+    pub y: Vec<f64>,
+}
+
+/// Single sample in an OrbitView `plot-points` frame.
+///
+/// Non-finite values arrive as JSON `null` and decode to `NaN`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OrbitPoint {
+    #[serde(
+        deserialize_with = "deserialize_plot_f64",
+        serialize_with = "serialize_plot_f64"
+    )]
+    pub epoch: f64,
+    pub object: String,
+    #[serde(
+        deserialize_with = "deserialize_plot_f64_vec3",
+        serialize_with = "serialize_plot_f64_vec3"
+    )]
+    pub position: [f64; 3],
+    #[serde(
+        deserialize_with = "deserialize_plot_f64_vec3",
+        serialize_with = "serialize_plot_f64_vec3"
+    )]
+    pub velocity: [f64; 3],
+}
+
+fn deserialize_plot_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or(f64::NAN))
+}
+
+fn serialize_plot_f64<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    if value.is_finite() {
+        serializer.serialize_f64(*value)
+    } else {
+        serializer.serialize_none()
+    }
+}
+
+fn deserialize_plot_f64_vec<'de, D>(deserializer: D) -> Result<Vec<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let values = Vec::<Option<f64>>::deserialize(deserializer)?;
+    Ok(values
+        .into_iter()
+        .map(|value| value.unwrap_or(f64::NAN))
+        .collect())
+}
+
+fn serialize_plot_f64_vec<S>(values: &[f64], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    let mut seq = serializer.serialize_seq(Some(values.len()))?;
+    for value in values {
+        let item = value.is_finite().then_some(*value);
+        seq.serialize_element(&item)?;
+    }
+    seq.end()
+}
+
+fn deserialize_plot_f64_vec3<'de, D>(deserializer: D) -> Result<[f64; 3], D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let [a, b, c] = <[Option<f64>; 3]>::deserialize(deserializer)?;
+    Ok([
+        a.unwrap_or(f64::NAN),
+        b.unwrap_or(f64::NAN),
+        c.unwrap_or(f64::NAN),
+    ])
+}
+
+fn serialize_plot_f64_vec3<S>(values: &[f64; 3], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    let mapped = [
+        values[0].is_finite().then_some(values[0]),
+        values[1].is_finite().then_some(values[1]),
+        values[2].is_finite().then_some(values[2]),
+    ];
+    mapped.serialize(serializer)
+}
+
+/// Payload for `plot-points` frames.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum PlotPointsFrame {
+    Xy {
+        name: String,
+        points: Vec<XyPoint>,
+    },
+    OrbitView {
+        name: String,
+        points: Vec<OrbitPoint>,
+    },
+}
+
+/// Payload for `plot-end` frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlotEndFrame {
+    pub name: String,
+    pub kind: PlotKind,
+    #[serde(default)]
+    pub dropped_points: u64,
+}
