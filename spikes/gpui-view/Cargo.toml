@@ -1,0 +1,20 @@
+[package]
+name = "gpui-view-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Spike C: a code editor and a 3D orbit view in one GPUI window"
+license = "Apache-2.0"
+
+# Standalone on purpose: this spike is not part of the main workspace.
+[workspace]
+
+[dependencies]
+gpui-kit = "1"
+# Already in the build as a GPUI dependency. Needed only to build the pixel
+# buffer type that GPUI's `RenderImage` takes. No codecs are enabled.
+image = { version = "0.25", default-features = false }
+
+[profile.release]
+opt-level = 3
+debug = false
