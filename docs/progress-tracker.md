@@ -35,8 +35,10 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | ID | Owner | Status | Note |
 | --- | --- | --- | --- |
 | P0-01 | lead, Codex | Done | Public repository, workspace, 15-file hook; both workers build offline |
-| P0-06 | lead | In progress | Source and libraries unpacked and checksummed; Mac package downloading |
-| P0-12 | agy (Sonnet) | In progress | First run stopped on a refused command; restarts with Rust 1.100.1 |
+| P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
+| P0-06 | lead | In progress | Mac package verified (NASA signed, notarized, universal); stock Hohmann converges; parity list recheck next |
+| P0-09 | Codex | In progress | Trial configure passed on arm64; scripts and first native build running |
+| P0-12 | agy (Sonnet), lead | In progress | Builds; frame-time bench not yet run |
 
 ## Decisions log
 
@@ -94,7 +96,7 @@ Nothing yet.
 | Q10 | Security contact address | Owner | 2026-12-22 | Open |
 | Q11 | Minimum macOS version (14.5 proposed) | Maintainer | 2026-12-22 | Open |
 | Q12 | Phone alerts when the app is closed need push services | Owner | 2026-12-22 | Open, v2 |
-| Q13 | Is NASA's R2026a Mac package Intel only | Maintainer | 2026-12-22 | Open, P0-06 |
+| Q13 | Is NASA's R2026a Mac package Intel only | Maintainer | 2026-12-22 | Answered: universal, x86_64 and arm64 |
 | Q14 | How much GMAT's save reformats a script | Maintainer | 2026-12-22 | Open, P0-15 |
 | Q15 | Does optimal control block v1.0 if it is not proven when the rest passes | Owner | 2026-12-22 | Open |
 

@@ -53,19 +53,23 @@ Used only by developers and live tests. The app itself reads keys from the Keych
 
 Only AI providers. Live tests cost money, so they are off by default and started by hand. Use a separate key with a spending limit.
 
-## Everyday commands (planned)
+## Everyday commands
+
+CI (`.github/workflows/ci.yml`) runs the checks on every pull request and push to `main`.
 
 | Task | Command |
 | --- | --- |
-| Run | `cargo run -p app-desktop` |
+| Run | `cargo run -p app-desktop` (planned) |
 | Format check | `cargo fmt --check` |
 | Lint | `cargo clippy --all-targets -- -D warnings` |
 | All tests | `cargo test` |
 | One test | `cargo test -p app-core permissions` |
-| Coverage | `cargo llvm-cov` |
-| Dependency check | `cargo deny check` |
-| Parity run | `scripts/parity` (over a minute; run in the background) |
-| Docs check | `scripts/lint-docs` |
+| Coverage | `cargo llvm-cov` (planned) |
+| Dependency check | `cargo deny check` (CI pins cargo-deny 0.20.2; policy in `deny.toml`) |
+| Commit size | `sh scripts/check-commit-size <base> <head>` |
+| Prove the checks fail | `sh scripts/test-ci-checks` |
+| Parity run | `scripts/parity` (planned; over a minute, run in the background) |
+| Docs check | `scripts/lint-docs` (planned) |
 
 ## Testing notes
 

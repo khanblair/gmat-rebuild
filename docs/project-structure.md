@@ -1,6 +1,6 @@
 # Project structure
 
-Only `docs/`, `AGENTS.md` and `CLAUDE.md` exist today. Everything else is planned.
+The repository holds the docs, the agent files, the workspace skeleton and CI. Entries marked `(planned)` do not exist yet.
 
 ## Rules for keeping this true
 
@@ -19,7 +19,7 @@ gmat-rebuild/
   Cargo.toml            Rust workspace
   Cargo.lock            exact versions, committed
   rust-toolchain.toml   pinned Rust version
-  deny.toml             (planned) dependency and licence rules
+  deny.toml             dependency and licence rules
   .env.example          names of test-only variables, no values
   .gitignore            ignored files
   LICENSE, NOTICE       Apache 2.0 and notices
@@ -33,8 +33,8 @@ gmat-rebuild/
   engine-plugins/       (planned) our GMAT plugins
   third_party/gmat/     (planned) NASA source at R2026a, fetched by script, never committed or edited
   assets/               (planned) icons, fonts, theme file
-  scripts/              hook test; (planned) fetch, build, parity and lint
-  .github/workflows/    (planned) CI checks
+  scripts/              commit size check and CI tests; (planned) fetch, build, parity, lint
+  .github/workflows/    CI checks
   tests/                (planned) parity, agent evaluation, end to end
   mobile/               (planned, v2) phone app
   docs/                 project documents
