@@ -1,0 +1,235 @@
+//! The session loop: stream a reply, run its tool calls, repeat.
+
+use std::time::{Duration, Instant};
+
+use futures::StreamExt;
+use providers::{Message, Provider, ProviderError, Reply, StreamEvent, ToolDef};
+
+use super::{
+    EndReason, Limit, SessionConfig, SessionEvent, SessionLink, SessionOutcome, SessionState,
+};
+use crate::{MAX_RETRY_WAIT, Tools, retry_delay};
+
+/// Why one attempt to read a reply did not give a reply.
+enum Failure {
+    Provider(ProviderError),
+    Ended(EndReason),
+}
+
+pub(super) struct Session<'a> {
+    pub(super) provider: &'a dyn Provider,
+    pub(super) tools: &'a dyn Tools,
+    pub(super) config: &'a SessionConfig,
+    pub(super) link: &'a SessionLink,
+    pub(super) messages: Vec<Message>,
+    pub(super) executed: Vec<String>,
+    state: SessionState,
+    started: Instant,
+    /// Time spent waiting for approvals. It does not count against the limit.
+    pub(super) paused: Duration,
+    tokens: u64,
+    turns: usize,
+}
+
+/// Run one session to its end.
+///
+/// The model replies, its tool calls run, and this repeats until the model
+/// replies without a tool call, the user stops it, a limit is reached or the
+/// provider fails. Progress goes out on `link.events`; a missing receiver does
+/// not stop the session. Whatever the end, every tool call in the returned
+/// history has a result.
+///
+/// While a reply streams, a stop or the time limit drops the stream and keeps
+/// the text so far. While a call waits for approval, a stop drops the wait.
+/// A tool that is running is never cut short: it finishes, its result is
+/// recorded, and then the session ends.
+pub async fn run_session(
+    provider: &dyn Provider,
+    tools: &dyn Tools,
+    messages: Vec<Message>,
+    config: &SessionConfig,
+    link: &SessionLink,
+) -> SessionOutcome {
+    let session = Session {
+        provider,
+        tools,
+        config,
+        link,
+        messages,
+        executed: Vec::new(),
+        state: SessionState::Idle,
+        started: Instant::now(),
+        paused: Duration::ZERO,
+        tokens: 0,
+        turns: 0,
+    };
+    session.run().await
+}
+
+impl Session<'_> {
+    async fn run(mut self) -> SessionOutcome {
+        let defs = self.tools.definitions();
+        let reason = loop {
+            if let Some(reason) = self.interruption() {
+                break reason;
+            }
+            if self.turns >= self.config.max_turns {
+                break EndReason::Limit(Limit::Turns(self.config.max_turns));
+            }
+            if let Some(reason) = self.take_turn(&defs).await {
+                break reason;
+            }
+        };
+        self.set_state(SessionState::Ended(reason.clone()));
+        self.emit(SessionEvent::Ended(reason.clone()));
+        SessionOutcome {
+            reason,
+            messages: self.messages,
+            executed_call_ids: self.executed,
+            turns: self.turns,
+        }
+    }
+
+    pub(super) fn emit(&self, event: SessionEvent) {
+        // No receiver is not a reason to stop the session.
+        let _ = self.link.events.send(event);
+    }
+
+    pub(super) fn set_state(&mut self, state: SessionState) {
+        if self.state != state {
+            self.state = state.clone();
+            self.emit(SessionEvent::StateChanged(state));
+        }
+    }
+
+    fn active_elapsed(&self) -> Duration {
+        self.started.elapsed().saturating_sub(self.paused)
+    }
+
+    /// A stop or a limit that is already reached.
+    pub(super) fn interruption(&self) -> Option<EndReason> {
+        if self.link.stop.is_stopped() {
+            return Some(EndReason::Stopped);
+        }
+        if let Some(max) = self.config.max_wall_time
+            && self.active_elapsed() >= max
+        {
+            return Some(EndReason::Limit(Limit::WallTime(max)));
+        }
+        if let Some(max) = self.config.max_total_tokens
+            && self.tokens >= max
+        {
+            return Some(EndReason::Limit(Limit::Tokens(max)));
+        }
+        None
+    }
+
+    /// Resolves when the user stops or the time limit runs out.
+    async fn interrupted(&self) -> EndReason {
+        let time_limit = async {
+            match self.config.max_wall_time {
+                Some(max) => {
+                    tokio::time::sleep(max.saturating_sub(self.active_elapsed())).await;
+                    EndReason::Limit(Limit::WallTime(max))
+                }
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            () = self.link.stop.stopped() => EndReason::Stopped,
+            reason = time_limit => reason,
+        }
+    }
+
+    /// One reply and its tool calls. `Some` means the session ends.
+    async fn take_turn(&mut self, defs: &[ToolDef]) -> Option<EndReason> {
+        self.turns += 1;
+        self.set_state(SessionState::Streaming);
+        let mut partial = String::new();
+        let reply = match self.read_reply(defs, &mut partial).await {
+            Ok(reply) => reply,
+            Err(reason) => {
+                self.keep_partial_text(partial);
+                return Some(reason);
+            }
+        };
+        self.tokens = self
+            .tokens
+            .saturating_add(reply.usage.map_or(0, |usage| usage.total_tokens));
+        let calls = reply.tool_calls.clone();
+        self.messages.push(Message::Assistant {
+            text: reply.text,
+            tool_calls: reply.tool_calls,
+            provider_data: reply.provider_data,
+        });
+        if calls.is_empty() {
+            return Some(EndReason::Done);
+        }
+        self.run_tool_calls(&calls).await;
+        None
+    }
+
+    fn keep_partial_text(&mut self, partial: String) {
+        if !partial.is_empty() {
+            self.messages.push(Message::Assistant {
+                text: partial,
+                tool_calls: Vec::new(),
+                provider_data: None,
+            });
+        }
+    }
+
+    /// Read one reply, retrying a failed call only while no text went out.
+    async fn read_reply(&self, defs: &[ToolDef], partial: &mut String) -> Result<Reply, EndReason> {
+        let mut attempt = 0;
+        loop {
+            let err = match self.read_once(defs, partial).await {
+                Ok(reply) => return Ok(reply),
+                Err(Failure::Ended(reason)) => return Err(reason),
+                Err(Failure::Provider(err)) => err,
+            };
+            let may_retry =
+                err.is_retryable() && partial.is_empty() && attempt < self.config.max_retries;
+            let delay = retry_delay(&err, self.config.base_backoff, attempt);
+            if !may_retry || delay > MAX_RETRY_WAIT {
+                return Err(EndReason::Error(err.to_string()));
+            }
+            tokio::select! {
+                reason = self.interrupted() => return Err(reason),
+                () = tokio::time::sleep(delay) => {}
+            }
+            attempt += 1;
+        }
+    }
+
+    async fn read_once(&self, defs: &[ToolDef], partial: &mut String) -> Result<Reply, Failure> {
+        tokio::select! {
+            biased;
+            reason = self.interrupted() => Err(Failure::Ended(reason)),
+            result = self.stream_reply(defs, partial) => result.map_err(Failure::Provider),
+        }
+    }
+
+    async fn stream_reply(
+        &self,
+        defs: &[ToolDef],
+        partial: &mut String,
+    ) -> Result<Reply, ProviderError> {
+        let mut stream = self.provider.stream(&self.messages, defs).await?;
+        while let Some(event) = stream.next().await {
+            match event? {
+                StreamEvent::TextDelta(delta) => self.push_delta(delta, partial),
+                StreamEvent::Done(reply) => return Ok(reply),
+                StreamEvent::ReasoningDelta(_) | StreamEvent::ToolCall(_) => {}
+            }
+        }
+        Err(ProviderError::IncompleteStream)
+    }
+
+    fn push_delta(&self, delta: String, partial: &mut String) {
+        if !delta.is_empty() {
+            partial.push_str(&delta);
+            self.emit(SessionEvent::TextDelta(delta));
+        }
+    }
+}

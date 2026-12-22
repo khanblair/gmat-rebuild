@@ -2,6 +2,11 @@
 
 #![forbid(unsafe_code)]
 
+mod action_tools;
+mod approval;
+mod approval_desk;
+mod session;
+
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -11,7 +16,15 @@ use providers::{
 };
 use thiserror::Error;
 
-const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
+pub use action_tools::{ActionTools, DEFAULT_RUN_POLL, DEFAULT_RUN_WAIT};
+pub use approval::{ApprovalDecision, CallStart, PendingCall};
+pub use approval_desk::{ApprovalDesk, ApprovedAction};
+pub use session::{
+    DEFAULT_SYSTEM_PROMPT, EndReason, Limit, SessionConfig, SessionEvent, SessionLink,
+    SessionOutcome, SessionState, StopHandle, run_session,
+};
+
+pub(crate) const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);
 
 /// Error returned when a tool fails to run.
 #[derive(Debug, Clone, Error)]
@@ -32,6 +45,14 @@ impl ToolError {
 pub trait Tools: Send + Sync {
     fn definitions(&self) -> Vec<ToolDef>;
     fn call<'a>(&'a self, call: &'a ToolCall) -> BoxFuture<'a, Result<String, ToolError>>;
+
+    /// Begin a call for a session. The default runs it through `call`. A tool
+    /// set that needs approval returns `CallStart::Pending`. The session does
+    /// not race this future with a stop, so work done here (for example a
+    /// blocking action moved to a thread) finishes and is recorded.
+    fn start_call<'a>(&'a self, call: &'a ToolCall) -> BoxFuture<'a, CallStart<'a>> {
+        Box::pin(async move { CallStart::Run(self.call(call)) })
+    }
 }
 
 /// Execution limits and retry settings for a single agent run.
@@ -201,7 +222,7 @@ async fn call_with_retry(
     Err(ProviderError::IncompleteStream)
 }
 
-fn retry_delay(err: &ProviderError, base: Duration, attempt: usize) -> Duration {
+pub(crate) fn retry_delay(err: &ProviderError, base: Duration, attempt: usize) -> Duration {
     if let Some(server_delay) = err.retry_after() {
         return server_delay;
     }
@@ -308,6 +329,7 @@ mod tests {
             }],
             stop_reason: Some("tool_use".to_string()),
             provider_data: None,
+            usage: None,
         }
     }
 
@@ -317,6 +339,7 @@ mod tests {
             tool_calls: Vec::new(),
             stop_reason: Some("end_turn".to_string()),
             provider_data: None,
+            usage: None,
         }
     }
 
