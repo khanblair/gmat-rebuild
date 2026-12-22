@@ -89,7 +89,7 @@ Fallbacks: NASA's `DataCallbackPlugin` or `CInterfacePlugin`, or our own subscri
 1. `run.start` reaches `app-core`.
 2. The session host lists external calls and output paths; `app-core` asks if the rules require it.
 3. A run folder is made. It keeps a copy of the script and the engine version for the record.
-4. A run host loads the mission from its own folder, so includes and data files resolve as in GMAT, and writes output to the run folder. A load failure ends the run as `load-error` with line numbers.
+4. A run host loads the mission from its own folder, so includes and data files resolve as in GMAT, and writes output to the run folder. GMAT only warns about a missing include, so the host treats that warning as a load failure. A load failure ends the run as `load-error` with line numbers.
 5. The host streams messages and plot data.
 6. At the end the host reports each solver's status. `app-core` sets the outcome: a solver that did not converge gives `not-converged`, even when GMAT reports success.
 7. The record is saved and views update.

@@ -40,6 +40,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
 | P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | agy (Gemini), lead | Done | Mac package verified (NASA signed, notarized, universal); parity list checked against R2026a |
+| P0-11 | lead | Done | Run hosts start under a sandbox profile; see `security.md` |
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
@@ -52,7 +53,6 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
-| 2026-12-22 | `agy` may run Claude Sonnet 5.5 for hard tasks; Claude Code subagents stay Haiku only | Owner | CLAUDE.md |
 | 2026-12-22 | `gpt-5.6-luna` and Gemini Helium write the first version; findings are fixed by `gpt-6-sol` and Gemini Neon | Owner | CLAUDE.md, AGENTS.md |
 | 2026-12-22 | A release workflow publishes downloads; the README and repository About describe the project with topics | Owner | build plan |
 | 2026-12-22 | Rust 1.100.1 | GPUI Kit does not compile on 1.99 | development, library docs |
@@ -62,6 +62,7 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 | 2026-12-22 | App operations are called "actions" | "Command" already means a GMAT mission step | all |
 | 2026-12-22 | Form edits change the script text; GMAT's save is only an export | Its save rewrites hand-written scripts and loses Keplerian input | architecture |
 | 2026-12-22 | Workers check only what they change; the lead and CI run the full set | Owner | AGENTS.md, CLAUDE.md |
+| 2026-12-22 | Run hosts start under a macOS sandbox profile; a missing include fails the load | Lead (P0-11) | security.md, architecture.md |
 
 ## Standing approvals
 
@@ -107,7 +108,7 @@ Given by the owner on 2026-12-22:
 | Date | Finding | Severity | Status |
 | --- | --- | --- | --- |
 | 2026-12-22 | `agy` shell commands can reach the network and read files outside the work folder (both confirmed) | Medium | Accepted by owner; keys never given to workers |
-| 2026-12-22 | Mission scripts can run external code and write anywhere; no sandbox decided | High | Open, P0-11 |
+| 2026-12-22 | Mission scripts can run external code, write anywhere and read private files into their log | High | Sandbox decided (P0-11); open until P1-01 applies it |
 | 2026-12-22 | GMAT's dependency download script: no checksum step seen | Medium | Closed: not used; `scripts/fetch-deps` checks SHA-256 |
 
 ## Session log

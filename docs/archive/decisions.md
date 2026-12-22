@@ -16,3 +16,4 @@ Moved out of [progress-tracker.md](../progress-tracker.md), which keeps the newe
 | 2026-12-22 | Licence: Apache 2.0 | Owner; same as GMAT | CLAUDE.md, project structure |
 | 2026-12-22 | Public GitHub repository; one pull request per task, merged by the lead; at most 15 files a commit | Owner | CLAUDE.md, code standards, build plan |
 | 2026-12-22 | Subagents are Codex, `agy` or Haiku only, at most 5 at once; a tool out of usage hands over to the other, then Haiku | Owner | CLAUDE.md |
+| 2026-12-22 | `agy` may run Claude Sonnet 5.5 for hard tasks; Claude Code subagents stay Haiku only | Owner | CLAUDE.md |

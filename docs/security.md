@@ -17,7 +17,7 @@ Status: design. Nothing is built. Items marked v2 apply to the phone remote.
 
 **Trust boundaries:** app and engine host (the host never gets secrets); app and AI providers; app and MCP clients; app and files from elsewhere; (v2) app and phone.
 
-**Known limit:** the engine runs with the user's own rights. The pre-run check warns; it is not a sandbox. Until task P0-11 decides on an operating system sandbox, running an untrusted script is as risky as running a program.
+**Known limit:** until task P1-01 starts run hosts under the sandbox below, the engine runs with the user's own rights, and running an untrusted script is as risky as running a program. The pre-run check warns; the sandbox is what blocks.
 
 ## Authentication and device pairing
 
@@ -87,7 +87,48 @@ Not applicable: the app receives no webhooks.
 - Agent file actions stay inside the workspace.
 - Agent limits (proposed): 50 tool calls per turn, 10 minutes per agent run, visible token use.
 - Stop ends the reply and the runs it started.
-- P0-11 evaluates a macOS sandbox profile for run hosts.
+- Run hosts start under the macOS sandbox profile below.
+
+### Run host sandbox (decided in P0-11, 2026-12-22)
+
+The app starts every run host under a macOS sandbox profile, applied with `sandbox-exec` or the `sandbox_init` call it wraps. Apple marks both as deprecated. They work on the tested system. If a macOS release removes them, or once the app is signed, test App Sandbox as the replacement.
+
+```
+(version 1)
+(allow default)
+(deny network*)
+(deny appleevent-send)
+(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))
+(deny file-write*)
+(allow file-write* (subpath (param "RUN")) (literal "/dev/null") (literal "/dev/dtracehelper"))
+(deny process-exec*)
+(allow process-exec* (literal (param "HOST")))
+(deny file-read-data (subpath "/Users") (subpath "/Volumes"))
+(allow file-read-data (subpath (param "ENGINE")) (subpath (param "MISSION")) (subpath (param "RUN")))
+```
+
+Rules for the host:
+
+- Resolve every path through symbolic links first. `bin/GmatConsole` in a GMAT build is a link into the app bundle, and the profile must name the target.
+- Point `OUTPUT_PATH` and the log file into the run folder.
+- A host binary outside the engine folder needs its own folder in the allowed reads (not tested).
+- A mission that needs a file outside its folder gets that folder added only after the pre-run check lists it and the user agrees.
+- GMAT only warns when an `#Include` file cannot be read ("include file ... was not found"), then runs without it and reports success. Treat that warning as a load failure.
+
+Tested on 2026-12-22 with our native engine build:
+
+| Case | Result |
+| --- | --- |
+| Mission writes a report in the run folder | Completes |
+| Report path outside the run folder | Refused ("Cannot open report file") |
+| `#Include` of a file outside the mission folder | Not read. Without the profile, its line appears in the log |
+| Read a file or list a folder under `/Users` outside the three folders | Refused |
+| Start another program | Refused |
+| Open a TCP connection | Refused |
+| Inherited socket pair, the channel to the app | Works |
+| Keychain lookup | Fails with a parameter error. Reading a stored item was not tested |
+
+Not covered: CPU, memory and disk use, and reads outside `/Users` and `/Volumes`.
 
 ## Supply chain rules
 

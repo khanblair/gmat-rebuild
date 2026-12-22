@@ -49,7 +49,7 @@ Goal: features F1 to F4 and F10 to F12. Depends on: P0.
 
 | ID | Task | Done when |
 | --- | --- | --- |
-| P1-01 | Engine protocol and host supervision | Killing a host ends the run as `run-error`; app stays open |
+| P1-01 | Engine protocol and host supervision | Killing a host ends the run as `run-error`; app stays open; the host runs under the sandbox profile in `security.md` |
 | P1-02 | Action layer: mission, script, run, results | Every action has tests; agent and MCP tools are generated from it |
 | P1-03 | Run records and outcomes | A non-converging sample ends `not-converged` |
 | P1-04 | Main window, panels, theme | Matches `ui-tokens.md`; every control works by keyboard |
