@@ -6,7 +6,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -21,6 +21,7 @@ use futures::executor::block_on;
 
 use crate::config::{LaunchConfig, command_for_paths, resolve_paths};
 use crate::error::ClientError;
+use crate::keep_alive::SummaryChannel;
 use crate::supervisor::{ChildGuard, Supervisor, lock_unpoisoned, map_send_error};
 
 const HOST_OUTPUT_LOG: &str = "host-output.log";
@@ -74,6 +75,7 @@ pub(crate) struct SuperviseConfig {
     pub(crate) exit_grace_period: Duration,
     pub(crate) write_timeout: Duration,
     pub(crate) event_capacity: usize,
+    pub(crate) keep_alive: Option<Duration>,
 }
 
 impl From<&LaunchConfig> for SuperviseConfig {
@@ -83,6 +85,7 @@ impl From<&LaunchConfig> for SuperviseConfig {
             exit_grace_period: config.exit_grace_period,
             write_timeout: config.write_timeout,
             event_capacity: config.event_capacity,
+            keep_alive: config.keep_alive_after_end,
         }
     }
 }
@@ -93,7 +96,10 @@ impl From<&LaunchConfig> for SuperviseConfig {
 /// background without blocking.
 pub struct RunHost {
     pid: Option<u32>,
-    supervisor: Arc<Supervisor>,
+    pub(crate) supervisor: Arc<Supervisor>,
+    pub(crate) summaries: Arc<SummaryChannel>,
+    /// Keeps one summary request in flight at a time.
+    pub(crate) summary_gate: Mutex<()>,
 }
 
 impl RunHost {
@@ -142,6 +148,11 @@ impl RunHost {
     /// The watchdog is armed even if sending `stop` fails (for example, on a write
     /// timeout because the host stopped reading), provided the host has not ended.
     pub fn stop(&self) -> Result<(), ClientError> {
+        if self.summaries.is_kept_open() {
+            // The run already ended; stopping closes the kept host.
+            self.summaries.close(&self.supervisor);
+            return Ok(());
+        }
         if self.supervisor.is_ended() {
             return Err(ClientError::HostEnded);
         }
@@ -196,25 +207,55 @@ pub(crate) fn supervise(
     );
 
     let (tx, rx) = mpsc::channel(cfg.event_capacity);
+    let summaries = SummaryChannel::new(cfg.keep_alive);
     let reader_supervisor = Arc::clone(&supervisor);
+    let reader_summaries = Arc::clone(&summaries);
     let spawn_result = thread::Builder::new()
         .name("engine-host-reader".to_owned())
-        .spawn(move || read_loop(reader_stream, tx, &reader_supervisor));
+        .spawn(move || read_loop(reader_stream, tx, &reader_supervisor, &reader_summaries));
     if let Err(source) = spawn_result {
         supervisor.close_connection();
         supervisor.kill_and_reap_child();
         return Err(ClientError::Spawn(source));
     }
 
-    Ok((RunHost { pid, supervisor }, rx))
+    Ok((
+        RunHost {
+            pid,
+            supervisor,
+            summaries,
+            summary_gate: Mutex::new(()),
+        },
+        rx,
+    ))
 }
 
-fn read_loop(mut reader: UnixStream, mut tx: Sender<RunEvent>, supervisor: &Arc<Supervisor>) {
+fn read_loop(
+    mut reader: UnixStream,
+    mut tx: Sender<RunEvent>,
+    supervisor: &Arc<Supervisor>,
+    summaries: &Arc<SummaryChannel>,
+) {
+    let mut run_ended = false;
     loop {
-        match decode_frame(&mut reader) {
-            Ok(Some(HostFrame::End(end))) => {
-                finish_after_end(end, &mut tx, supervisor);
+        let decoded = decode_frame(&mut reader);
+        if run_ended {
+            if !read_after_end(decoded, supervisor, summaries) {
                 return;
+            }
+            continue;
+        }
+        match decoded {
+            Ok(Some(HostFrame::End(end))) => {
+                finish_after_end(end, &mut tx, supervisor, summaries);
+                if !summaries.enabled() {
+                    return;
+                }
+                run_ended = true;
+            }
+            // A summary part is an answer to a request, never a run event or a violation.
+            Ok(Some(frame @ HostFrame::Summary(_))) => {
+                summaries.route(frame);
             }
             Ok(Some(frame)) => {
                 let Some(event) = to_run_event(frame) else {
@@ -254,10 +295,36 @@ fn read_loop(mut reader: UnixStream, mut tx: Sender<RunEvent>, supervisor: &Arc<
     }
 }
 
-fn finish_after_end(end: EndFrame, tx: &mut Sender<RunEvent>, supervisor: &Arc<Supervisor>) {
+/// Reads after the run's `end` on a kept host. Only summary parts and the summary `end` are
+/// accepted. Anything else, or a closed socket, ends the reader without a run event, because the
+/// run has already reported its outcome. Returns true to keep reading.
+fn read_after_end(
+    decoded: Result<Option<HostFrame>, ProtocolError>,
+    supervisor: &Arc<Supervisor>,
+    summaries: &Arc<SummaryChannel>,
+) -> bool {
+    if let Ok(Some(frame @ (HostFrame::Summary(_) | HostFrame::End(_)))) = decoded
+        && summaries.route(frame)
+    {
+        return true;
+    }
+    summaries.close(supervisor);
+    false
+}
+
+fn finish_after_end(
+    end: EndFrame,
+    tx: &mut Sender<RunEvent>,
+    supervisor: &Arc<Supervisor>,
+    summaries: &Arc<SummaryChannel>,
+) {
     supervisor.mark_ended();
-    supervisor.close_connection();
-    Supervisor::spawn_graceful_reaper(supervisor);
+    if summaries.enabled() {
+        summaries.keep_open(supervisor);
+    } else {
+        supervisor.close_connection();
+        Supervisor::spawn_graceful_reaper(supervisor);
+    }
     let _ = block_on(tx.send(RunEvent::Ended(RunEnd::from_end_frame(end))));
 }
 
@@ -306,7 +373,7 @@ fn finish_disconnect(fallback: &str, tx: &mut Sender<RunEvent>, supervisor: &Arc
     let _ = block_on(tx.send(RunEvent::Ended(RunEnd::run_error(reason))));
 }
 
-/// Maps a frame to a run event. `None` for `check-result`, which has no run event.
+/// Maps a frame to a run event. `None` for `check-result` and `describe`, which have no run event.
 fn to_run_event(frame: HostFrame) -> Option<RunEvent> {
     Some(match frame {
         HostFrame::Ready(v) => RunEvent::Ready(v),
@@ -318,7 +385,12 @@ fn to_run_event(frame: HostFrame) -> Option<RunEvent> {
         HostFrame::PlotPoints(v) => RunEvent::PlotPoints(v),
         HostFrame::PlotEnd(v) => RunEvent::PlotEnd(v),
         HostFrame::End(v) => RunEvent::Ended(RunEnd::from_end_frame(v)),
-        HostFrame::CheckResult(_) => return None,
+        HostFrame::CheckResult(_)
+        | HostFrame::Describe(_)
+        | HostFrame::Summary(_)
+        | HostFrame::Sequence(_) => {
+            return None;
+        }
     })
 }
 

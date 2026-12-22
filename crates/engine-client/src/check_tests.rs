@@ -23,6 +23,7 @@ fn test_cfg() -> SuperviseConfig {
         exit_grace_period: Duration::from_secs(2),
         write_timeout: Duration::from_secs(2),
         event_capacity: 16,
+        keep_alive: None,
     }
 }
 

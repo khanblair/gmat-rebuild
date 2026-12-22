@@ -22,6 +22,7 @@ fn test_cfg(event_capacity: usize) -> SuperviseConfig {
         exit_grace_period: Duration::from_secs(2),
         write_timeout: Duration::from_secs(2),
         event_capacity,
+        keep_alive: None,
     }
 }
 

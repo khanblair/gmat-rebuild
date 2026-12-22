@@ -54,6 +54,9 @@ pub struct LaunchConfig {
     pub exit_grace_period: Duration,
     pub write_timeout: Duration,
     pub event_capacity: usize,
+    /// When set, the host and its socket stay open after `end` for command summaries,
+    /// closing after this much idle time. None (the default) closes them at `end`.
+    pub keep_alive_after_end: Option<Duration>,
 }
 
 impl LaunchConfig {
@@ -76,7 +79,16 @@ impl LaunchConfig {
             exit_grace_period: DEFAULT_EXIT_GRACE_PERIOD,
             write_timeout: DEFAULT_WRITE_TIMEOUT,
             event_capacity: DEFAULT_EVENT_CAPACITY,
+            keep_alive_after_end: None,
         }
+    }
+
+    /// Keeps the host open after `end` so command summaries can be asked, closing after `idle`
+    /// with no request. Off unless this is called.
+    #[must_use]
+    pub const fn with_keep_alive_after_end(mut self, idle: Duration) -> Self {
+        self.keep_alive_after_end = Some(idle);
+        self
     }
 
     /// Sets how long `stop` waits for an `end` frame before killing the host.

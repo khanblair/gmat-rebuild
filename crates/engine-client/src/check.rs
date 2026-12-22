@@ -43,7 +43,7 @@ pub enum CheckError {
 }
 
 /// One item from the reader thread: a decoded frame, a clean close, or a read error.
-type ReaderItem = Result<Option<HostFrame>, ProtocolError>;
+pub(crate) type ReaderItem = Result<Option<HostFrame>, ProtocolError>;
 
 /// Starts a sandboxed host, asks it for a pre-run check and returns the report.
 ///
@@ -120,7 +120,7 @@ pub(crate) fn supervise_check(
     await_report(&rx, &supervisor, deadline, time_limit)
 }
 
-fn read_frames(mut reader: UnixStream, tx: Sender<ReaderItem>) {
+pub(crate) fn read_frames(mut reader: UnixStream, tx: Sender<ReaderItem>) {
     loop {
         match decode_frame(&mut reader) {
             Ok(Some(frame)) => {
@@ -219,20 +219,20 @@ fn handle_item(
 }
 
 /// Records the host's exit reason, then closes the socket and reaps the child in the background.
-fn host_gone(supervisor: &Arc<Supervisor>, fallback: &str) -> CheckError {
+pub(crate) fn host_gone(supervisor: &Arc<Supervisor>, fallback: &str) -> CheckError {
     let reason = supervisor.disconnect_reason(fallback);
     finish_detached(supervisor);
     host_failed(reason)
 }
 
 /// Ends supervision after a complete exchange or a deliberate early return.
-fn finish_detached(supervisor: &Arc<Supervisor>) {
+pub(crate) fn finish_detached(supervisor: &Arc<Supervisor>) {
     supervisor.mark_ended();
     supervisor.close_connection();
     Supervisor::spawn_graceful_reaper(supervisor);
 }
 
-fn host_failed(reason: impl Into<String>) -> CheckError {
+pub(crate) fn host_failed(reason: impl Into<String>) -> CheckError {
     CheckError::HostFailed {
         reason: reason.into(),
     }
