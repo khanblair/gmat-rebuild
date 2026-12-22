@@ -46,6 +46,7 @@ mod output_wiring;
 #[cfg(test)]
 mod output_wiring_tests;
 mod panels;
+mod plots;
 mod provider_settings_store;
 #[cfg(test)]
 mod provider_settings_store_more_tests;
@@ -75,9 +76,14 @@ mod run_test_support;
 mod run_toolbar_tests;
 #[cfg(test)]
 mod run_wiring_tests;
+mod script_gate;
+#[cfg(test)]
+mod script_gate_tests;
 mod script_pane;
 #[cfg(test)]
 mod script_pane_tests;
+#[cfg(test)]
+mod script_safety_tests;
 mod script_wiring;
 mod shell;
 mod shell_agent_panel;

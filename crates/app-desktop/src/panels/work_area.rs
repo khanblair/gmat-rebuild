@@ -16,7 +16,7 @@ use ui::{
     tokens::CONTROL_HEIGHT,
 };
 
-use crate::{script_pane::ScriptPane, shell::MainWindow};
+use crate::{plots::PlotWorkspace, script_pane::ScriptPane, shell::MainWindow};
 
 /// Tabs shown in the center work area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,10 +120,11 @@ pub fn render_work_area(
 
     let report_viewer = view.report_viewer().cloned();
     let script = view.script_pane.clone();
+    let plots = view.plot_workspace().clone();
     let body = if wide {
-        render_wide_split(active_tab, report_viewer, script, cx).into_any_element()
+        render_wide_split(active_tab, report_viewer, script, plots, cx).into_any_element()
     } else {
-        render_tab_body(active_tab, report_viewer, script, cx).into_any_element()
+        render_tab_body(active_tab, report_viewer, script, plots, cx).into_any_element()
     };
 
     v_flex()
@@ -144,12 +145,15 @@ fn render_tab_body(
     active_tab: WorkTab,
     report_viewer: Option<Entity<ReportViewer>>,
     script: Entity<ScriptPane>,
+    plots: Entity<PlotWorkspace>,
     cx: &App,
 ) -> impl IntoElement {
     let content = if active_tab == WorkTab::Report {
         report_viewer.map(|viewer| viewer.into_any_element())
     } else if active_tab == WorkTab::Script {
         Some(script.into_any_element())
+    } else if active_tab == WorkTab::Plot {
+        Some(plots.into_any_element())
     } else {
         None
     }
@@ -169,6 +173,7 @@ fn render_wide_split(
     active_tab: WorkTab,
     report_viewer: Option<Entity<ReportViewer>>,
     script: Entity<ScriptPane>,
+    plots: Entity<PlotWorkspace>,
     cx: &App,
 ) -> impl IntoElement {
     let primary_tab = if active_tab == WorkTab::Plot {
@@ -177,7 +182,6 @@ fn render_wide_split(
         active_tab
     };
     let (left_title, left_desc) = primary_tab.placeholder();
-    let (right_title, right_desc) = WorkTab::Plot.placeholder();
     let left_body = if primary_tab == WorkTab::Report {
         report_viewer.map(|viewer| viewer.into_any_element())
     } else if primary_tab == WorkTab::Script {
@@ -208,12 +212,7 @@ fn render_wide_split(
                         .min_w_0()
                         .min_h_0()
                         .child(panel_header("Plot", None, cx))
-                        .child(div().flex_1().min_h_0().child(panel_placeholder(
-                            LucideIcon::Globe,
-                            right_title,
-                            right_desc,
-                            cx,
-                        ))),
+                        .child(div().flex_1().min_h_0().child(plots.into_any_element())),
                 ),
             ),
     )

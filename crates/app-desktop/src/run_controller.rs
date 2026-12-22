@@ -134,6 +134,13 @@ impl RunController {
         self.mission.as_ref().map(|m| m.display_name.as_str())
     }
 
+    /// The open mission's file on disk: its workspace joined with its relative path.
+    pub fn mission_file_path(&self) -> Option<std::path::PathBuf> {
+        self.mission
+            .as_ref()
+            .map(|m| m.workspace.join(&m.relative_path))
+    }
+
     /// Mission path relative to the workspace, as the script actions take it.
     pub fn mission_relative_path(&self) -> Option<&str> {
         self.mission.as_ref().map(|m| m.relative_path.as_str())

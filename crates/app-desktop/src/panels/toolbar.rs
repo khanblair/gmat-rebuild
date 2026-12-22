@@ -133,7 +133,7 @@ fn render_left_actions(
                 return;
             }
             match action {
-                RunToolbarAction::Run => this.start_run(cx),
+                RunToolbarAction::Run => this.run_from_toolbar(cx),
                 RunToolbarAction::Stop => this.stop_run(cx),
                 RunToolbarAction::Pause | RunToolbarAction::Resume => {
                     this.set_notice(action.notice(), cx);

@@ -117,7 +117,7 @@ impl MainWindow {
     }
 
     /// Opens the platform file dialog and loads the selected mission.
-    pub fn open_mission_dialog(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_mission_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.run_actions_blocked() {
             return;
         }
@@ -131,9 +131,11 @@ impl MainWindow {
             multiple: false,
             prompt: Some("Open mission".into()),
         });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let reply = receiver.await;
-            let _ = this.update(cx, |this, cx| this.handle_dialog_reply(reply, cx));
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.handle_dialog_reply(reply, window, cx)
+            });
         })
         .detach();
     }
@@ -141,6 +143,7 @@ impl MainWindow {
     fn handle_dialog_reply(
         &mut self,
         reply: Result<gpui_kit::Result<Option<Vec<PathBuf>>>, impl std::fmt::Display>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.run_actions_blocked() {
@@ -149,7 +152,7 @@ impl MainWindow {
         match reply {
             Ok(Ok(Some(mut paths))) => {
                 if let Some(path) = paths.pop() {
-                    self.open_mission(path, cx);
+                    self.request_open_mission(path, window, cx);
                 }
             }
             Ok(Ok(None)) | Err(_) => {}
@@ -165,8 +168,18 @@ impl MainWindow {
         if self.run_actions_blocked() {
             return;
         }
+        // The editor and the run controls must keep to one mission: unsaved text or a save in
+        // flight blocks the switch. The window asks the user first (`request_open_mission`).
+        if self.script_blocks_change(cx) {
+            self.set_notice(
+                "Save or discard the script before opening another mission.",
+                cx,
+            );
+            return;
+        }
         // A different mission ends the agent session and clears its conversation.
         self.agent_switch_mission(cx);
+        self.clear_plots(cx);
         let bg = cx.background_executor().clone();
         let Some(runner) = self.runner.as_mut() else {
             self.set_notice("Open mission is not available yet.", cx);
@@ -262,25 +275,38 @@ impl MainWindow {
         if self.run_actions_blocked() {
             return;
         }
+        let shown = self.runner.as_ref().and_then(|runner| {
+            Some((runner.mission_relative_path()?, runner.mission_file_path()?))
+        });
+        if !shown.is_some_and(|(path, file)| self.script_pane.read(cx).shows_mission(path, &file)) {
+            self.set_notice("Wait for the mission script to load before running.", cx);
+            return;
+        }
+        let (session, mission, epoch) = {
+            let Some(runner) = self.runner.as_mut() else {
+                self.set_notice("Run mission is not available yet.", cx);
+                return;
+            };
+            if runner.has_busy_run() || runner.op_task.is_some() {
+                return;
+            }
+            if let Some(blocked) = runner.blocked_reason() {
+                self.run_status = RunStatus::idle()
+                    .with_detail(blocked.clone())
+                    .with_run_blocked(blocked);
+                cx.notify();
+                return;
+            }
+            let (Some(session), Some(mission)) = (runner.session.clone(), runner.mission.clone())
+            else {
+                return;
+            };
+            (session, mission, runner.generation)
+        };
+        self.clear_plots(cx);
         let Some(runner) = self.runner.as_mut() else {
-            self.set_notice("Run mission is not available yet.", cx);
             return;
         };
-        if runner.has_busy_run() || runner.op_task.is_some() {
-            return;
-        }
-        if let Some(blocked) = runner.blocked_reason() {
-            self.run_status = RunStatus::idle()
-                .with_detail(blocked.clone())
-                .with_run_blocked(blocked);
-            cx.notify();
-            return;
-        }
-        let (Some(session), Some(mission)) = (runner.session.clone(), runner.mission.clone())
-        else {
-            return;
-        };
-        let epoch = runner.generation;
         let slot = StartSlot::spawn(session, mission.relative_path.clone());
         runner.starting_run = Some(Arc::clone(&slot));
         self.run_status = RunStatus::new(RunPhase::Queued);
@@ -338,7 +364,8 @@ impl MainWindow {
                 if outcome.stop_requested && !outcome.stop_sent {
                     self.dispatch_stop_call(epoch, run_id.clone(), cx);
                 }
-                self.start_poll_loop(epoch, run_id, cx);
+                self.start_poll_loop(epoch, run_id.clone(), cx);
+                self.start_plot_updates(&run_id, cx);
             }
             Err(err) => {
                 runner.active_run = None;
@@ -355,12 +382,16 @@ impl MainWindow {
     /// Points the window at a run the agent started. Returns `false` when it could not: no
     /// runner, or another run is still live. The caller can try again later.
     pub(crate) fn follow_agent_run(&mut self, run_id: String, cx: &mut Context<Self>) -> bool {
-        let Some(runner) = self.runner.as_mut() else {
+        let Some(runner) = self.runner.as_ref() else {
             return false;
         };
         if runner.has_busy_run() {
             return false;
         }
+        self.clear_plots(cx);
+        let Some(runner) = self.runner.as_mut() else {
+            return false;
+        };
         let mission_name = runner.mission_name().unwrap_or_default().to_owned();
         let epoch = runner.generation;
         runner.active_run = Some(ActiveRun {
@@ -372,7 +403,8 @@ impl MainWindow {
         });
         runner.status_message = Some("Running".to_owned());
         self.run_status = RunStatus::new(RunPhase::Queued);
-        self.start_poll_loop(epoch, run_id, cx);
+        self.start_poll_loop(epoch, run_id.clone(), cx);
+        self.start_plot_updates(&run_id, cx);
         cx.notify();
         true
     }

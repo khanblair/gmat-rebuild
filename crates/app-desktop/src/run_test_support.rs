@@ -316,6 +316,18 @@ pub(crate) fn open_window(
     pump_until(visual_cx, &shell, |view| {
         view.mission_name().is_some() && view.run_status().cleaned_run_blocked_reason().is_none()
     });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while visual_cx.update(|_, cx| {
+        shell.read(cx).script_pane.read(cx).state() != &crate::script_pane::PaneState::Ready
+    }) && !visual_cx.has_pending_prompt()
+    {
+        assert!(Instant::now() < deadline, "script did not load");
+        settle(visual_cx);
+        visual_cx
+            .executor()
+            .advance_clock(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(5));
+    }
     (shell, visual_cx)
 }
 

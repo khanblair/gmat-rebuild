@@ -8,6 +8,7 @@ use ui::components::{MessageListState, MessageRun, RunOutcome, RunPhase, RunStat
 
 use crate::run_config::{map_run_status, messages_from_record};
 use crate::run_controller::{POLL_INTERVAL, PollOutcome, read_poll_once};
+use crate::script_gate::AfterConfirm;
 use crate::shell::MainWindow;
 
 pub(crate) struct PollTarget {
@@ -143,6 +144,9 @@ impl MainWindow {
     /// Handles Cmd+Q (`Quit` action): stops any live, starting, or stopping run
     /// before closing the window and quitting the app.
     pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.confirm_script_change(AfterConfirm::Quit, window, cx) {
+            return;
+        }
         if self.runner.is_none() {
             cx.quit();
             return;
@@ -160,6 +164,10 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Unsaved script text is asked about first; Cancel leaves the agent and runs alone.
+        if !self.confirm_script_change(AfterConfirm::CloseWindow, window, cx) {
+            return false;
+        }
         // The agent stops on close, even when no run runner exists.
         self.agent_on_quit(cx);
         if self.runner.is_none() {
@@ -171,23 +179,28 @@ impl MainWindow {
     /// Handles app-level quit (`cx.on_app_quit` / `cx.shutdown()`) so quits that
     /// bypass the `Quit` action still wait for any live or starting run to stop.
     pub(crate) fn begin_app_quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        let recovery = self.script_pane.read(cx).recovery_snapshot(cx);
+        if let Some((path, mission, text)) = recovery
+            && let Err(error) = crate::script_pane::save_recovery(&path, &mission, &text)
+        {
+            eprintln!("Could not save script recovery: {error}");
+        }
         self.agent_on_quit(cx);
         let bg = cx.background_executor().clone();
-        let Some(runner) = self.runner.as_mut() else {
-            return Task::ready(());
-        };
-        runner.quit_after_close = true;
-        if runner.can_close_immediately() {
-            runner.close_ready = true;
-            return Task::ready(());
-        }
-        runner.close_in_progress = true;
-        runner.generation = runner.generation.wrapping_add(1);
-        let wait = runner.begin_stop_current(&bg);
-        self.run_status =
-            RunStatus::new(RunPhase::Stopping).with_detail("Stopping run before quitting.");
-        cx.notify();
-
+        let wait = self.runner.as_mut().and_then(|runner| {
+            runner.quit_after_close = true;
+            if runner.can_close_immediately() {
+                runner.close_ready = true;
+                return None;
+            }
+            runner.close_in_progress = true;
+            runner.generation = runner.generation.wrapping_add(1);
+            let wait = runner.begin_stop_current(&bg);
+            self.run_status =
+                RunStatus::new(RunPhase::Stopping).with_detail("Stopping run before quitting.");
+            cx.notify();
+            wait
+        });
         cx.spawn(async move |this, cx| {
             if let Some(wait) = wait {
                 let _ = wait.wait(&bg).await;

@@ -144,7 +144,7 @@ fn tool_call_rows_render_all_states_and_toggle_by_keyboard(cx: &mut TestAppConte
         let focus = row.read(cx).focus_handle().clone();
         focus.focus(window, cx);
     });
-    cx.simulate_keystrokes("enter");
+    press_key(cx, "enter");
     settle(cx);
 
     cx.update(|window, _| {

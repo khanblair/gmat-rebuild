@@ -19,6 +19,7 @@ use ui::{
     },
 };
 
+use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
 use crate::{
     actions::{
@@ -39,6 +40,7 @@ use crate::{
         toolbar::render_toolbar,
         work_area::{WorkTab, render_work_area},
     },
+    plots::PlotWorkspace,
     provider_settings_wiring::ProviderSettingsWiring,
     run_controller::RunController,
 };
@@ -68,6 +70,13 @@ pub struct MainWindow {
     pub(crate) message_list: Entity<MessageList>,
     pub(crate) report_viewer: Option<Entity<ReportViewer>>,
     pub(crate) script_pane: Entity<ScriptPane>,
+    pub(crate) plot_workspace: Entity<PlotWorkspace>,
+    /// What to do after a save the unsaved-text prompt asked for succeeds.
+    pub(crate) script_after_save: Option<AfterConfirm>,
+    pub(crate) script_prompt_open: bool,
+    /// The window this shell is shown in, kept from the last render. Controls with no window
+    /// argument use it to reach the window.
+    pub(crate) window_handle: Option<gpui_kit::AnyWindowHandle>,
     pub(crate) run_status: RunStatus,
     pub(crate) open_focus: FocusHandle,
     run_toolbar_focus: RunToolbarFocus,
@@ -106,14 +115,12 @@ impl MainWindow {
         let agent_panel = Self::build_agent_panel(tier, window, cx);
         let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
         let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
-        let agent_focus = agent_panel.read(cx).panel_focus().clone();
         let agent_panel_sub = cx.subscribe(&agent_panel, |this, _, event, cx| {
             this.on_agent_panel_event(event, cx);
             cx.emit(event.clone());
         });
         let provider_settings_sub = Self::subscribe_provider_close(&provider_settings, window, cx);
-        let work_focus = cx.focus_handle();
-        work_focus.focus(window, cx);
+        let work_focus = Self::initial_work_focus(window, cx);
         let (script_pane, script_sub) = Self::build_script_pane(window, cx);
         Self {
             left_visible: true,
@@ -125,13 +132,17 @@ impl MainWindow {
             last_tier: tier,
             left_focus: cx.focus_handle(),
             work_focus,
-            agent_focus,
+            agent_focus: agent_panel.read(cx).panel_focus().clone(),
             messages_focus: cx.focus_handle(),
             output_tree,
             output,
             message_list,
             report_viewer: None,
             script_pane,
+            plot_workspace: cx.new(PlotWorkspace::new),
+            script_after_save: None,
+            script_prompt_open: false,
+            window_handle: None,
             run_status: RunStatus::idle(),
             open_focus: cx.focus_handle(),
             run_toolbar_focus: RunToolbarFocus::new(cx),
@@ -153,6 +164,12 @@ impl MainWindow {
             _appearance_sub: appearance_sub,
             _script_sub: script_sub,
         }
+    }
+
+    fn initial_work_focus(window: &mut Window, cx: &mut Context<Self>) -> FocusHandle {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        focus
     }
 
     pub fn left_panel_open(&self) -> bool {
@@ -205,6 +222,10 @@ impl MainWindow {
 
     pub fn report_viewer(&self) -> Option<&Entity<ReportViewer>> {
         self.report_viewer.as_ref()
+    }
+
+    pub(crate) fn plot_workspace(&self) -> &Entity<PlotWorkspace> {
+        &self.plot_workspace
     }
 
     pub fn run_status(&self) -> &RunStatus {
@@ -425,6 +446,7 @@ impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         self.last_tier = tier;
+        self.window_handle = Some(window.window_handle());
         let bg = cx.theme().background;
         let fg = cx.theme().foreground;
 
@@ -439,7 +461,9 @@ impl Render for MainWindow {
             .text_color(fg)
             .on_action(cx.listener(|this, _: &Quit, w, cx| this.request_quit(w, cx)))
             .on_action(cx.listener(|this, _: &OpenMission, w, cx| this.open_mission_dialog(w, cx)))
-            .on_action(cx.listener(|this, _: &RunMission, _, cx| this.start_run(cx)))
+            .on_action(
+                cx.listener(|this, _: &RunMission, window, cx| this.run_from_window(window, cx)),
+            )
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.stop_run(cx)))
             .on_action(
                 cx.listener(|this, _: &ToggleLeftPanel, w, cx| this.toggle_left_panel(w, cx)),
