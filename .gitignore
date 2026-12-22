@@ -1,6 +1,7 @@
 # Build output
 target/
 build/
+dist/
 
 # Downloads and third-party source, fetched by script
 .cache/

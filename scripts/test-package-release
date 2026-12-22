@@ -1,0 +1,59 @@
+#!/bin/sh
+
+set -eu
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+package_script="$repo_root/scripts/package-release"
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/gmat-rebuild-package.XXXXXX")
+trap 'rm -rf "$tmp_dir"' EXIT
+export CARGO_NET_OFFLINE=true
+
+fail()
+{
+    echo "test-package-release: $*" >&2
+    exit 1
+}
+
+package_id=$(cargo pkgid -p app-cli)
+case $package_id in
+    *@*) version=${package_id##*@} ;;
+    *) version=${package_id##*#} ;;
+esac
+archive_name="gmat-rebuild-${version}-macos-arm64.tar.gz"
+archive_path="$repo_root/dist/$archive_name"
+
+if ! sh "$package_script" > "$tmp_dir/package-version"; then
+    fail "package script failed"
+fi
+grep -Fx "$version" "$tmp_dir/package-version" >/dev/null || fail "package script did not print ${version}"
+
+[ -f "$archive_path" ] || fail "archive was not created"
+[ -f "$repo_root/dist/SHA256SUMS" ] || fail "SHA256SUMS was not created"
+
+tar -tzf "$archive_path" > "$tmp_dir/archive-files"
+for file in app-cli LICENSE NOTICE README.md; do
+    grep -Fx "$file" "$tmp_dir/archive-files" >/dev/null || fail "archive is missing ${file}"
+done
+[ "$(grep -c . "$tmp_dir/archive-files")" -eq 4 ] || fail "archive contains unexpected files"
+
+(
+    cd "$repo_root/dist"
+    shasum -a 256 -c SHA256SUMS
+) || fail "checksum verification failed"
+
+mkdir -p "$tmp_dir/extracted"
+tar -xzf "$archive_path" -C "$tmp_dir/extracted"
+version_output=$("$tmp_dir/extracted/app-cli" --version)
+[ "$version_output" = "app-cli ${version}" ] || fail "packaged binary printed: ${version_output}"
+
+wrong_tag="v${version}-wrong"
+if sh "$package_script" --tag "$wrong_tag" > "$tmp_dir/wrong-tag-output" 2> "$tmp_dir/wrong-tag-error"; then
+    fail "wrong tag was accepted"
+fi
+
+echo "package release checks passed for ${version}"

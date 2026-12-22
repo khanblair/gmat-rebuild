@@ -1,0 +1,49 @@
+#!/bin/sh
+
+set -eu
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+
+tag=
+if [ "$#" -eq 2 ] && [ "$1" = "--tag" ]; then
+    tag=$2
+elif [ "$#" -ne 0 ]; then
+    echo "usage: scripts/package-release [--tag <tag>]" >&2
+    exit 2
+fi
+
+package_id=$(cargo pkgid -p app-cli)
+case $package_id in
+    *@*) version=${package_id##*@} ;;
+    *) version=${package_id##*#} ;;
+esac
+archive_name="gmat-rebuild-${version}-macos-arm64.tar.gz"
+dist_dir="$repo_root/dist"
+binary_dir="$repo_root/target/aarch64-apple-darwin/release"
+
+if [ -n "$tag" ] && [ "$tag" != "v${version}" ]; then
+    echo "tag must be v${version}, got ${tag}" >&2
+    exit 1
+fi
+
+(
+    cd "$repo_root"
+    cargo build --release --locked --target aarch64-apple-darwin -p app-cli
+)
+
+mkdir -p "$dist_dir"
+tar -czf "$dist_dir/$archive_name" \
+    -C "$binary_dir" app-cli \
+    -C "$repo_root" LICENSE NOTICE README.md
+
+(
+    cd "$dist_dir"
+    shasum -a 256 "$archive_name" > SHA256SUMS
+)
+
+printf '%s\n' "$version"
