@@ -4,15 +4,28 @@
 
 mod action_dispatch;
 mod action_fs;
+mod action_pending;
+mod action_results;
+mod action_results_types;
+mod action_run;
+mod action_run_types;
+mod action_schemas;
 mod action_search;
 mod action_types;
 pub mod actions;
+mod arg_digest;
 mod atomic_write;
 pub mod audit;
 mod audit_rotation;
+mod dir_handle;
 pub mod permissions;
+pub mod run_check;
+mod run_follow;
+pub mod run_registry;
 pub mod run_store;
+mod run_store_io;
 pub mod runs;
+pub mod safe_file;
 pub mod script_facts;
 pub mod undo;
 mod workspace_guard;

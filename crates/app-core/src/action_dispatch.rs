@@ -12,16 +12,21 @@ use crate::action_fs::{
     PlannedWrite, prepare_mission_new, prepare_script_edit, run_mission_open, run_script_read,
     validate_mission_path,
 };
+pub(crate) use crate::action_pending::StoredRequest;
+use crate::action_run::{RunHandles, prepare_start, prepare_stop, run_files, run_status};
 use crate::action_search::run_script_search;
 use crate::action_types::{
-    ActionDef, ActionError, ActionKind, ActionOutput, CallOutcome, MAX_AUDIT_NAME_CHARS,
-    MAX_PENDING_REQUESTS, ParsedArgs, PendingRequest, PendingSummary, find_action,
+    ActionDef, ActionError, ActionKind, ActionOutput, CallOutcome, MAX_ARG_BYTES,
+    MAX_AUDIT_NAME_CHARS, MAX_PENDING_REQUESTS, ParsedArgs, PendingRequest, PendingSummary,
+    find_action,
 };
+use crate::arg_digest::streamed_json_digest;
 use crate::audit::{Actor, ArgumentDigest, AuditEvent, AuditLog, AuditResult};
 use crate::permissions::{
     ActionApproval, Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances,
     decide,
 };
+use crate::run_check::{CheckedStart, RunFinding};
 use crate::undo::{UndoStack, UndoStep};
 
 pub(crate) struct AuditCtx<'a> {
@@ -35,25 +40,19 @@ pub(crate) struct StoredPending {
     pub(crate) risk: RiskClass,
     pub(crate) action: String,
     pub(crate) arg_digest: ArgumentDigest,
-    pub(crate) planned: PlannedWrite,
+    pub(crate) request: StoredRequest,
 }
 
 impl StoredPending {
     pub(crate) fn view(&self, id: &str) -> PendingRequest {
-        PendingRequest {
-            id: id.to_string(),
-            action: self.action.clone(),
-            path: self.planned.path.relative.clone(),
-            before: self.planned.before_text.clone(),
-            after: self.planned.after_text.clone(),
-        }
+        self.request.view(id, &self.action)
     }
 
     pub(crate) fn summary(&self, id: &str) -> PendingSummary {
         PendingSummary {
             id: id.to_string(),
             action: self.action.clone(),
-            path: self.planned.path.relative.clone(),
+            path: self.request.path(),
         }
     }
 
@@ -121,6 +120,31 @@ impl SessionState {
         }
         Ok(planned.to_output())
     }
+}
+
+/// Digest of a call's arguments. Size is checked first, and an oversized call
+/// gets one audit line that hashes the whole value.
+pub(crate) fn args_digest(
+    state: &SessionState,
+    actor: Actor,
+    name_or_tool: &str,
+    args: &Value,
+) -> Result<ArgumentDigest, ActionError> {
+    let Some(bytes) = bounded_json_bytes(args, MAX_ARG_BYTES) else {
+        let name = audit_action_name(name_or_tool);
+        // Hashed in full, so two different oversized values get different digests.
+        let digest = streamed_json_digest(args);
+        let ctx = AuditCtx {
+            actor,
+            action: &name,
+            arg_digest: &digest,
+        };
+        state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;
+        return Err(ActionError::ArgumentsTooLarge {
+            limit: MAX_ARG_BYTES,
+        });
+    };
+    Ok(ArgumentDigest::of_bytes(&bytes))
 }
 
 pub(crate) fn validate_call(
@@ -210,13 +234,27 @@ pub(crate) fn authorize_approval(
     Ok(())
 }
 
+/// The caller's identity and the action it asked for, as `handle_ask` needs them.
+pub(crate) struct AskCall {
+    pub(crate) actor: Actor,
+    pub(crate) def: &'static ActionDef,
+    pub(crate) arg_digest: ArgumentDigest,
+    /// The pre-run check of a run start. Its risk class is the request's.
+    pub(crate) checked: Option<CheckedStart>,
+}
+
 pub(crate) fn handle_ask(
     state: &mut SessionState,
-    actor: Actor,
-    def: &'static ActionDef,
+    runs: &RunHandles,
+    call: AskCall,
     parsed: ParsedArgs,
-    arg_digest: ArgumentDigest,
 ) -> Result<CallOutcome, ActionError> {
+    let AskCall {
+        actor,
+        def,
+        arg_digest,
+        checked,
+    } = call;
     let ctx = AuditCtx {
         actor,
         action: def.name,
@@ -229,22 +267,35 @@ pub(crate) fn handle_ask(
         });
     }
     let workspace = state.undo.workspace_root().to_path_buf();
-    let planned = match prepare_write(&workspace, parsed) {
-        Ok(planned) => planned,
-        Err(err) => {
-            state.record_audit(&ctx, Decision::Ask, AuditResult::Failed)?;
-            return Err(err);
+    let (risk, request) = match checked {
+        Some(checked) => {
+            let files = run_files(&workspace, &checked.inspection);
+            (
+                checked.risk,
+                StoredRequest::RunStart {
+                    inspection: checked.inspection,
+                    files,
+                    findings: checked.findings,
+                },
+            )
         }
+        None => match prepare_request(&workspace, runs, parsed) {
+            Ok(request) => (def.risk, request),
+            Err(err) => {
+                state.record_audit(&ctx, Decision::Ask, AuditResult::Failed)?;
+                return Err(err);
+            }
+        },
     };
     state.record_audit(&ctx, Decision::Ask, AuditResult::PendingApproval)?;
     let id = format!("req-{}", state.next_request_id);
     state.next_request_id += 1;
     let stored = StoredPending {
         actor,
-        risk: def.risk,
+        risk,
         action: def.name.to_string(),
         arg_digest,
-        planned,
+        request,
     };
     let request = stored.summary(&id);
     state.pending.insert(id, stored);
@@ -255,6 +306,7 @@ pub(crate) fn handle_allow(
     state: &mut SessionState,
     ctx: &AuditCtx<'_>,
     parsed: ParsedArgs,
+    runs: &RunHandles,
 ) -> Result<CallOutcome, ActionError> {
     state.audit.ensure_writable()?;
     let workspace = state.undo.workspace_root().to_path_buf();
@@ -277,8 +329,50 @@ pub(crate) fn handle_allow(
         ParsedArgs::ScriptSearch(a) => {
             run_audited_read(state, ctx, || run_script_search(&workspace, &a))
         }
+        ParsedArgs::RunStatus(a) => run_audited_read(state, ctx, || run_status(runs, &a.run_id)),
+        // The caller sends run start and stop through `run_direct`, which
+        // releases the session lock before the registry call.
+        ParsedArgs::RunStart(_)
+        | ParsedArgs::RunStop(_)
+        | ParsedArgs::RunList(_)
+        | ParsedArgs::ResultsList(_)
+        | ParsedArgs::ResultsRead(_) => Err(ActionError::InvalidArguments {
+            action: ctx.action.to_string(),
+            message: "this action is not handled here".to_string(),
+        }),
     }?;
     Ok(CallOutcome::Completed { output })
+}
+
+/// Turns a call that needs approval into the request stored until approval.
+fn prepare_request(
+    workspace: &Path,
+    runs: &RunHandles,
+    parsed: ParsedArgs,
+) -> Result<StoredRequest, ActionError> {
+    match parsed {
+        ParsedArgs::RunStart(a) => {
+            // Not reached for a start that went through the pre-run check. Kept
+            // as a fallback that asks, with a finding, rather than trusting it.
+            let inspection = prepare_start(runs, &a.path)?;
+            let files = run_files(workspace, &inspection);
+            let findings = vec![RunFinding {
+                kind: "not-checked".to_string(),
+                name: a.path,
+                location: String::new(),
+            }];
+            Ok(StoredRequest::RunStart {
+                inspection,
+                files,
+                findings,
+            })
+        }
+        ParsedArgs::RunStop(a) => {
+            prepare_stop(runs, &a.run_id)?;
+            Ok(StoredRequest::RunStop { run_id: a.run_id })
+        }
+        other => prepare_write(workspace, other).map(StoredRequest::Write),
+    }
 }
 
 pub(crate) fn prepare_write(
@@ -302,6 +396,12 @@ pub(crate) fn parse_args(def: &'static ActionDef, args: Value) -> Result<ParsedA
         ActionKind::ScriptRead => decode_args(def.name, args).map(ParsedArgs::ScriptRead),
         ActionKind::ScriptEdit => decode_args(def.name, args).map(ParsedArgs::ScriptEdit),
         ActionKind::ScriptSearch => decode_args(def.name, args).map(ParsedArgs::ScriptSearch),
+        ActionKind::RunStart => decode_args(def.name, args).map(ParsedArgs::RunStart),
+        ActionKind::RunStop => decode_args(def.name, args).map(ParsedArgs::RunStop),
+        ActionKind::RunStatus => decode_args(def.name, args).map(ParsedArgs::RunStatus),
+        ActionKind::RunList => decode_args(def.name, args).map(ParsedArgs::RunList),
+        ActionKind::ResultsList => decode_args(def.name, args).map(ParsedArgs::ResultsList),
+        ActionKind::ResultsRead => decode_args(def.name, args).map(ParsedArgs::ResultsRead),
     }
 }
 

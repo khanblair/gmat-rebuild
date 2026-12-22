@@ -4,11 +4,25 @@ use std::io;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use thiserror::Error;
 
+use crate::action_results_types::{
+    ResultsListArgs, ResultsListOutput, ResultsReadArgs, ResultsReadOutput, RunListArgs,
+    RunListOutput, results_list_schema, results_read_schema, run_list_schema,
+};
+use crate::action_run_types::{
+    RunStartArgs, RunStatusArgs, RunStopArgs, run_start_schema, run_status_schema, run_stop_schema,
+};
+use crate::action_schemas::{
+    mission_new_schema, mission_open_schema, script_edit_schema, script_read_schema,
+    script_search_schema,
+};
 use crate::audit::AuditError;
 use crate::permissions::{Decision, PermissionError, RiskClass};
+use crate::run_registry::RunRegistryError;
+use crate::runs::RunRecord;
+use crate::safe_file::SafeFileError;
 use crate::undo::UndoError;
 
 /// Maximum allowed size of a mission script file (2 MiB).
@@ -42,6 +56,12 @@ pub enum ActionKind {
     ScriptRead,
     ScriptEdit,
     ScriptSearch,
+    RunStart,
+    RunStop,
+    RunStatus,
+    RunList,
+    ResultsList,
+    ResultsRead,
 }
 
 /// Static table entry describing one action.
@@ -118,6 +138,54 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
         risk: RiskClass::Read,
         schema_fn: script_search_schema,
     },
+    ActionDef {
+        kind: ActionKind::RunStart,
+        name: "run.start",
+        tool_name: "run_start",
+        description: "Start a run of a mission file in the workspace. Needs approval.",
+        risk: RiskClass::External,
+        schema_fn: run_start_schema,
+    },
+    ActionDef {
+        kind: ActionKind::RunStop,
+        name: "run.stop",
+        tool_name: "run_stop",
+        description: "Stop a live run by its run id.",
+        risk: RiskClass::Edit,
+        schema_fn: run_stop_schema,
+    },
+    ActionDef {
+        kind: ActionKind::RunStatus,
+        name: "run.status",
+        tool_name: "run_status",
+        description: "Read the stored or live record of a run by its run id.",
+        risk: RiskClass::Read,
+        schema_fn: run_status_schema,
+    },
+    ActionDef {
+        kind: ActionKind::RunList,
+        name: "run.list",
+        tool_name: "run_list",
+        description: "List recent runs, newest first, with their state, outcome and live flag.",
+        risk: RiskClass::Read,
+        schema_fn: run_list_schema,
+    },
+    ActionDef {
+        kind: ActionKind::ResultsList,
+        name: "results.list",
+        tool_name: "results_list",
+        description: "List the files a run wrote to its output folder, with the run's outcome.",
+        risk: RiskClass::Read,
+        schema_fn: results_list_schema,
+    },
+    ActionDef {
+        kind: ActionKind::ResultsRead,
+        name: "results.read",
+        tool_name: "results_read",
+        description: "Read one page of a file from a run's output folder, with the run's outcome.",
+        risk: RiskClass::Read,
+        schema_fn: results_read_schema,
+    },
 ];
 
 /// Returns all registered actions with their JSON Schemas.
@@ -178,16 +246,30 @@ pub(crate) enum ParsedArgs {
     ScriptRead(ScriptReadArgs),
     ScriptEdit(ScriptEditArgs),
     ScriptSearch(ScriptSearchArgs),
+    RunStart(RunStartArgs),
+    RunStop(RunStopArgs),
+    RunStatus(RunStatusArgs),
+    RunList(RunListArgs),
+    ResultsList(ResultsListArgs),
+    ResultsRead(ResultsReadArgs),
 }
 
 impl ParsedArgs {
+    /// The workspace path of the call, if it has one. A results path is
+    /// relative to a run's output folder, so it is not one.
     pub(crate) fn path(&self) -> Option<&str> {
         match self {
             Self::MissionNew(a) => Some(&a.path),
             Self::MissionOpen(a) => Some(&a.path),
             Self::ScriptRead(a) => Some(&a.path),
             Self::ScriptEdit(a) => Some(&a.path),
-            Self::ScriptSearch(_) => None,
+            Self::RunStart(a) => Some(&a.path),
+            Self::ScriptSearch(_)
+            | Self::RunStop(_)
+            | Self::RunStatus(_)
+            | Self::RunList(_)
+            | Self::ResultsList(_)
+            | Self::ResultsRead(_) => None,
         }
     }
 }
@@ -204,7 +286,9 @@ pub struct SearchMatch {
 }
 
 /// Typed result produced by a completed action.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+///
+/// Not `Eq`: `RunRecord` derives only `PartialEq`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum ActionOutput {
     MissionNew {
@@ -236,9 +320,28 @@ pub enum ActionOutput {
         matches: Vec<SearchMatch>,
         truncated: bool,
     },
+    RunStart {
+        run_id: String,
+    },
+    RunStop {
+        run_id: String,
+    },
+    RunStatus {
+        record: Box<RunRecord>,
+        live: bool,
+        follow_error: Option<String>,
+    },
+    RunList(RunListOutput),
+    ResultsList(ResultsListOutput),
+    ResultsRead(ResultsReadOutput),
 }
 
 /// Request returned to the caller when an action needs user approval.
+///
+/// `before` and `after` are empty unless the request writes a file. For a run
+/// start, `files` lists the mission and its includes, and `findings` lists why
+/// the run is not `edit` (empty when it is). `note` says what the approval
+/// does not cover.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingRequest {
     pub id: String,
@@ -246,6 +349,13 @@ pub struct PendingRequest {
     pub path: String,
     pub before: String,
     pub after: String,
+    /// True when approving this request changes a file in the workspace.
+    pub changes_files: bool,
+    pub files: Vec<String>,
+    /// Pre-run check findings that made a run start `external`, capped in number and length.
+    #[serde(default)]
+    pub findings: Vec<crate::run_check::RunFinding>,
+    pub note: Option<String>,
 }
 
 /// Agent-facing view of a pending request. It carries no file text; the app
@@ -258,7 +368,7 @@ pub struct PendingSummary {
 }
 
 /// Outcome of calling an action through an agent or MCP handle.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum CallOutcome {
     Completed { output: ActionOutput },
@@ -322,70 +432,21 @@ pub enum ActionError {
     Audit(#[from] AuditError),
     #[error(transparent)]
     Undo(#[from] UndoError),
+    #[error(transparent)]
+    SafeFile(#[from] SafeFileError),
     #[error("action I/O error at {path}: {source}")]
     Io {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
+    /// Boxed because a run error can hold an `ActionError` (through `RunStoreError`).
+    #[error(transparent)]
+    Run(Box<RunRegistryError>),
 }
 
-fn mission_new_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "path": { "type": "string", "description": "Workspace-relative path ending in .script or .gmf." },
-            "content": { "type": "string", "description": "Optional initial script text." }
-        },
-        "required": ["path"],
-        "additionalProperties": false
-    })
-}
-
-fn mission_open_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "path": { "type": "string", "description": "Workspace-relative path ending in .script or .gmf." }
-        },
-        "required": ["path"],
-        "additionalProperties": false
-    })
-}
-
-fn script_read_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "path": { "type": "string", "description": "Workspace-relative path ending in .script or .gmf." },
-            "first_line": { "type": "integer", "minimum": 1, "description": "1-based first line to read." },
-            "line_count": { "type": "integer", "minimum": 0, "maximum": MAX_READ_LINES, "description": "Maximum lines to return (at most 2000)." }
-        },
-        "required": ["path"],
-        "additionalProperties": false
-    })
-}
-
-fn script_edit_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "path": { "type": "string", "description": "Workspace-relative path ending in .script or .gmf." },
-            "old_text": { "type": "string", "description": "Exact text to replace. Must appear once." },
-            "new_text": { "type": "string", "description": "Replacement text." }
-        },
-        "required": ["path", "old_text", "new_text"],
-        "additionalProperties": false
-    })
-}
-
-fn script_search_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "query": { "type": "string", "description": "Plain text to find in mission files." }
-        },
-        "required": ["query"],
-        "additionalProperties": false
-    })
+impl From<RunRegistryError> for ActionError {
+    fn from(error: RunRegistryError) -> Self {
+        Self::Run(Box::new(error))
+    }
 }

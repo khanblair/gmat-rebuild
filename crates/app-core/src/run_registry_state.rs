@@ -1,0 +1,195 @@
+//! Shared state of a run registry: run slots, live runs, follow threads, and
+//! the guards that release them. Only `RunRegistry` values keep the owner
+//! guard alive, so follow threads never stop their own registry.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::thread::JoinHandle;
+
+use super::registry_host::RunControl;
+use crate::run_store::RunStore;
+use crate::runs::RunTracker;
+
+/// Most runs that may be live or reserved at once.
+pub(crate) const MAX_LIVE_RUNS: usize = 4;
+
+/// The tracker and host handle of one live run.
+pub(crate) struct LiveRun {
+    pub(crate) tracker: Arc<Mutex<RunTracker>>,
+    pub(crate) control: Mutex<Option<Arc<dyn RunControl>>>,
+    pub(crate) stop_requested: Mutex<bool>,
+}
+
+/// State shared by a registry and its follow threads.
+pub(crate) struct RegistryInner<L> {
+    pub(crate) store: Arc<RunStore>,
+    pub(crate) launcher: L,
+    pub(crate) host_binary: Option<PathBuf>,
+    pub(crate) engine_dir: Option<PathBuf>,
+    slots: Mutex<usize>,
+    pub(crate) live: Mutex<HashMap<String, Arc<LiveRun>>>,
+    pub(crate) threads: Mutex<HashMap<String, JoinHandle<()>>>,
+    pub(crate) follow_errors: Mutex<HashMap<String, String>>,
+}
+
+impl<L> RegistryInner<L> {
+    pub(crate) fn new(
+        store: Arc<RunStore>,
+        host_binary: Option<PathBuf>,
+        engine_dir: Option<PathBuf>,
+        launcher: L,
+    ) -> Self {
+        Self {
+            store,
+            launcher,
+            host_binary,
+            engine_dir,
+            slots: Mutex::new(0),
+            live: Mutex::new(HashMap::new()),
+            threads: Mutex::new(HashMap::new()),
+            follow_errors: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Takes one slot, or returns `None` when all are in use.
+    pub(crate) fn reserve_slot(self: &Arc<Self>) -> Option<RunSlot<L>> {
+        let mut slots = lock(&self.slots);
+        if *slots >= MAX_LIVE_RUNS {
+            return None;
+        }
+        *slots += 1;
+        Some(RunSlot {
+            inner: Arc::downgrade(self),
+            consumed: false,
+        })
+    }
+
+    pub(crate) fn release_slot(&self) {
+        let mut slots = lock(&self.slots);
+        *slots = slots.saturating_sub(1);
+    }
+
+    pub(crate) fn record_follow_error(&self, id: &str, error: String) {
+        lock(&self.follow_errors).insert(id.to_string(), error);
+    }
+
+    /// Removes a live run and frees its slot. Does nothing for an unknown id,
+    /// so a slot is never released twice.
+    pub(crate) fn finish(&self, id: &str) {
+        if lock(&self.live).remove(id).is_some() {
+            self.release_slot();
+        }
+    }
+
+    /// Joins the follow threads that have already ended. Never waits on a
+    /// running thread.
+    pub(crate) fn join_finished_threads(&self) {
+        let finished: Vec<JoinHandle<()>> = {
+            let mut threads = lock(&self.threads);
+            let ids: Vec<String> = threads
+                .iter()
+                .filter(|(_, handle)| handle.is_finished())
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.iter().filter_map(|id| threads.remove(id)).collect()
+        };
+        for handle in finished {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Held only by `RunRegistry` values. When the last one drops, every live run
+/// is stopped and every follow thread is joined.
+pub(crate) struct RegistryOwner<L> {
+    pub(crate) inner: Arc<RegistryInner<L>>,
+}
+
+impl<L> Drop for RegistryOwner<L> {
+    fn drop(&mut self) {
+        let live_runs: Vec<Arc<LiveRun>> = lock(&self.inner.live).values().cloned().collect();
+        for live in &live_runs {
+            mark_drop_stop(live);
+            stop_live_control(Some(live));
+        }
+        let threads = std::mem::take(&mut *lock(&self.inner.threads));
+        for (_, thread) in threads {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// A reserved run slot. Dropping it before it is used releases the slot.
+pub struct RunSlot<L> {
+    inner: Weak<RegistryInner<L>>,
+    consumed: bool,
+}
+
+impl<L> RunSlot<L> {
+    /// True when this slot was reserved by `inner`.
+    pub(crate) fn belongs_to(&self, inner: &Arc<RegistryInner<L>>) -> bool {
+        std::ptr::eq(self.inner.as_ptr(), Arc::as_ptr(inner))
+    }
+
+    /// Marks the slot as used by a run. The run then owns the release.
+    pub(crate) fn consume(&mut self) {
+        self.consumed = true;
+    }
+}
+
+impl<L> Drop for RunSlot<L> {
+    fn drop(&mut self) {
+        if self.consumed {
+            return;
+        }
+        if let Some(inner) = self.inner.upgrade() {
+            inner.release_slot();
+        }
+    }
+}
+
+/// Ends a live run when its follow thread exits, including by panic.
+pub(crate) struct FollowExit<L> {
+    inner: Weak<RegistryInner<L>>,
+    id: String,
+}
+
+impl<L> FollowExit<L> {
+    pub(crate) fn new(inner: Weak<RegistryInner<L>>, id: String) -> Self {
+        Self { inner, id }
+    }
+}
+
+impl<L> Drop for FollowExit<L> {
+    fn drop(&mut self) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.finish(&self.id);
+        }
+    }
+}
+
+pub(crate) fn install_control(live: &LiveRun, control: Arc<dyn RunControl>) -> bool {
+    *lock(&live.control) = Some(control);
+    *lock(&live.stop_requested)
+}
+
+pub(crate) fn stop_live_control(live: Option<&LiveRun>) {
+    let Some(live) = live else { return };
+    let Some(control) = lock(&live.control).clone() else {
+        return;
+    };
+    let _ = control.stop();
+}
+
+pub(crate) fn mark_drop_stop(live: &LiveRun) {
+    lock(&live.tracker).request_stop();
+    let no_control = lock(&live.control).is_none();
+    if no_control {
+        *lock(&live.stop_requested) = true;
+    }
+}
+
+pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}

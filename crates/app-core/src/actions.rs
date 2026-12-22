@@ -7,13 +7,16 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use serde_json::Value;
 
 use crate::action_dispatch::{
-    AuditCtx, SessionState, audit_action_name, authorize_approval, bounded_json_bytes,
-    handle_allow, handle_ask, mode_label, parse_args, validate_call,
+    AskCall, AuditCtx, SessionState, StoredRequest, args_digest, authorize_approval,
+    bounded_json_bytes, digest_json, handle_allow, handle_ask, mode_label, parse_args,
+    validate_call,
 };
 use crate::action_fs::{
-    prepare_mission_new, prepare_script_edit, run_mission_open, run_script_read,
+    PlannedWrite, prepare_mission_new, prepare_script_edit, run_mission_open, run_script_read,
     validate_mission_path,
 };
+use crate::action_results::{read_action, read_action_audited};
+use crate::action_run::{RunHandles, RunWork, check_start, run_direct, run_status, run_work};
 use crate::action_search::run_script_search;
 pub use crate::action_types::{
     ActionError, ActionOutput, ActionSpec, CallOutcome, MAX_ARG_BYTES, MAX_FILE_BYTES,
@@ -27,14 +30,25 @@ use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, Audi
 use crate::permissions::{
     Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances, decide,
 };
+use crate::run_check::{CheckedStart, EngineRunChecker, RunChecker};
+use crate::run_registry::{EngineRunLauncher, RunLauncher, RunRegistry, RunRegistryError};
+use crate::run_store::RunStore;
 pub use crate::undo::{MAX_UNDO_BYTES, MAX_UNDO_STEPS};
 use crate::undo::{UndoStack, UndoStep};
 pub use crate::workspace_guard::check_workspace_root;
 use crate::workspace_guard::home_folder;
 
 /// App-owned session that controls permission mode, approvals, undo and user actions.
+///
+/// The run registry sits outside the state lock, so a run start or stop
+/// never blocks other actions.
 pub struct ActionSession {
     state: Arc<Mutex<SessionState>>,
+    runs: RunHandles,
+    store: Arc<RunStore>,
+    launcher: Arc<dyn RunLauncher>,
+    checker: Arc<dyn RunChecker>,
+    engine: Option<(PathBuf, PathBuf)>,
 }
 
 impl ActionSession {
@@ -44,7 +58,12 @@ impl ActionSession {
     ) -> Result<Self, ActionError> {
         let undo = UndoStack::new(workspace_root)?;
         check_workspace_root(undo.workspace_root(), home_folder().as_deref())?;
-        Ok(Self {
+        let store = RunStore::open(undo.workspace_root())
+            .map(Arc::new)
+            .map_err(|err| ActionError::from(RunRegistryError::from(err)))?;
+        let launcher: Arc<dyn RunLauncher> = Arc::new(EngineRunLauncher);
+        let checker: Arc<dyn RunChecker> = Arc::new(EngineRunChecker);
+        let mut session = Self {
             state: Arc::new(Mutex::new(SessionState {
                 mode: PermissionMode::default(),
                 allowances: SessionAllowances::new(),
@@ -53,7 +72,66 @@ impl ActionSession {
                 undo,
                 audit,
             })),
-        })
+            runs: RunHandles::new(
+                RunRegistry::with_launcher(Arc::clone(&store), None, None, Arc::clone(&launcher)),
+                None,
+                Arc::clone(&checker),
+            ),
+            store,
+            launcher,
+            checker,
+            engine: None,
+        };
+        session.rebuild_runs();
+        Ok(session)
+    }
+
+    /// Sets the engine host binary and engine folder used by `run.start`.
+    ///
+    /// Call this while building the session. Handles made earlier share the
+    /// change, so they see the same registry whatever the call order.
+    pub fn with_engine_paths(
+        mut self,
+        host_binary: impl Into<PathBuf>,
+        engine_dir: impl Into<PathBuf>,
+    ) -> Self {
+        self.engine = Some((host_binary.into(), engine_dir.into()));
+        self.rebuild_runs();
+        self
+    }
+
+    /// Replaces the run launcher. The engine host is used by default; tests
+    /// pass a fake. Same timing rule as `with_engine_paths`.
+    pub fn with_run_launcher(mut self, launcher: Arc<dyn RunLauncher>) -> Self {
+        self.launcher = launcher;
+        self.rebuild_runs();
+        self
+    }
+
+    /// Replaces the pre-run checker. The engine host is used by default; tests
+    /// pass a fake. Same timing rule as `with_engine_paths`.
+    pub fn with_run_checker(mut self, checker: Arc<dyn RunChecker>) -> Self {
+        self.checker = checker;
+        self.rebuild_runs();
+        self
+    }
+
+    /// Swaps the registry inside the shared run cell, so every handle sees it.
+    fn rebuild_runs(&mut self) {
+        let (host, dir) = match &self.engine {
+            Some((host, dir)) => (Some(host.clone()), Some(dir.clone())),
+            None => (None, None),
+        };
+        self.runs.replace(
+            RunRegistry::with_launcher(
+                Arc::clone(&self.store),
+                host,
+                dir,
+                Arc::clone(&self.launcher),
+            ),
+            self.engine.clone(),
+            Arc::clone(&self.checker),
+        );
     }
 
     /// Returns a restricted handle for the AI agent.
@@ -61,6 +139,7 @@ impl ActionSession {
         ActionHandle {
             state: Arc::clone(&self.state),
             actor: Actor::Agent,
+            runs: self.runs.clone(),
         }
     }
 
@@ -69,6 +148,7 @@ impl ActionSession {
         ActionHandle {
             state: Arc::clone(&self.state),
             actor: Actor::Mcp,
+            runs: self.runs.clone(),
         }
     }
 
@@ -160,6 +240,9 @@ impl ActionSession {
     }
 
     /// Runs an action as the user (not permission-gated, same path rules).
+    ///
+    /// Run start and stop are audited under the user's actor, as the other
+    /// session actions are. Run status is not audited.
     pub fn run_as_user(
         &self,
         name_or_tool: &str,
@@ -173,6 +256,7 @@ impl ActionSession {
         let def = find_action(name_or_tool).ok_or_else(|| ActionError::UnknownAction {
             name: name_or_tool.to_string(),
         })?;
+        let arg_digest = digest_json(&args);
         let parsed = parse_args(def, args)?;
         let mut state = self.lock()?;
         let workspace = state.undo.workspace_root().to_path_buf();
@@ -193,6 +277,18 @@ impl ActionSession {
                 Ok(planned.to_output())
             }
             ParsedArgs::ScriptSearch(a) => run_script_search(&workspace, &a),
+            ParsedArgs::RunStart(_) | ParsedArgs::RunStop(_) | ParsedArgs::RunStatus(_) => {
+                let ctx = AuditCtx {
+                    actor: Actor::User,
+                    action: def.name,
+                    arg_digest: &arg_digest,
+                };
+                run_direct(state, &self.runs, parsed, &ctx, None)
+            }
+            ParsedArgs::RunList(_) | ParsedArgs::ResultsList(_) | ParsedArgs::ResultsRead(_) => {
+                drop(state);
+                read_action(&self.runs, parsed)
+            }
         }
     }
 
@@ -224,34 +320,57 @@ impl ActionSession {
                 })?;
         authorize_approval(&state, request_id, &stored, override_args)?;
 
-        let workspace = state.undo.workspace_root().to_path_buf();
-        let ctx = stored.audit_ctx();
-        let fresh = match validate_mission_path(&workspace, &stored.planned.path.relative) {
-            Ok(fresh) => fresh,
-            Err(err) => {
-                state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;
-                return Err(err);
-            }
+        // Borrow only the audit fields, so the request can be moved out below.
+        let ctx = AuditCtx {
+            actor: stored.actor,
+            action: &stored.action,
+            arg_digest: &stored.arg_digest,
         };
-        // A link may have changed since the request. Write only to the file that was shown.
-        if fresh.resolved != stored.planned.path.resolved {
-            state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;
-            return Err(ActionError::FileChanged {
-                path: stored.planned.path.relative.clone(),
-            });
-        }
-        match state.apply_audited_write(&ctx, &stored.planned) {
-            Ok(output) => Ok(output),
-            Err(err @ ActionError::Audit(_)) => Err(err),
-            Err(err) => {
-                state.record_audit(&ctx, Decision::Allow, AuditResult::Failed)?;
-                Err(err)
+        match stored.request {
+            StoredRequest::Write(planned) => approve_write(&mut state, &ctx, &planned),
+            StoredRequest::RunStart { inspection, .. } => {
+                run_work(state, &self.runs, &ctx, RunWork::Start { inspection })
+            }
+            StoredRequest::RunStop { run_id } => {
+                run_work(state, &self.runs, &ctx, RunWork::Stop { run_id })
             }
         }
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, SessionState>, ActionError> {
         self.state.lock().map_err(|_| ActionError::LockPoisoned)
+    }
+}
+
+/// Writes the file that was shown in the request, after checking that the
+/// path still resolves to the same file.
+fn approve_write(
+    state: &mut SessionState,
+    ctx: &AuditCtx<'_>,
+    planned: &PlannedWrite,
+) -> Result<ActionOutput, ActionError> {
+    let workspace = state.undo.workspace_root().to_path_buf();
+    let fresh = match validate_mission_path(&workspace, &planned.path.relative) {
+        Ok(fresh) => fresh,
+        Err(err) => {
+            state.record_audit(ctx, Decision::Refuse, AuditResult::Refused)?;
+            return Err(err);
+        }
+    };
+    // A link may have changed since the request. Write only to the file that was shown.
+    if fresh.resolved != planned.path.resolved {
+        state.record_audit(ctx, Decision::Refuse, AuditResult::Refused)?;
+        return Err(ActionError::FileChanged {
+            path: planned.path.relative.clone(),
+        });
+    }
+    match state.apply_audited_write(ctx, planned) {
+        Ok(output) => Ok(output),
+        Err(err @ ActionError::Audit(_)) => Err(err),
+        Err(err) => {
+            state.record_audit(ctx, Decision::Allow, AuditResult::Failed)?;
+            Err(err)
+        }
     }
 }
 
@@ -262,6 +381,7 @@ impl ActionSession {
 pub struct ActionHandle {
     state: Arc<Mutex<SessionState>>,
     actor: Actor,
+    runs: RunHandles,
 }
 
 impl ActionHandle {
@@ -269,33 +389,57 @@ impl ActionHandle {
         list_actions()
     }
 
+    /// Reads a run the way `run.status` does, but writes no audit line and
+    /// takes no session lock. Only for polling a run to see whether it has
+    /// ended; a caller that reports the answer calls `run.status` once.
+    pub fn run_status_quiet(&self, run_id: &str) -> Result<ActionOutput, ActionError> {
+        run_status(&self.runs, run_id)
+    }
+
+    /// Checks a run start with the session lock released, then takes the lock
+    /// back. A failed check is audited as an ask that failed.
+    fn checked_start<'a>(
+        &'a self,
+        state: MutexGuard<'a, SessionState>,
+        ctx: &AuditCtx<'_>,
+        path: &str,
+    ) -> Result<(MutexGuard<'a, SessionState>, CheckedStart), ActionError> {
+        let workspace = state.undo.workspace_root().to_path_buf();
+        drop(state);
+        let outcome = check_start(&self.runs, &workspace, path);
+        let state = self.state.lock().map_err(|_| ActionError::LockPoisoned)?;
+        match outcome {
+            Ok(checked) => Ok((state, checked)),
+            Err(err) => {
+                state.record_audit(ctx, Decision::Ask, AuditResult::Failed)?;
+                Err(err)
+            }
+        }
+    }
+
     pub fn call(&self, name_or_tool: &str, args: Value) -> Result<CallOutcome, ActionError> {
         let mut state = self.state.lock().map_err(|_| ActionError::LockPoisoned)?;
-        // Size is checked before anything else, and the refusal gets one audit line.
-        let Some(bytes) = bounded_json_bytes(&args, MAX_ARG_BYTES) else {
-            let name = audit_action_name(name_or_tool);
-            let digest = ArgumentDigest::of_bytes(b"");
-            let ctx = AuditCtx {
-                actor: self.actor,
-                action: &name,
-                arg_digest: &digest,
-            };
-            state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;
-            return Err(ActionError::ArgumentsTooLarge {
-                limit: MAX_ARG_BYTES,
-            });
-        };
-        let arg_digest = ArgumentDigest::of_bytes(&bytes);
+        let arg_digest = args_digest(&state, self.actor, name_or_tool, &args)?;
         let (def, parsed) = validate_call(&state, self.actor, name_or_tool, args, &arg_digest)?;
         let ctx = AuditCtx {
             actor: self.actor,
             action: def.name,
             arg_digest: &arg_digest,
         };
+        // A start is checked outside the session lock. Its risk class decides it.
+        let checked = match &parsed {
+            ParsedArgs::RunStart(a) if state.mode != PermissionMode::ReadOnly => {
+                let (relocked, checked) = self.checked_start(state, &ctx, &a.path)?;
+                state = relocked;
+                Some(checked)
+            }
+            _ => None,
+        };
+        let risk = checked.as_ref().map_or(def.risk, |checked| checked.risk);
         let decision = decide(
             PermissionRequest {
                 mode: state.mode,
-                risk: def.risk,
+                risk,
                 action: def.name,
                 arg_digest: arg_digest.as_str(),
             },
@@ -309,8 +453,30 @@ impl ActionHandle {
                     action: def.name.to_string(),
                 })
             }
-            Decision::Ask => handle_ask(&mut state, self.actor, def, parsed, arg_digest),
-            Decision::Allow => handle_allow(&mut state, &ctx, parsed),
+            Decision::Ask => {
+                let call = AskCall {
+                    actor: self.actor,
+                    def,
+                    arg_digest,
+                    checked,
+                };
+                handle_ask(&mut state, &self.runs, call, parsed)
+            }
+            Decision::Allow => match parsed {
+                // Start and stop release the session lock before the registry call.
+                ParsedArgs::RunStart(_) | ParsedArgs::RunStop(_) => {
+                    let output = run_direct(state, &self.runs, parsed, &ctx, checked)?;
+                    Ok(CallOutcome::Completed { output })
+                }
+                // Reads run without the session lock, so a slow read does not block other actions.
+                ParsedArgs::RunList(_)
+                | ParsedArgs::ResultsList(_)
+                | ParsedArgs::ResultsRead(_) => {
+                    let output = read_action_audited(state, &self.runs, parsed, &ctx)?;
+                    Ok(CallOutcome::Completed { output })
+                }
+                other => handle_allow(&mut state, &ctx, other, &self.runs),
+            },
         }
     }
 }
