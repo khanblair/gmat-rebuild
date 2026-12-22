@@ -50,6 +50,7 @@ Host frames use JSON payloads unless noted otherwise:
 | 11 | `describe` | One part of the describe answer described below. |
 | 12 | `summary` | One part of a command summary answer described below. |
 | 13 | `sequence` | One part of a mission sequence answer described below. |
+| 14 | `solver-progress` | One solver iteration or final solver status, described below. |
 
 A plot number that is not finite is sent as `null`. The host batches up to 32 points in a `plot-points` frame. XY `y` values are in
 curve order. OrbitView emits one point per object in each callback, with the
@@ -182,6 +183,59 @@ run, before a run, after a run that did not complete, a bad payload, or a
 command position that does not exist. The host stays in its loop after an
 error. A `summary` frame during a run gets the error at once, and the run
 continues.
+
+## Solver progress
+
+While a `Target` or `Optimize` command runs, the host sends type 14 frames from
+GMAT's solver listener callbacks. A mission with no solver sends no type 14
+frames, and a solver inside a GmatFunction sends none either. `state` is
+`"nominal"`, `"checking-run"` or `"finished"`. The frame payload is:
+
+```json
+{
+  "name": "DC",
+  "type": "DifferentialCorrector",
+  "iteration": 1,
+  "state": "checking-run",
+  "final": false,
+  "variables": [{"name": "TOI.Element1", "value": 0.5}],
+  "goals": [{"name": "Sat.Earth.RMAG", "desired": 42165.0, "achieved": 42164.9, "condition": 0}],
+  "objective": {"name": "Cost", "value": 1.25},
+  "variables_truncated": false,
+  "goals_truncated": false,
+  "names_truncated": false,
+  "frames_dropped": false
+}
+```
+
+`objective` is omitted when the solver has no objective. Values are the values
+held by GMAT at full floating point precision. Finite values are JSON numbers.
+NaN, positive infinity and negative infinity are JSON strings with the exact
+values `"NaN"`, `"Infinity"` and `"-Infinity"`, so the frame remains valid
+JSON. `condition` is zero for an equality goal and is the GMAT inequality
+condition for an optimizer constraint.
+
+The values are the last ones GMAT reported to the listener. An external
+optimizer such as Yukon also reports the points it evaluates for finite
+differences. For it, `iteration` counts reported evaluations and not optimizer
+steps, and a variable can be one perturbation away from the solved value. Read
+solved values from the solver report or the run results.
+
+The final frame has `final: true`, `state: "finished"` and `status` set to
+`"converged"` or `"not-converged"`. The final frame is also the last iteration
+frame when GMAT reports convergence at the end of that iteration. A repeated
+solver block starts again at iteration 1 after each final frame. A solver
+listener that receives no iteration data sends no final frame.
+
+The host bounds each frame to 256 variables, 256 goals or constraints, and 256
+bytes per name. The corresponding `*_truncated` flag is true when a bound is
+hit. Each solver pass sends at most 1,000 type 14 frames. The host reserves the
+last frame for the final status. When an iteration is dropped because the cap
+was reached, the final frame has `frames_dropped: true`.
+
+Type 14 is the next free frame number. A client that does not know this type
+can ignore it and continue reading later frames. The existing frame types and
+the end status are unchanged.
 
 ## Mission sequence
 

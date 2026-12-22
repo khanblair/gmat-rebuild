@@ -1,0 +1,17 @@
+Create Spacecraft Sat;
+Create Propagator Prop;
+Create ImpulsiveBurn DeltaV;
+Create DifferentialCorrector DC;
+Create Variable I;
+DC.MaximumIterations = 1;
+
+BeginMissionSequence;
+For I = 1:1:2;
+   Propagate Prop(Sat) {Sat.Periapsis};
+   Target DC;
+      Vary DC(DeltaV.Element1 = 0.01);
+      Maneuver DeltaV(Sat);
+      Propagate Prop(Sat) {Sat.Apoapsis};
+      Achieve DC(Sat.RMAG = 12000);
+   EndTarget;
+EndFor;

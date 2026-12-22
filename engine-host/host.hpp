@@ -12,6 +12,7 @@
 #include "message_receiver.hpp"
 #include "plot_receiver.hpp"
 #include "protocol.hpp"
+#include "solver_progress.hpp"
 #include "ui_hook.hpp"
 
 class EngineHost {
@@ -53,6 +54,7 @@ private:
    Channel& channel_;
    HostMessageReceiver receiver_;
    HostPlotReceiver plot_receiver_;
+   SolverProgressRegistry solver_progress_;
    Moderator* moderator_ = nullptr;
    HostUiHook* ui_hook_ = nullptr;
    std::thread mission_thread_;

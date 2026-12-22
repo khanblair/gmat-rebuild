@@ -1,0 +1,12 @@
+Create Yukon Yukon1;
+Yukon1.MaximumIterations = 10;
+
+Create Variable X1 X2 J;
+
+BeginMissionSequence;
+Optimize Yukon1 {SolveMode = Solve, ExitMode = DiscardAndContinue, ShowProgressWindow = false};
+   Vary Yukon1(X1 = 0, {Perturbation = 0.0000001, MaxStep = 9.999999e300});
+   Vary Yukon1(X2 = 0, {Perturbation = 0.0000001, MaxStep = 9.999999e300});
+   GMAT J = (X1 - 2)^2 + (X2 - 2)^2;
+   Minimize Yukon1(J);
+EndOptimize;
