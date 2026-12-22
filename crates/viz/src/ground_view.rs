@@ -7,10 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, AsyncApp, Context, Div, FocusHandle, Image, ImageFormat, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, RenderImage, ScrollStrategy,
-    StatefulInteractiveElement as _, Styled, SvgRenderer, Task, TestSupportExt as _,
-    UniformListScrollHandle, WeakEntity, Window,
+    App, AsyncApp, Context, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, Render, RenderImage, ScrollStrategy, StatefulInteractiveElement as _, Styled,
+    Task, TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window,
     assets::IconName as LucideIcon,
     canvas,
     component::{ActiveTheme as _, Icon, Sizable as _, Theme, h_flex, v_flex},
@@ -31,6 +30,7 @@ use crate::{
     playback_chrome::PlaybackFocus,
     plot_common::{ModeButton, legend, meta_bar, mode_button},
     state::Status,
+    texture::{load_render_image, world_map_path},
     view_table::row_after_key,
 };
 
@@ -48,6 +48,7 @@ pub struct GroundTrackView {
     selected_row: usize,
     stations: Vec<GroundStation>,
     map_image: Option<Arc<RenderImage>>,
+    map_request: u64,
     /// The load in progress. Replacing or dropping it cancels the load.
     map_load: Option<Task<()>>,
     map_mode_focus: FocusHandle,
@@ -73,6 +74,7 @@ impl GroundTrackView {
             selected_row: 0,
             stations: Vec::new(),
             map_image: None,
+            map_request: 0,
             map_load: None,
             // A handle passed to `track_focus` keeps its own tab-stop flag, so the
             // flag is set here; `tab_stop(true)` on the element alone does nothing.
@@ -167,10 +169,18 @@ impl GroundTrackView {
     /// Sets the map image from a file path, or clears it with `None`. The file is read and
     /// decoded in the background. A file that is missing or cannot be decoded leaves the grid alone.
     pub fn set_map_image(&mut self, path: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.map_request = self.map_request.wrapping_add(1);
+        let request = self.map_request;
         self.map_image = None;
-        self.map_load = path
-            .map(|path| cx.spawn(async move |this, cx| store_loaded_image(this, cx, path).await));
+        self.map_load = path.map(|path| {
+            cx.spawn(async move |this, cx| store_loaded_image(this, cx, path, request).await)
+        });
         cx.notify();
+    }
+
+    /// Sets the caller-provided GMAT texture folder and loads its fixed Earth map.
+    pub fn set_texture_folder(&mut self, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.set_map_image(folder.as_deref().map(world_map_path), cx);
     }
 
     /// Moves keyboard focus to one of the mode buttons.
@@ -228,7 +238,7 @@ impl GroundTrackView {
         let labels = map_labels(&stations, theme);
         let image = self.map_image.clone();
         let cursor = self.playback.cursor();
-        let grid = theme.border;
+        let grid = theme.foreground;
         let station_color = theme.foreground;
         div()
             .id("ground-track-map")
@@ -369,14 +379,21 @@ fn map_label(text: String, left: f32, top: f32, theme: &Theme) -> Div {
 }
 
 /// Loads the map image in the background, then stores it in the view if the view still exists.
-async fn store_loaded_image(this: WeakEntity<GroundTrackView>, cx: &mut AsyncApp, path: PathBuf) {
+async fn store_loaded_image(
+    this: WeakEntity<GroundTrackView>,
+    cx: &mut AsyncApp,
+    path: PathBuf,
+    request: u64,
+) {
     let image = cx
         .background_executor()
         .spawn(async move { load_map_image(&path) })
         .await;
     this.update(cx, |view, cx| {
-        view.map_image = image;
-        cx.notify();
+        if view.map_request == request {
+            view.map_image = image;
+            cx.notify();
+        }
     })
     .ok();
 }
@@ -384,15 +401,7 @@ async fn store_loaded_image(this: WeakEntity<GroundTrackView>, cx: &mut AsyncApp
 /// Reads and decodes a JPEG or PNG map image. Returns `None` for any other file, or when it
 /// cannot be read or decoded.
 fn load_map_image(path: &Path) -> Option<Arc<RenderImage>> {
-    let format = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "jpg" | "jpeg" => ImageFormat::Jpeg,
-        "png" => ImageFormat::Png,
-        _ => return None,
-    };
-    let bytes = std::fs::read(path).ok()?;
-    Image::from_bytes(format, bytes)
-        .to_image_data(SvgRenderer::new(Arc::new(())))
-        .ok()
+    load_render_image(path)
 }
 
 impl Render for GroundTrackView {

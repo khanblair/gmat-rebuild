@@ -78,8 +78,8 @@ struct ButtonSpec<'a> {
     action: PlaybackAction,
 }
 
-/// The playback bar. Buttons and the position control send their request on click,
-/// Enter or Space, and the position control also on the keys in `position_key`.
+/// The playback bar. Buttons send their request on click, which gpui also sends for
+/// Enter and Space. The position control sends the keys in `position_key`.
 pub fn playback_bar<V: 'static>(
     bar: PlaybackBar,
     theme: &Theme,
@@ -147,7 +147,8 @@ pub fn playback_bar<V: 'static>(
         .into_any_element()
 }
 
-/// A text button. Its request is sent on click, Enter or Space.
+/// A text button. Its request is sent on click. gpui also sends a click on Enter and
+/// Space, so the button needs no key handler of its own (a second one would act twice).
 fn control<V: 'static>(
     spec: ButtonSpec,
     theme: &Theme,
@@ -173,11 +174,6 @@ fn control<V: 'static>(
         .child(spec.label)
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
             act(this, action, cx);
-        }))
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                act(this, action, cx);
-            }
         }))
         .into_any_element()
 }

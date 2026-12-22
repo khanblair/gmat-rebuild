@@ -12,7 +12,11 @@ use gpui_kit::{
 use ui::tokens::{CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_3, TYPE_LABEL_SIZE};
 
 use crate::{
-    orbit_model::OrbitPlotModel, orbit_paint::paint_plan, orbit_scene, orbit_view::OrbitPlotView,
+    orbit_model::OrbitPlotModel,
+    orbit_paint::{PlanFrame, paint_plan},
+    orbit_scene,
+    orbit_sphere::disc_side,
+    orbit_view::OrbitPlotView,
     style::series,
 };
 
@@ -63,7 +67,9 @@ pub fn orbit_canvas(
     let body_radius = view.body_radius();
     let size_cell: Rc<Cell<(f32, f32)>> = view.view_size();
     let cursor = view.playback().cursor();
-    let grid = theme.border;
+    let source = view.body_source();
+    let disc_cache = Rc::clone(&view.texture.disc);
+    let grid = theme.foreground;
     div()
         .id("orbit-plot-canvas")
         .test_support()
@@ -98,7 +104,17 @@ pub fn orbit_canvas(
                         body_radius,
                         cursor,
                     );
-                    paint_plan(window, bounds, &plan, grid, series);
+                    let side = disc_side(2.0 * plan.body.2);
+                    let request = source
+                        .as_ref()
+                        .map(|source| source.request(camera.yaw, camera.pitch, side));
+                    let disc = disc_cache.borrow_mut().disc(window, request);
+                    let frame = PlanFrame {
+                        plan: &plan,
+                        disc: disc.as_ref(),
+                        grid,
+                    };
+                    paint_plan(window, bounds, frame, series);
                 },
             )
             .size_full(),

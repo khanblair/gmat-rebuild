@@ -1,13 +1,15 @@
-//! Paints an orbit scene plan with GPUI quads and paths: the shaded body, the
-//! grid, and the trails with their dashes and markers.
+//! Paints an orbit scene plan with GPUI quads, paths and the body's disc image.
+
+use std::sync::Arc;
 
 use gpui_kit::{
-    BorderStyle, Bounds, Hsla, Pixels, Point, Window, point, px, quad, rgb, size, transparent_black,
+    BorderStyle, Bounds, Corners, Hsla, Pixels, Point, RenderImage, Window, point, px, quad, rgb,
+    size, transparent_black,
 };
 
-use crate::orbit_scene::ScenePlan;
-use crate::plot_common::{Pen, TRAIL_WIDTH, paint_marker, stroke};
-use crate::style::SeriesStyle;
+use crate::orbit_scene::{ScenePlan, Trail};
+use crate::plot_common::{MARKER_RADIUS, Pen, TRAIL_WIDTH, paint_marker, stroke};
+use crate::style::{SeriesStyle, marker_path};
 
 /// Stroke width of a grid line, in pixels.
 const GRID_WIDTH: f32 = 1.0;
@@ -17,18 +19,31 @@ const SHADE_BANDS: usize = 12;
 const BODY_RGB: [f32; 3] = [154.0, 163.0, 174.0];
 /// Direction the light comes from, in the screen plane: up and to the left.
 const LIGHT: (f32, f32) = (-0.6, -0.8);
+/// Width of the halo on each side of a trail or marker, in pixels, drawn when a texture is shown.
+const HALO_WIDTH: f32 = 1.5;
+/// Colour of the halo: the `space` token, the dark background of the 3D view in both themes.
+/// It stays dark over bright textures, so the trails keep their contrast.
+const HALO_RGB: u32 = 0x05070A;
 
-/// Paints the whole plan into `bounds`. `style` gives each object its colour, dash and marker.
+/// What to paint: the scene plan, the body's disc image for the current camera (None for the
+/// shaded fallback), and the grid colour.
+pub struct PlanFrame<'a> {
+    pub plan: &'a ScenePlan,
+    pub disc: Option<&'a Arc<RenderImage>>,
+    pub grid: Hsla,
+}
+
+/// Paints the whole frame into `bounds`. `style` gives each object its colour, dash and marker.
 /// Trails use the dark-theme series colours, because the view's background is `space` in both themes.
 pub fn paint_plan(
     window: &mut Window,
     bounds: Bounds<Pixels>,
-    plan: &ScenePlan,
-    grid: Hsla,
+    frame: PlanFrame<'_>,
     style: impl Fn(usize) -> SeriesStyle,
 ) {
+    let PlanFrame { plan, disc, grid } = frame;
     let origin = bounds.origin;
-    paint_body(window, origin, plan.body);
+    paint_body(window, origin, plan.body, disc);
     for line in &plan.grid {
         let pen = Pen {
             width: GRID_WIDTH,
@@ -36,27 +51,78 @@ pub fn paint_plan(
         };
         stroke(window, origin, line, pen, grid);
     }
+    let halo = disc.map(|_| Hsla::from(rgb(HALO_RGB)));
     for trail in &plan.trails {
-        let series = style(trail.object);
-        let color = series.color(true);
-        let dash = series.dash_pixels();
-        for run in &trail.runs {
-            let pen = Pen {
-                width: TRAIL_WIDTH,
-                dash: dash.as_deref(),
-            };
-            stroke(window, origin, run, pen, color);
-        }
-        if let Some((x, y)) = trail.marker {
-            let center = point(origin.x + px(x), origin.y + px(y));
-            paint_marker(window, series.marker, center, color);
-        }
+        paint_trail(window, origin, trail, style(trail.object), halo);
     }
 }
 
-/// A shaded disc: stacked discs, each smaller and offset towards the light.
-fn paint_body(window: &mut Window, origin: Point<Pixels>, (cx, cy, radius): (f32, f32, f32)) {
+/// Paints one object's trail runs and its marker. With a halo, each run and the marker
+/// are outlined first, so they stay visible over a bright texture.
+fn paint_trail(
+    window: &mut Window,
+    origin: Point<Pixels>,
+    trail: &Trail,
+    series: SeriesStyle,
+    halo: Option<Hsla>,
+) {
+    let color = series.color(true);
+    let dash = series.dash_pixels();
+    for run in &trail.runs {
+        if let Some(halo) = halo {
+            let pen = Pen {
+                width: TRAIL_WIDTH + 2.0 * HALO_WIDTH,
+                dash: dash.as_deref(),
+            };
+            stroke(window, origin, run, pen, halo);
+        }
+        let pen = Pen {
+            width: TRAIL_WIDTH,
+            dash: dash.as_deref(),
+        };
+        stroke(window, origin, run, pen, color);
+    }
+    if let Some((x, y)) = trail.marker {
+        let center = point(origin.x + px(x), origin.y + px(y));
+        let halo_marker = halo.zip(marker_path(
+            series.marker,
+            center,
+            MARKER_RADIUS + HALO_WIDTH,
+        ));
+        if let Some((halo, path)) = halo_marker {
+            window.paint_path(path, halo);
+        }
+        paint_marker(window, series.marker, center, color);
+    }
+}
+
+/// The body: its disc image when there is one, otherwise stacked discs, each smaller and
+/// offset towards the light.
+fn paint_body(
+    window: &mut Window,
+    origin: Point<Pixels>,
+    (cx, cy, radius): (f32, f32, f32),
+    disc: Option<&Arc<RenderImage>>,
+) {
     if radius < 1.0 {
+        return;
+    }
+    if let Some(disc) = disc {
+        let bounds = Bounds {
+            origin: point(origin.x + px(cx - radius), origin.y + px(cy - radius)),
+            size: size(px(2.0 * radius), px(2.0 * radius)),
+        };
+        // The disc is transparent outside the body's circle, so it needs no clipping.
+        window
+            .paint_image(
+                bounds,
+                bounds,
+                Corners::all(px(0.0)),
+                Arc::clone(disc),
+                0,
+                false,
+            )
+            .ok();
         return;
     }
     for band in 0..SHADE_BANDS {

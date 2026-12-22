@@ -25,6 +25,7 @@ use crate::{
     orbit_model::OrbitPlotModel,
     orbit_state::OrbitPlotState,
     orbit_table::render_orbit_table,
+    orbit_texture::OrbitTextureState,
     playback::Playback,
     playback_chrome::PlaybackFocus,
     plot_common::{ModeButton, legend, meta_bar, mode_button},
@@ -66,6 +67,7 @@ pub struct OrbitPlotView {
     /// True until the user moves the camera. Until then each batch refits the data.
     auto_fit: bool,
     body_radius: f32,
+    pub(crate) texture: OrbitTextureState,
     view_size: Rc<Cell<(f32, f32)>>,
     drag: Option<Drag>,
     orbit_focus: FocusHandle,
@@ -92,6 +94,7 @@ impl OrbitPlotView {
             camera: OrbitCamera::default(),
             auto_fit: true,
             body_radius: EARTH_RADIUS_KM,
+            texture: OrbitTextureState::default(),
             view_size: Rc::new(Cell::new((1.0, 1.0))),
             drag: None,
             // A handle passed to `track_focus` keeps its own tab-stop flag, so the
@@ -138,7 +141,6 @@ impl OrbitPlotView {
     pub fn body_radius(&self) -> f32 {
         self.body_radius
     }
-
     /// Sets the central body's radius, in the data's units, and refits the view.
     pub fn set_body_radius(&mut self, radius: f32, cx: &mut Context<Self>) {
         self.body_radius = radius;
