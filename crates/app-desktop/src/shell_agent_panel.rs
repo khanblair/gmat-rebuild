@@ -1,0 +1,35 @@
+//! Builds the agent panel for the main window and wires its close and settings buttons.
+
+use gpui_kit::{AppContext as _, Context, Entity, Window};
+use ui::{WindowTier, components::AgentPanel};
+
+use crate::shell::MainWindow;
+
+impl MainWindow {
+    pub(crate) fn build_agent_panel(
+        tier: WindowTier,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<AgentPanel> {
+        let agent_panel = cx.new(|cx| AgentPanel::new(window, cx));
+        let shell_weak = cx.entity().downgrade();
+        let settings_weak = cx.entity().downgrade();
+        agent_panel.update(cx, |panel, cx| {
+            panel.set_overlay(tier == WindowTier::Compact, cx);
+            panel.set_on_close(
+                move |window, cx| {
+                    let _ = shell_weak.update(cx, MainWindow::dismiss_or_toggle_agent_with(window));
+                },
+                cx,
+            );
+            panel.set_on_open_settings(
+                move |window, cx| {
+                    let _ = settings_weak
+                        .update(cx, |this, cx| this.open_provider_settings(window, cx));
+                },
+                cx,
+            );
+        });
+        agent_panel
+    }
+}

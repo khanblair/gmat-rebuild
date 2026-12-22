@@ -1,0 +1,340 @@
+//! The agent conversation as plain data: what the panel shows and what the next turn sends.
+//!
+//! No gpui here. The window owns one `AgentChat`, feeds it session events, and renders
+//! `to_state()` into the panel. Every change is applied on the interface thread, and events
+//! for an older session are dropped by the caller before they reach this type.
+
+use agent::{EndReason, SessionEvent, SessionState};
+use app_core::actions::PendingRequest;
+use app_core::permissions::{PermissionMode as AppMode, RiskClass as AppRisk};
+use app_core::run_check::RunFinding;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use providers::Message;
+use ui::components::{
+    AgentConversationState, AgentTurnState, ApprovalDecision, ApprovalRequest, ApprovalState,
+    ConversationItem, DiffContent, PermissionMode, RiskClass, ToolCallItem, ToolCallState, TurnEnd,
+};
+
+/// Lines shown from a pre-run check finding, so the card stays short.
+const MAX_FINDINGS_SHOWN: usize = 5;
+
+/// The approval the panel is waiting on. Only this request id may be answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingApproval {
+    pub request_id: String,
+}
+
+/// Conversation state for one window.
+#[derive(Debug, Clone, Default)]
+pub struct AgentChat {
+    pub mode: PermissionMode,
+    pub turn: AgentTurnState,
+    pub items: Vec<ConversationItem>,
+    /// History sent with the next message. Every tool call in it has a result.
+    pub history: Vec<Message>,
+    pub pending: Option<PendingApproval>,
+    /// Set while the session thread of the newest session is still running. It is cleared
+    /// by that thread, even after the session was stopped, so a new send waits for it.
+    pub worker: Option<Arc<AtomicBool>>,
+    next_id: u64,
+}
+
+impl AgentChat {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// True while a session thread is still running, stopped or not.
+    pub fn session_thread_running(&self) -> bool {
+        self.worker
+            .as_ref()
+            .is_some_and(|running| running.load(Ordering::SeqCst))
+    }
+
+    /// Ends the approval on screen as refused, because it can no longer be answered. Its
+    /// card then reads Refused instead of Pending, with no live buttons.
+    pub fn withdraw_pending(&mut self) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        for item in &mut self.items {
+            if let ConversationItem::Approval(card) = item
+                && card.id == pending.request_id
+                && card.state == ApprovalState::Pending
+            {
+                card.state = ApprovalState::Refused;
+            }
+        }
+    }
+
+    /// True while a session is live. A second send is refused.
+    pub fn is_busy(&self) -> bool {
+        self.turn.is_running()
+    }
+
+    /// The request id of the approval on screen, if any.
+    pub fn pending_id(&self) -> Option<&str> {
+        self.pending
+            .as_ref()
+            .map(|pending| pending.request_id.as_str())
+    }
+
+    /// Clears the conversation and history. The mode stays as the user set it.
+    pub fn clear(&mut self) {
+        self.turn = AgentTurnState::Idle;
+        self.items.clear();
+        self.history.clear();
+        self.pending = None;
+    }
+
+    /// Adds a user message and starts a turn. The caller checks mission and provider first.
+    pub fn begin_turn(&mut self, text: &str) {
+        let id = self.fresh_id("user");
+        self.items.push(ConversationItem::UserMessage {
+            id,
+            text: text.to_owned(),
+        });
+        self.turn = AgentTurnState::Streaming;
+    }
+
+    /// Shows a line that is not part of the conversation history, such as "open a mission".
+    pub fn notice(&mut self, text: &str) {
+        self.items.push(ConversationItem::EndLine {
+            kind: TurnEnd::Error,
+            detail: Some(text.to_owned()),
+        });
+    }
+
+    /// Ends a turn that never started a session, such as a missing provider.
+    pub fn fail_turn(&mut self, text: &str) {
+        self.notice(text);
+        self.turn = AgentTurnState::Ended(TurnEnd::Error);
+    }
+
+    /// Applies one session event to the items, turn and pending approval.
+    pub fn apply(&mut self, event: SessionEvent) {
+        match event {
+            SessionEvent::StateChanged(state) => self.set_state(state),
+            SessionEvent::TextDelta(delta) => self.push_text(&delta),
+            SessionEvent::ToolStarted {
+                id,
+                name,
+                arguments,
+            } => {
+                self.items.push(ConversationItem::ToolCall(ToolCallItem {
+                    id,
+                    action: name.clone(),
+                    target: String::new(),
+                    state: ToolCallState::Running,
+                    arguments: argument_pairs(&arguments),
+                    detail: None,
+                    diff: DiffContent::None,
+                    expanded: false,
+                }));
+            }
+            SessionEvent::ApprovalNeeded { request_id, .. } => {
+                self.pending = Some(PendingApproval { request_id });
+            }
+            SessionEvent::ToolFinished {
+                id,
+                is_error,
+                content,
+                ..
+            } => self.finish_tool(&id, is_error, content),
+            SessionEvent::Ended(reason) => self.end(&reason),
+        }
+    }
+
+    /// Stores the history the session left behind, so the next message carries it.
+    pub fn keep_history(&mut self, messages: Vec<Message>) {
+        self.history = messages;
+    }
+
+    /// Records the answer to the pending approval. Returns `false` if `id` is not the request on screen.
+    pub fn answer(&mut self, id: &str, decision: ApprovalDecision) -> bool {
+        let is_current = self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.request_id == id);
+        if !is_current {
+            return false;
+        }
+        self.pending = None;
+        let state = match decision {
+            ApprovalDecision::Allow | ApprovalDecision::AllowEditsForSession => {
+                ApprovalState::Allowed
+            }
+            ApprovalDecision::Refuse => ApprovalState::Refused,
+        };
+        for item in &mut self.items {
+            if let ConversationItem::Approval(request) = item
+                && request.id == id
+            {
+                request.state = state;
+            }
+        }
+        true
+    }
+
+    /// Shows the approval card for a request the session is waiting on.
+    pub fn show_approval(&mut self, request: ApprovalRequest) {
+        self.items.push(ConversationItem::Approval(request));
+    }
+
+    pub fn set_mode(&mut self, mode: PermissionMode) {
+        self.mode = mode;
+    }
+
+    pub fn to_state(&self) -> AgentConversationState {
+        AgentConversationState {
+            mode: self.mode,
+            turn_state: self.turn,
+            items: self.items.clone(),
+        }
+    }
+
+    fn fresh_id(&mut self, prefix: &str) -> String {
+        self.next_id += 1;
+        format!("{prefix}-{}", self.next_id)
+    }
+
+    fn set_state(&mut self, state: SessionState) {
+        self.turn = match state {
+            SessionState::Idle => AgentTurnState::Idle,
+            SessionState::Streaming => AgentTurnState::Streaming,
+            SessionState::AwaitingApproval => AgentTurnState::AwaitingApproval,
+            SessionState::RunningTool => AgentTurnState::RunningTool,
+            SessionState::Ended(reason) => AgentTurnState::Ended(turn_end(&reason)),
+        };
+    }
+
+    fn push_text(&mut self, delta: &str) {
+        if let Some(ConversationItem::AgentText { text, .. }) = self.items.last_mut() {
+            text.push_str(delta);
+            return;
+        }
+        let id = self.fresh_id("agent");
+        self.items.push(ConversationItem::AgentText {
+            id,
+            text: delta.to_owned(),
+        });
+    }
+
+    fn finish_tool(&mut self, id: &str, is_error: bool, content: String) {
+        let state = if is_error {
+            ToolCallState::Failed
+        } else {
+            ToolCallState::Done
+        };
+        for item in &mut self.items {
+            if let ConversationItem::ToolCall(row) = item
+                && row.id == id
+            {
+                row.state = state;
+                row.detail = Some(content.clone());
+            }
+        }
+    }
+
+    fn end(&mut self, reason: &EndReason) {
+        let kind = turn_end(reason);
+        self.turn = AgentTurnState::Ended(kind);
+        self.withdraw_pending();
+        let detail = match reason {
+            EndReason::Done | EndReason::Stopped => None,
+            other => Some(other.to_string()),
+        };
+        if detail.is_some() || kind != TurnEnd::Done {
+            self.items.push(ConversationItem::EndLine { kind, detail });
+        }
+    }
+}
+
+fn turn_end(reason: &EndReason) -> TurnEnd {
+    match reason {
+        EndReason::Done => TurnEnd::Done,
+        EndReason::Stopped => TurnEnd::Stopped,
+        EndReason::Limit(_) | EndReason::Error(_) => TurnEnd::Error,
+    }
+}
+
+/// Turns the arguments object into name and value pairs. Values are shown as JSON text.
+fn argument_pairs(arguments: &serde_json::Value) -> Vec<(String, String)> {
+    match arguments.as_object() {
+        Some(map) => map
+            .iter()
+            .map(|(name, value)| (name.clone(), value.to_string()))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// Maps the app-core risk class to the panel's risk class.
+pub fn panel_risk(risk: AppRisk) -> RiskClass {
+    match risk {
+        AppRisk::Read => RiskClass::Read,
+        AppRisk::Edit => RiskClass::Edit,
+        AppRisk::External => RiskClass::External,
+        AppRisk::Forbidden => RiskClass::Forbidden,
+    }
+}
+
+/// Maps the panel's mode to the app-core permission mode.
+pub fn core_mode(mode: PermissionMode) -> AppMode {
+    match mode {
+        PermissionMode::ReadOnly => AppMode::ReadOnly,
+        PermissionMode::Ask => AppMode::Ask,
+        PermissionMode::Auto => AppMode::Auto,
+    }
+}
+
+/// One readable line for a pre-run check finding: its kind, what it is, and where.
+pub fn finding_line(finding: &RunFinding) -> String {
+    let mut line = format!("{}: {}", finding.kind, finding.name);
+    if !finding.location.trim().is_empty() {
+        line.push_str(&format!(" (at {})", finding.location));
+    }
+    line
+}
+
+/// Builds the approval card for a pending request. Pre-run check findings go into the
+/// argument list, so the user sees them before deciding.
+pub fn approval_card(request: &PendingRequest, risk: RiskClass) -> ApprovalRequest {
+    let mut arguments = Vec::new();
+    for finding in request.findings.iter().take(MAX_FINDINGS_SHOWN) {
+        arguments.push(("Pre-run check".to_owned(), finding_line(finding)));
+    }
+    if request.findings.len() > MAX_FINDINGS_SHOWN {
+        arguments.push((
+            "Pre-run check".to_owned(),
+            format!(
+                "{} more findings",
+                request.findings.len() - MAX_FINDINGS_SHOWN
+            ),
+        ));
+    }
+    if let Some(note) = &request.note {
+        arguments.push(("Note".to_owned(), note.clone()));
+    }
+    let diff = if request.changes_files {
+        DiffContent::Text {
+            before: request.before.clone(),
+            after: request.after.clone(),
+        }
+    } else {
+        DiffContent::None
+    };
+    ApprovalRequest {
+        id: request.id.clone(),
+        action: request.action.clone(),
+        changes_files: request.changes_files,
+        files: request.files.clone(),
+        arguments,
+        diff,
+        risk,
+        state: ApprovalState::Pending,
+        incomplete_reason: None,
+    }
+}
