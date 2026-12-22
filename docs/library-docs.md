@@ -16,7 +16,8 @@ Check this file first. A new library needs a clear need, an active project, a li
 | Errors | `thiserror`, `anyhow` | 2, 1 | Typed errors in libraries; context in binaries |
 | Logging | `tracing` | 0.1 | Structured logs with redaction |
 | Database | `rusqlite` | 0.44 | Sessions and run index, no server |
-| Secrets | `keyring` | 4 | macOS Keychain |
+| Secrets | `security-framework` | 3 | macOS Keychain. Already in the build, so no wrapper crate is added |
+| Digests | `sha2` | 0.10 | Argument digests in the audit log. MIT or Apache-2.0 |
 | MCP | `rmcp` | 3 | Official Rust MCP SDK |
 | HTTP | `reqwest` | 0.13 | Provider calls if written by hand |
 | Parsing | `tree-sitter` | 0.27 | GMAT script highlighting and outline |
@@ -37,14 +38,14 @@ Check this file first. A new library needs a clear need, an active project, a li
 - **OpenRouter:** keep every returned item, in order, including reasoning items ([best practices](https://openrouter.ai/docs/guides/features/tool-calling-best-practices)).
 - **All providers:** store each reply's provider data as received. Never rebuild history from plain text. Model IDs come from settings, not from code.
 - **`rmcp`:** tools are generated from the action registry, never written twice.
-- **`keyring`:** read a key only when making a request.
+- **`security-framework`:** read a key only when making a request.
 - **GMAT:** one engine state per process. The startup file uses paths relative to the working folder.
 
 ## Open library decisions
 
 | Need | Candidates | Blocks | Owner |
 | --- | --- | --- | --- |
-| Provider layer (Q3) | `genai` 0.7 (all five providers, tool calls, streaming); `anthropic` 0.4 (beta) plus `async-openai` 0.43 and `reqwest`. Leaning: `genai` behind our own trait, replaced per provider if it lags | P1-08 | Maintainer, spike D |
+| Provider layer (Q3) | `genai` 0.7.7 behind our `Provider` trait (spike D, mock servers only). Gaps: no `is_error` on tool results; OpenAI replay drops reasoning item `id` and `summary`; streaming HTTP errors need unwrapping; repeats made-up Gemini call IDs | P1-08 | Maintainer, after live calls |
 | 3D rendering (Q4) | Metal or `wgpu` 31 into a pixel buffer; `gpui-webview` with a web 3D library; separate window | P2-03 | Maintainer, spike C |
 | Host connection | Unix sockets from `tokio`; `interprocess` 2 | P1-01 | Maintainer |
 

@@ -20,14 +20,15 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
 
-Worker limits: the Claude models in `agy` are out of usage until about 18:14 EAT on 2026-12-22. Codex and `agy` Gemini are available.
+Worker limits (EAT, 2026-12-22): Codex and `agy` Gemini out until about 17:52, `agy` Claude models until about 18:18. The owner asked to wait for them after the push on 2026-12-22.
 
 ## Phase status
 
 | Phase | Status |
 | --- | --- |
-| P0 | In progress |
-| P1 to P7 | Not started |
+| P0 | Spikes A, B and C pass; baseline, tolerances and two CI or live proofs still open |
+| P1 | Running |
+| P2 to P7 | Not started |
 | P8, P9 (v2) | Not started |
 
 ## Tasks
@@ -38,14 +39,24 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | --- | --- | --- | --- |
 | P0-01 | lead, Codex | Done | Public repository, workspace, 15-file hook; both workers build offline |
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
+| P0-03, P0-05 | agy (Gemini), lead | Partly done | Long function, unused function, long file and fake key each fail `test-ci-checks`; CI proof waits for a push |
 | P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | agy (Gemini), lead | Done | Mac package verified (NASA signed, notarized, universal); parity list checked against R2026a |
+| P0-07 | Codex, lead | Running | Tool done; the full baseline runs in the `Stock baseline` workflow. Stock GMAT does not repeat 12 of 116 samples (simulated noise with no seed) |
+| P0-10 | agy (Gemini), lead | Done | Plots stream; pause holds and stop work; a failed targeter is reported; report matches the console on one targeted mission |
 | P0-11 | lead | Done | Run hosts start under a sandbox profile; see `security.md` |
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
+| P0-13 | agy (Gemini), lead | Partly done | Tool loop passes on all five against mock servers; live calls are the owner's (spend) |
 | P0-16 | Codex, lead | Done | `release.yml` and `scripts/package-release`; manual dry run passed, nothing published |
+| P1-01 | agy (Gemini), Haiku, lead | Done | Host and client tests pass; sandboxed live runs pass; gap: drop count of a deleted plot is untested |
+| P1-02 | agy (Gemini), Haiku, lead | Partly done | File actions done and reviewed, 68 tests; run actions follow P1-01 |
+| P1-03 | Haiku, lead | Done | Outcomes checked on the real engine for 5 missions; second review to come |
+| P1-04 | agy (Gemini), lead | Partly done | Builds, starts and window tests pass; the owner checks the screen and keyboard paths |
+| P1-07 | agy (Gemini), lead | Done | Mode table, audit log and undo tested; two reviews fixed; see `security.md` for one limit |
+| P1-08 | agy (Gemini), lead | Partly done | Tests pass with an in-memory store; real Keychain and live calls untested; no redirects; loopback skips the proxy |
 
 ## Decisions log
 
@@ -53,22 +64,15 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
-| 2026-12-22 | `gpt-5.6-luna` and Gemini Helium write the first version; findings are fixed by `gpt-6-sol` and Gemini Neon | Owner | CLAUDE.md, AGENTS.md |
-| 2026-12-22 | A release workflow publishes downloads; the README and repository About describe the project with topics | Owner | build plan |
-| 2026-12-22 | Rust 1.100.1 | GPUI Kit does not compile on 1.99 | development, library docs |
-| 2026-12-22 | At most three worktrees at once, removed after merge | Owner: they use disk | CLAUDE.md |
-| 2026-12-22 | Frame budget counts late frames (over 25 ms, at most 1 in 100) and paint time (8 ms) | Owner; a 16.7 ms p99 cannot be met on a 60 Hz screen | overview, architecture, build plan |
-| 2026-12-22 | Build the engine with floating-point contraction on (compiler default) | Stock arm64 uses fused multiply-add; with it off, results differ | engine host |
-| 2026-12-22 | App operations are called "actions" | "Command" already means a GMAT mission step | all |
-| 2026-12-22 | Form edits change the script text; GMAT's save is only an export | Its save rewrites hand-written scripts and loses Keplerian input | architecture |
-| 2026-12-22 | Workers check only what they change; the lead and CI run the full set | Owner | AGENTS.md, CLAUDE.md |
-| 2026-12-22 | Run hosts start under a macOS sandbox profile; a missing include fails the load | Lead (P0-11) | security.md, architecture.md |
+| 2026-12-22 | Codex out until 17:52, `agy` Claude models until 18:18; `agy` Gemini takes all tasks | Usage limits | none |
+| 2026-12-22 | Start P1-04, P1-07, P1-08 while spike B is fixed | Owner wants speed; none rests on the engine host | build-plan.md |
+| 2026-12-22 | Ignore two unmaintained notices (`paste`, `ttf-parser`) | Both come through GPUI with no safe upgrade | deny.toml |
 
 ## Standing approvals
 
 Given by the owner on 2026-12-22:
 
-- Git: create the repository, commit and merge. Create the public GitHub repository with `gh` under the owner's personal account, push task branches, open and merge pull requests.
+- Git: the repository is public under the owner's personal account. Commit, push, open and merge only when the owner says.
 - From SourceForge: `GMAT-src_and_data-R2026a.zip` (322 MB) and `gmat-mac-x64-R2026a-signed.dmg` (455 MB).
 - Rust crates listed in [library-docs.md](library-docs.md) and their dependencies, from crates.io.
 - Homebrew `swig`, `gcc` and `ninja`.
@@ -81,6 +85,7 @@ Given by the owner on 2026-12-22:
 ## For the owner to check
 
 - P0-12: look at the 3D view spike (`cargo run --release` in `spikes/gpui-view`). Drag to rotate, scroll to zoom. Throwaway code: only smoothness and feel matter.
+- P1-04: the main window (`cargo run -p app-desktop`): look, light and dark, resizing and keyboard use. Panels hold placeholders.
 
 ## Open questions
 
@@ -108,19 +113,15 @@ Given by the owner on 2026-12-22:
 | Date | Finding | Severity | Status |
 | --- | --- | --- | --- |
 | 2026-12-22 | `agy` shell commands can reach the network and read files outside the work folder (both confirmed) | Medium | Accepted by owner; keys never given to workers |
-| 2026-12-22 | Mission scripts can run external code, write anywhere and read private files into their log | High | Sandbox decided (P0-11); open until P1-01 applies it |
-| 2026-12-22 | GMAT's dependency download script: no checksum step seen | Medium | Closed: not used; `scripts/fetch-deps` checks SHA-256 |
+| 2026-12-22 | Mission scripts can run external code, write anywhere and read private files into their log | High | `engine-client` applies the sandbox (P1-01); every run action must turn it on |
 
 ## Session log
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
+| 2026-12-22 | AI agent with owner | P1-01, P1-03 and P1-07 done; all work pushed to `main` without a pull request, as the owner asked | P1-03 review; P1-10a; P1-06; then P1-02b |
 | 2026-12-22 | AI agent with owner | Fix-model rule added; text check in CI; parity list checked against R2026a; OpenFrames gap found | P0-07 baseline; P0-10 engine host; P0-03, P0-05 |
 | 2026-12-22 | AI agent with owner | Engine builds natively from checksummed downloads and matches stock on the Hohmann run; release dry run passed | P0-04 review; P0-06 parity list; P0-07 baseline |
-| 2026-12-22 | AI agent with owner | CI merged and green on GitHub; 3D spike passed under a new frame budget; release workflow written; engine builds natively (in review) | Merge P0-09; P0-06 parity list; P0-03 to P0-05 |
-| 2026-12-22 | AI agent with owner | Owner said start. Public repository, workspace skeleton, hook; GMAT source, Xerces and CSPICE fetched | Spikes P0-12 and P0-09, checks P0-02 to P0-05 |
-| 2026-12-22 | AI agent with owner | Research; 15 documents written; open stand-ins for private solvers tried on R2025a; no code | Owner reviews docs and answers Q1, Q2; then P0-01 |
-| 2026-12-22 | AI agent with owner | Added `AGENTS.md` and `CLAUDE.md`; trial runs of Codex and `agy` commands passed; Q2 answered | Owner reads the agent files, then says start; P0-01 |
 
 ## File changes log
 
@@ -133,7 +134,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Change |
 | --- | --- |
-| 2026-12-22 | Parity list checked against R2026a; OpenFrames gap and P1-13 recorded |
+| 2026-12-22 | Parity list checked against R2026a; OpenFrames gap and P1-13 recorded; run host sandbox tightened in `security.md` |
 | 2026-12-22 | Release workflow described in `development.md` |
 | 2026-12-22 | First version of all documents and the parity list |
 | 2026-12-22 | Agent rules moved to `AGENTS.md` and `CLAUDE.md`; code standards points to them |

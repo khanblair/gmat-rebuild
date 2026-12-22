@@ -88,7 +88,7 @@ Fallbacks: NASA's `DataCallbackPlugin` or `CInterfacePlugin`, or our own subscri
 ### Run a mission
 1. `run.start` reaches `app-core`.
 2. The session host lists external calls and output paths; `app-core` asks if the rules require it.
-3. A run folder is made. It keeps a copy of the script and the engine version for the record.
+3. A run folder is made. It keeps a copy of the script and the record with the engine version. The run host can write only its `output/` subfolder, so a script cannot change the record.
 4. A run host loads the mission from its own folder, so includes and data files resolve as in GMAT, and writes output to the run folder. GMAT only warns about a missing include, so the host treats that warning as a load failure. A load failure ends the run as `load-error` with line numbers.
 5. The host streams messages and plot data.
 6. At the end the host reports each solver's status. `app-core` sets the outcome: a solver that did not converge gives `not-converged`, even when GMAT reports success.
@@ -165,7 +165,8 @@ Events: `run.state`, `run.message`, `run.plot_data`, `mission.changed`, `approva
 | Path | Contents | Writer |
 | --- | --- | --- |
 | Workspace folder | `.script`, `.gmf`, user files | User, agent |
-| `<workspace>/.gmat-rebuild/runs/<id>/` | Script copy, reports, ephemerides, messages, `record.json` | Engine host, `app-core` |
+| `<workspace>/.gmat-rebuild/runs/<id>/` | Script copy, `record.json` | `app-core` |
+| Same folder, `output/` | Reports, ephemerides, messages | Engine host |
 | `~/Library/Application Support/gmat-rebuild/settings.toml` | Settings | App |
 | Same folder, `state.db` | Sessions and run index | `app-core` |
 | Same folder, `audit.jsonl` | Audit log | `app-core` |

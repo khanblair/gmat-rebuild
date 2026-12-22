@@ -15,7 +15,7 @@ The repository holds the docs, the agent files, the workspace skeleton and CI. E
 gmat-rebuild/
   AGENTS.md             rules every AI agent follows
   CLAUDE.md             the lead agent's build loop; imports AGENTS.md
-  .agents/, .worktrees/ (planned) task briefs (committed); worker logs and checkouts (ignored)
+  .agents/              task briefs (committed) and worker logs (ignored)
   Cargo.toml            Rust workspace
   Cargo.lock            exact versions, committed
   rust-toolchain.toml   pinned Rust version
@@ -69,7 +69,7 @@ crates/
   mcp/                  MCP server and the stdio bridge binary
 ```
 
-Dependencies point one way: `app-desktop` uses `ui`, `viz`, `agent`, `mcp`, `app-core`; `app-cli`, `agent` and `mcp` use `app-core`; `app-core` uses `engine-client`, `script`; `engine-client` uses `engine-protocol`.
+Dependencies point one way: `app-desktop` uses `ui`, `viz`, `agent`, `mcp`, `app-core`; `app-cli`, `agent` and `mcp` use `app-core`; `app-core` uses `engine-client`, `engine-protocol`, `script`; `engine-client` uses `engine-protocol`.
 
 ## Engine host (planned)
 

@@ -17,7 +17,7 @@ Status: design. Nothing is built. Items marked v2 apply to the phone remote.
 
 **Trust boundaries:** app and engine host (the host never gets secrets); app and AI providers; app and MCP clients; app and files from elsewhere; (v2) app and phone.
 
-**Known limit:** until task P1-01 starts run hosts under the sandbox below, the engine runs with the user's own rights, and running an untrusted script is as risky as running a program. The pre-run check warns; the sandbox is what blocks.
+**Known limit:** an engine process started without the sandbox below has the user's own rights, and running an untrusted script in it is as risky as running a program. Every run must start sandboxed. The pre-run check warns; the sandbox is what blocks.
 
 ## Authentication and device pairing
 
@@ -57,7 +57,8 @@ Rules:
 
 ## Network exposure and remote access
 
-- v1: outbound HTTPS only, to the provider the user picked. A custom base URL shows a warning with the host name.
+- v1: outbound HTTPS only, to the provider the user picked, or `http` to a loopback address for a local model. A custom base URL shows a warning with the host name.
+- The provider client follows no redirects, and uses no proxy for a loopback address, so a key stays on the intended host.
 - No inbound connections, telemetry or automatic update check (proposed default). Space weather and Earth orientation data are updated by the user.
 - v2: the listener is off by default, encrypted, limited to the local network, and never exposed to the internet by the app.
 
@@ -84,7 +85,9 @@ Not applicable: the app receives no webhooks.
 
 - Engine work happens in separate processes.
 - A run writes its output to its own run folder.
-- Agent file actions stay inside the workspace.
+- A workspace may not be `/`, the home folder or a parent of it, so neither the agent nor a run host is given all of the user's files.
+- At most 16 approvals wait at once, and undo keeps at most 100 steps and 64 MiB.
+- Agent file actions stay inside the workspace. Undo resolves links before it writes, but does not guard against a parent folder swapped for a link during the write.
 - Agent limits (proposed): 50 tool calls per turn, 10 minutes per agent run, visible token use.
 - Stop ends the reply and the runs it started.
 - Run hosts start under the macOS sandbox profile below.
@@ -98,20 +101,24 @@ The app starts every run host under a macOS sandbox profile, applied with `sandb
 (allow default)
 (deny network*)
 (deny appleevent-send)
-(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd.xpc"))
+(deny mach-lookup)
+(deny ipc-posix-shm)
+(deny iokit-open)
+(deny signal (target others))
 (deny file-write*)
 (allow file-write* (subpath (param "RUN")) (literal "/dev/null") (literal "/dev/dtracehelper"))
+(deny process-fork)
 (deny process-exec*)
 (allow process-exec* (literal (param "HOST")))
 (deny file-read-data (subpath "/Users") (subpath "/Volumes"))
-(allow file-read-data (subpath (param "ENGINE")) (subpath (param "MISSION")) (subpath (param "RUN")))
+(allow file-read-data (subpath (param "ENGINE")) (subpath (param "MISSION")) (subpath (param "RUN")) (subpath (param "HOSTDIR")))
 ```
 
 Rules for the host:
 
 - Resolve every path through symbolic links first. `bin/GmatConsole` in a GMAT build is a link into the app bundle, and the profile must name the target.
 - Point `OUTPUT_PATH` and the log file into the run folder.
-- A host binary outside the engine folder needs its own folder in the allowed reads (not tested).
+- `HOSTDIR` is the folder of the host binary, which may be outside the engine folder. Runs started by `engine-client` complete with this profile.
 - A mission that needs a file outside its folder gets that folder added only after the pre-run check lists it and the user agrees.
 - GMAT only warns when an `#Include` file cannot be read ("include file ... was not found"), then runs without it and reports success. Treat that warning as a load failure.
 
@@ -120,6 +127,8 @@ Tested on 2026-12-22 with our native engine build:
 | Case | Result |
 | --- | --- |
 | Mission writes a report in the run folder | Completes |
+| Report, XY plot, orbit view and targeter missions with no Mach services, fork, shared memory or IOKit | Complete |
+| All 88 sample scripts in the top samples folder, under the whole profile | No outcome differs from a run with only the network denied; 25 complete, 63 need a plugin our build lacks |
 | Report path outside the run folder | Refused ("Cannot open report file") |
 | `#Include` of a file outside the mission folder | Not read. Without the profile, its line appears in the log |
 | Read a file or list a folder under `/Users` outside the three folders | Refused |
