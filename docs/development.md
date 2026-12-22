@@ -68,7 +68,8 @@ CI (`.github/workflows/ci.yml`) runs the checks on every pull request and push t
 | Dependency check | `cargo deny check` (CI pins cargo-deny 0.20.2; policy in `deny.toml`) |
 | Commit size | `sh scripts/check-commit-size <base> <head>` |
 | Prove the checks fail | `sh scripts/test-ci-checks` |
-| Parity run | `scripts/parity` (planned; over a minute, run in the background) |
+| Parity run | `sh scripts/parity run --engine <folder> --samples <folder> --out <folder>` |
+| Full stock baseline | On GitHub only, workflow `Stock baseline`: every sample on arm64 twice and x86_64 once |
 | Docs, comment and interface text check | `sh scripts/lint-text` |
 
 ## Testing notes
@@ -77,6 +78,7 @@ CI (`.github/workflows/ci.yml`) runs the checks on every pull request and push t
 - Fixtures are in `tests/fixtures/`; a test copies them to a temporary folder before changing them.
 - Stock GMAT writes `output/GmatLog.txt` inside its own folder even when output is redirected, so parity runs use a copy of the install.
 - GMAT exits 0 when a targeter fails to converge. Tests read solver status.
+- The parity tool clones the engine for each worker, copies raw output to the run folder, and records normalized hashes with `sh scripts/parity record`.
 
 ## Production builds (planned)
 

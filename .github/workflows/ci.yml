@@ -63,6 +63,9 @@ jobs:
       - name: Test text style check
         run: sh scripts/test-lint-text
 
+      - name: Test parity tool
+        run: sh scripts/test-parity
+
       - name: Check commit sizes on pull requests
         if: github.event_name == 'pull_request'
         run: sh scripts/check-commit-size "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

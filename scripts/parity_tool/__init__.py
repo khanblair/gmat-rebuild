@@ -1,0 +1,1 @@
+"""Offline GMAT parity runner."""

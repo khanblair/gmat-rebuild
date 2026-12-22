@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+exec python3 -I - "$script_dir" "$@" <<'PY'
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv.pop(1))
+from parity_tool.cli import main
+
+raise SystemExit(main())
+PY
