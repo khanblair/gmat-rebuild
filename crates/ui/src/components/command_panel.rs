@@ -1,0 +1,365 @@
+//! Property page for one GMAT mission command.
+
+use std::collections::HashMap;
+
+use gpui_kit::{
+    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
+    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement as _,
+    Styled, Subscription, TestSupportExt as _, Window,
+    component::{
+        ActiveTheme as _, Theme, h_flex,
+        input::{Input, InputEvent, InputState},
+        v_flex,
+    },
+    div, px,
+};
+
+use crate::{
+    components::{
+        command_form_model::CommandForm,
+        field_row::{FieldRowProps, field_row},
+        resource_form_model::{FormField, ResourceForm},
+        safe_text::escape_str,
+    },
+    tokens::{
+        CONTROL_HEIGHT, SPACE_2, SPACE_4, TYPE_BODY_SIZE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
+        TYPE_TITLE_SIZE,
+    },
+};
+
+/// What a command panel tells its caller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommandPanelEvent {
+    /// A field edit produced a new statement. The panel never writes the mission file.
+    StatementChanged {
+        command_type: String,
+        old_statement: String,
+        new_statement: String,
+    },
+}
+
+struct FieldInput {
+    state: Entity<InputState>,
+    _sub: Subscription,
+}
+
+/// Editable fields for one command statement.
+pub struct CommandPanel {
+    command: CommandForm,
+    form: ResourceForm,
+    inputs: HashMap<usize, FieldInput>,
+}
+
+impl EventEmitter<CommandPanelEvent> for CommandPanel {}
+
+impl CommandPanel {
+    /// Creates an empty panel. Call [`Self::set_command`] when a mission-tree row is selected.
+    pub fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
+        let command = CommandForm::new("Command", "");
+        let form = ResourceForm::loading("", "");
+        Self {
+            command,
+            form,
+            inputs: HashMap::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> &CommandForm {
+        &self.command
+    }
+
+    #[must_use]
+    pub const fn form(&self) -> &ResourceForm {
+        &self.form
+    }
+
+    /// Shows a selected command and resets the panel's field inputs.
+    pub fn set_command(
+        &mut self,
+        command_type: impl Into<String>,
+        statement: impl Into<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.command = CommandForm::new(command_type, statement);
+        let specs = self.command.field_specs();
+        self.form = ResourceForm::ready(
+            self.command.command_type(),
+            self.command.command_type(),
+            specs,
+        );
+        self.inputs.clear();
+        cx.notify();
+    }
+
+    /// Restores the original statement without emitting an event.
+    pub fn revert(&mut self, cx: &mut Context<Self>) {
+        self.command.revert();
+        self.form = ResourceForm::ready(
+            self.command.command_type(),
+            self.command.command_type(),
+            self.command.field_specs(),
+        );
+        self.inputs.clear();
+        cx.notify();
+    }
+
+    /// Focus handle of a built field input.
+    #[must_use]
+    pub fn field_focus(&self, index: usize, cx: &gpui_kit::App) -> Option<FocusHandle> {
+        self.inputs
+            .get(&index)
+            .map(|input| input.state.read(cx).focus_handle(cx))
+    }
+
+    fn on_field_change(
+        &mut self,
+        index: usize,
+        input: Entity<InputState>,
+        event: &InputEvent,
+        cx: &mut Context<Self>,
+    ) {
+        if !matches!(event, InputEvent::Change) {
+            return;
+        }
+        let Some(field) = self.form.field(index) else {
+            return;
+        };
+        let name = field.name().to_owned();
+        let original = field.value().to_owned();
+        let shown = input.read(cx).value().to_string();
+        // The input shows escaped text. Text that still shows its escaped form keeps the raw value.
+        let value = if shown == escape_str(&original) {
+            original
+        } else {
+            unescape_display(&shown)
+        };
+        let old_statement = self.command.statement().to_owned();
+        let old_names = field_names(&self.command);
+        if !self.command.set_field(&name, &value) {
+            return;
+        }
+        let new_statement = self.command.statement().to_owned();
+        let same_fields = field_names(&self.command) == old_names;
+        self.form = ResourceForm::ready(
+            self.command.command_type(),
+            self.command.command_type(),
+            self.command.field_specs(),
+        );
+        // Keep the inputs while the field list is unchanged, so the focused input keeps focus.
+        if !same_fields {
+            self.inputs.clear();
+        }
+        cx.emit(CommandPanelEvent::StatementChanged {
+            command_type: self.command.command_type().to_owned(),
+            old_statement,
+            new_statement,
+        });
+        cx.notify();
+    }
+
+    fn text_control(
+        &mut self,
+        index: usize,
+        field: &FormField,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = if let Some(input) = self.inputs.get(&index) {
+            input.state.clone()
+        } else {
+            let state = cx.new(|cx| InputState::new(window, cx));
+            let shown = escape_str(field.value());
+            state.update(cx, |input, cx| input.set_value(shown.as_str(), window, cx));
+            let subscription = cx.subscribe(
+                &state,
+                move |this: &mut Self,
+                      input: Entity<InputState>,
+                      event: &InputEvent,
+                      cx: &mut Context<Self>| {
+                    this.on_field_change(index, input, event, cx);
+                },
+            );
+            self.inputs.insert(
+                index,
+                FieldInput {
+                    state: state.clone(),
+                    _sub: subscription,
+                },
+            );
+            state
+        };
+        Input::new(&state)
+            .aria_label(format!("{} ({})", field.label(), field.name()))
+            .w_full()
+            .min_w_0()
+            .h(px(CONTROL_HEIGHT))
+            .text_size(px(TYPE_DENSE_SIZE))
+            .into_any_element()
+    }
+
+    fn render_header(&self, theme: &Theme) -> impl IntoElement + use<> {
+        let title = if self.command.command_type().is_empty() {
+            "No command".to_owned()
+        } else {
+            format!("{} command", self.command.command_type())
+        };
+        let status = if self.form.is_loading() {
+            "Select a command"
+        } else if self.command.is_modified() {
+            "Modified"
+        } else {
+            "No changes"
+        };
+        let status_color = if self.command.is_modified() {
+            theme.warning
+        } else {
+            theme.muted_foreground
+        };
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .items_center()
+            .justify_between()
+            .gap(px(SPACE_2))
+            .px(px(SPACE_4))
+            .py(px(SPACE_2))
+            .bg(theme.muted)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(TYPE_TITLE_SIZE))
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .text_color(theme.foreground)
+                    .child(escape_str(&title)),
+            )
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(TYPE_LABEL_SIZE))
+                    .text_color(status_color)
+                    .child(status),
+            )
+    }
+
+    fn render_body(
+        &mut self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if self.form.is_loading() {
+            return div()
+                .w_full()
+                .p(px(SPACE_4))
+                .text_size(px(TYPE_BODY_SIZE))
+                .text_color(theme.muted_foreground)
+                .child("Select a command in the mission tree.")
+                .into_any_element();
+        }
+        let fields = self.form.fields().to_vec();
+        if fields.is_empty() {
+            return div()
+                .w_full()
+                .p(px(SPACE_4))
+                .text_size(px(TYPE_BODY_SIZE))
+                .text_color(theme.muted_foreground)
+                .child("This command has no editable fields.")
+                .into_any_element();
+        }
+        let mut rows = v_flex().w_full().min_w_0().gap(px(SPACE_2));
+        for (index, field) in fields.iter().enumerate() {
+            let control = self.text_control(index, field, window, cx);
+            rows = rows.child(field_row(
+                FieldRowProps {
+                    label: field.label(),
+                    name: field.name().to_owned(),
+                    unit: None,
+                    edited: field.is_modified(),
+                    read_only: false,
+                    error: field.error().map(str::to_owned),
+                    control,
+                },
+                theme,
+            ));
+        }
+        div()
+            .id("command-panel-fields")
+            .test_support()
+            .aria_label(format!("Fields for {}", self.command.command_type()))
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .overflow_y_scroll()
+            .p(px(SPACE_2))
+            .child(rows)
+            .into_any_element()
+    }
+}
+
+fn field_names(command: &CommandForm) -> Vec<String> {
+    command
+        .fields()
+        .iter()
+        .map(|field| field.name().to_owned())
+        .collect()
+}
+
+/// Turns the visible text of a field back into raw statement text. It undoes the escapes that
+/// `escape_str` writes: `\t`, `\r`, `\n` and `\u{XXXX}`.
+fn unescape_display(shown: &str) -> String {
+    let mut out = String::with_capacity(shown.len());
+    let mut rest = shown;
+    while let Some(pos) = rest.find('\\') {
+        out.push_str(&rest[..pos]);
+        rest = &rest[pos..];
+        if let Some((ch, used)) = decode_escape(rest) {
+            out.push(ch);
+            rest = &rest[used..];
+        } else {
+            out.push('\\');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Decodes the escape at the start of `text`. Returns the character and the bytes it used.
+fn decode_escape(text: &str) -> Option<(char, usize)> {
+    let body = text.strip_prefix('\\')?;
+    if let Some(hex) = body.strip_prefix("u{") {
+        let close = hex.find('}')?;
+        let code = u32::from_str_radix(&hex[..close], 16).ok()?;
+        return Some((char::from_u32(code)?, "\\u{".len() + close + 1));
+    }
+    let ch = match body.chars().next()? {
+        't' => '\t',
+        'r' => '\r',
+        'n' => '\n',
+        _ => return None,
+    };
+    Some((ch, 2))
+}
+
+impl Render for CommandPanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let body = self.render_body(&theme, window, cx);
+        v_flex()
+            .id("command-panel")
+            .test_support()
+            .aria_label("Command properties")
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
+            .bg(theme.background)
+            .child(self.render_header(&theme))
+            .child(body)
+    }
+}

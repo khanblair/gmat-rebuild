@@ -2,8 +2,8 @@
 
 use gpui_kit::{
     AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _,
-    Styled, TestSupportExt as _, Window,
+    IntoElement, ParentElement, Render, Role, StatefulInteractiveElement as _, Styled,
+    TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{ActiveTheme as _, Icon, Sizable as _, Theme, h_flex, spinner::Spinner, v_flex},
     div, px,
@@ -111,13 +111,6 @@ impl ToolCallRow {
         cx.notify();
     }
 
-    fn on_header_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-            self.toggle_expanded(cx);
-            cx.stop_propagation();
-        }
-    }
-
     fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let id = &self.item.id;
         let state = self.item.state;
@@ -149,7 +142,7 @@ impl ToolCallRow {
             .track_focus(&self.focus_handle)
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
-            .on_key_down(cx.listener(Self::on_header_key_down))
+            // Enter and Space reach this header as a click from gpui, so it needs no key handler.
             .on_click(cx.listener(|this, _, _, cx| {
                 this.toggle_expanded(cx);
             }))

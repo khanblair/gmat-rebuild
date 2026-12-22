@@ -6,6 +6,8 @@ mod agent_panel;
 mod agent_panel_rows;
 mod approval_card;
 mod approval_parts;
+mod command_form_model;
+mod command_panel;
 mod command_summary_view;
 mod diff_view;
 mod field_row;
@@ -73,6 +75,8 @@ pub use agent_panel_rows::{
     AgentConversationRow, AgentEntryView,
 };
 pub use approval_card::ApprovalCard;
+pub use command_form_model::{CommandField, CommandForm, CommandLayout};
+pub use command_panel::{CommandPanel, CommandPanelEvent};
 pub use command_summary_view::{CommandSummaryEvent, CommandSummaryState, CommandSummaryView};
 pub use diff_view::{DIFF_WRAP_COLS, DiffView, WrappedDiffRow, wrap_diff_lines};
 pub use field_row::{
