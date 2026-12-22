@@ -69,7 +69,7 @@ CI (`.github/workflows/ci.yml`) runs the checks on every pull request and push t
 | Commit size | `sh scripts/check-commit-size <base> <head>` |
 | Prove the checks fail | `sh scripts/test-ci-checks` |
 | Parity run | `scripts/parity` (planned; over a minute, run in the background) |
-| Docs check | `scripts/lint-docs` (planned) |
+| Docs, comment and interface text check | `sh scripts/lint-text` |
 
 ## Testing notes
 

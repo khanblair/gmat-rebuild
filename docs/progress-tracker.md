@@ -38,6 +38,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | --- | --- | --- | --- |
 | P0-01 | lead, Codex | Done | Public repository, workspace, 15-file hook; both workers build offline |
 | P0-02 | Codex, lead | Done | CI: format, lint, tests, dependencies, commit size; each check proven to fail on a fault |
+| P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | lead | In progress | Mac package verified (NASA signed, notarized, universal); stock Hohmann converges; parity list recheck next |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |

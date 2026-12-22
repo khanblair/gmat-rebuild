@@ -33,7 +33,7 @@ gmat-rebuild/
   engine-plugins/       (planned) our GMAT plugins
   third_party/gmat/     NASA source at R2026a, fetched by script, never committed or edited
   assets/               (planned) icons, fonts, theme file
-  scripts/              commit size check, CI tests, packaging, fetch, engine build and smoke test; (planned) parity, lint
+  scripts/              commit size check, text check, CI tests, packaging, fetch, engine build and smoke test; (planned) parity
   .github/workflows/    CI checks
   tests/                (planned) parity, agent evaluation, end to end
   mobile/               (planned, v2) phone app
@@ -98,7 +98,6 @@ scripts/
   fetch-deps          download native sources and check SHA-256
   build-engine        build GMAT and engine-host
   parity              run the parity set and compare
-  lint-docs           docs and writing checks
 assets/
   themes/app.json     light and dark theme (values in ui-tokens.md)
   icons/  fonts/
