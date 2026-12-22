@@ -1,0 +1,185 @@
+#!/bin/sh
+
+set -eu
+
+exec python3 -I - "$@" <<'PY'
+import argparse
+import re
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+
+WORD_PATTERNS = (
+    ("delve", re.compile(r"\bdelv(?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("leverage", re.compile(r"\bleverag(?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("utilize", re.compile(r"\butili[sz](?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("elevate", re.compile(r"\belevat(?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("streamline", re.compile(r"\bstreamlin(?:e|es|ed|ing)\b", re.IGNORECASE)),
+    ("seamless", re.compile(r"\bseamless(?:ly|ness(?:es)?)?\b", re.IGNORECASE)),
+    ("robust", re.compile(r"\brobust(?:ly|ness(?:es)?)?\b", re.IGNORECASE)),
+    ("cutting-edge", re.compile(r"\bcutting-edge(?:s)?\b", re.IGNORECASE)),
+    ("game-changer", re.compile(r"\bgame-changer(?:s)?\b", re.IGNORECASE)),
+    (
+        "comprehensive solution",
+        re.compile(r"\bcomprehensive\s+solution(?:s)?\b", re.IGNORECASE),
+    ),
+    (
+        "it's worth noting",
+        re.compile(r"\bit['’]s\s+worth\s+noting\b", re.IGNORECASE),
+    ),
+    (
+        "in today's fast-paced world",
+        re.compile(r"\bin\s+today['’]s\s+fast-paced\s+world\b", re.IGNORECASE),
+    ),
+    ("let's dive in", re.compile(r"\blet['’]s\s+dive\s+in\b", re.IGNORECASE)),
+)
+
+LOCK_NAMES = {
+    "cargo.lock",
+    "composer.lock",
+    "gemfile.lock",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "poetry.lock",
+    "podfile.lock",
+    "yarn.lock",
+}
+
+
+def is_lock_file(path: Path) -> bool:
+    name = path.name.lower()
+    return name in LOCK_NAMES or name.endswith(".lock")
+
+
+def is_excluded(path: Path) -> bool:
+    path_text = path.as_posix()
+    return (
+        is_lock_file(path)
+        or path_text in {"LICENSE", "NOTICE", "scripts/lint-text", "scripts/test-lint-text"}
+    )
+
+
+def is_markdown(path: Path) -> bool:
+    return path.suffix.lower() in {".md", ".markdown"}
+
+
+def marker_kind(line: str) -> str | None:
+    match = re.fullmatch(r"\s*<!-- lint-text: (off|on) -->\s*", line)
+    return match.group(1) if match else None
+
+
+def is_emoji_or_pictograph(character: str) -> bool:
+    codepoint = ord(character)
+    if 0x1F000 <= codepoint <= 0x1FAFF:
+        return True
+    if 0x2B50 <= codepoint <= 0x2B55:
+        return True
+    if 0x2600 <= codepoint <= 0x27BF:
+        name = unicodedata.name(character, "")
+        if "ARROW" in name:
+            return False
+        if name in {
+            "HEAVY PLUS SIGN",
+            "HEAVY MINUS SIGN",
+            "HEAVY MULTIPLICATION X",
+            "HEAVY DIVISION SIGN",
+            "HEAVY EQUALS SIGN",
+        }:
+            return False
+        return True
+    return False
+
+
+def is_binary(data: bytes) -> bool:
+    return b"\0" in data[:8192]
+
+
+def lint_file(path: Path, relative_path: Path, check_words: bool) -> list[str]:
+    data = path.read_bytes()
+    if is_binary(data):
+        return []
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+
+    findings: list[str] = []
+    markdown = is_markdown(relative_path)
+    marker_skip = False
+    marker_line = 0
+
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        marker = marker_kind(line) if markdown else None
+        if marker == "off" and not marker_skip:
+            marker_skip = True
+            marker_line = line_number
+            continue
+        if marker_skip:
+            if marker == "on":
+                marker_skip = False
+            continue
+
+        if "—" in line:
+            findings.append(f"{relative_path}:{line_number}: em dash (U+2014)")
+
+        for character in line:
+            if is_emoji_or_pictograph(character):
+                findings.append(
+                    f"{relative_path}:{line_number}: emoji or pictograph (U+{ord(character):04X})"
+                )
+
+        if check_words:
+            for label, pattern in WORD_PATTERNS:
+                if pattern.search(line):
+                    findings.append(f'{relative_path}:{line_number}: filler word "{label}"')
+
+    if marker_skip:
+        findings.append(
+            f"{relative_path}:{marker_line}: lint-text off has no matching lint-text on"
+        )
+    return findings
+
+
+def tracked_paths(root: Path) -> list[Path]:
+    result = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"],
+        check=True,
+        capture_output=True,
+    )
+    return [Path(item) for item in result.stdout.decode("utf-8").split("\0") if item]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check tracked text for banned writing.")
+    parser.add_argument("--root", default=".", help="Git work folder to check")
+    args = parser.parse_args()
+    root = Path(args.root).resolve()
+
+    findings: list[str] = []
+    for relative_path in tracked_paths(root):
+        if is_excluded(relative_path):
+            continue
+        path = root / relative_path
+        if not path.is_file():
+            continue
+        relative_text = relative_path.as_posix()
+        check_words = not (
+            relative_text.startswith("docs/research/")
+            or relative_text.startswith(".agents/tasks/")
+        )
+        try:
+            findings.extend(lint_file(path, relative_path, check_words))
+        except OSError as error:
+            print(f"{relative_path}:1: could not read file: {error}", file=sys.stderr)
+            return 1
+
+    for finding in findings:
+        print(finding)
+    return 1 if findings else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PY

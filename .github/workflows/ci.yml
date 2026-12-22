@@ -57,6 +57,12 @@ jobs:
       - name: Test the pre-commit hook
         run: sh scripts/test-commit-hook
 
+      - name: Check text style
+        run: sh scripts/lint-text
+
+      - name: Test text style check
+        run: sh scripts/test-lint-text
+
       - name: Check commit sizes on pull requests
         if: github.event_name == 'pull_request'
         run: sh scripts/check-commit-size "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"

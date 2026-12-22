@@ -1,0 +1,107 @@
+#!/bin/sh
+
+set -eu
+
+project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+temporary_folder=$(mktemp -d)
+
+cleanup() {
+    rm -rf "$temporary_folder"
+}
+
+trap cleanup EXIT
+trap 'cleanup; exit 1' HUP INT TERM
+
+fault_folder="$temporary_folder/faults"
+mkdir -p "$fault_folder"
+cat > "$fault_folder/markdown.md" <<'EOF'
+# Faults
+—
+😀
+delve
+EOF
+cat > "$fault_folder/comment.rs" <<'EOF'
+fn main() {
+    // —
+    // 😀
+    // leverage
+}
+EOF
+cat > "$fault_folder/string.rs" <<'EOF'
+fn main() {
+    let dash = "—";
+    let emoji = "😀";
+    let filler = "utilize";
+}
+EOF
+cat > "$fault_folder/marker-sentence.md" <<'EOF'
+This sentence mentions <!-- lint-text: off --> but continues.
+delve
+EOF
+cat > "$fault_folder/missing-marker.md" <<'EOF'
+<!-- lint-text: off -->
+This skipped line has delve.
+EOF
+mkdir -p "$fault_folder/.agents/tasks"
+cat > "$fault_folder/.agents/tasks/brief.md" <<'EOF'
+This task has an em dash —.
+EOF
+
+cd "$fault_folder"
+git init -q
+git config user.name lint-text-test
+git config user.email lint-text-test@invalid
+git add markdown.md comment.rs string.rs marker-sentence.md missing-marker.md .agents/tasks/brief.md
+
+fault_output="$temporary_folder/fault.log"
+if sh "$project_root/scripts/lint-text" --root "$fault_folder" >"$fault_output" 2>&1; then
+    cat "$fault_output"
+    echo "Text lint test failed: seeded faults were accepted." >&2
+    exit 1
+fi
+cat "$fault_output"
+
+for expected in \
+    "markdown.md:2: em dash (U+2014)" \
+    "markdown.md:3: emoji or pictograph (U+1F600)" \
+    'markdown.md:4: filler word "delve"' \
+    "comment.rs:2: em dash (U+2014)" \
+    "comment.rs:3: emoji or pictograph (U+1F600)" \
+    'comment.rs:4: filler word "leverage"' \
+    "string.rs:2: em dash (U+2014)" \
+    "string.rs:3: emoji or pictograph (U+1F600)" \
+    'string.rs:4: filler word "utilize"' \
+    'marker-sentence.md:2: filler word "delve"' \
+    'missing-marker.md:1: lint-text off has no matching lint-text on' \
+    '.agents/tasks/brief.md:1: em dash (U+2014)'; do
+    if ! grep -Fq "$expected" "$fault_output"; then
+        echo "Text lint test failed: missing expected finding: $expected" >&2
+        exit 1
+    fi
+done
+echo "Caught em dash, emoji, and filler words in Markdown, comments, and strings."
+
+clean_folder="$temporary_folder/clean"
+mkdir -p "$clean_folder/docs/research"
+cat > "$clean_folder/clean.md" <<'EOF'
+# Clean
+Arrows: → and maths: +. Box drawing: ─.
+EOF
+cat > "$clean_folder/docs/research/record.md" <<'EOF'
+# Research record
+The robust, seamless draft can delve into a comprehensive solution.
+EOF
+cd "$clean_folder"
+git init -q
+git config user.name lint-text-test
+git config user.email lint-text-test@invalid
+git add clean.md docs/research/record.md
+
+clean_output="$temporary_folder/clean.log"
+if ! sh "$project_root/scripts/lint-text" --root "$clean_folder" >"$clean_output" 2>&1; then
+    cat "$clean_output"
+    echo "Text lint test failed: clean folder was rejected." >&2
+    exit 1
+fi
+echo "Clean text folder passed."
+echo "Text lint tests passed."

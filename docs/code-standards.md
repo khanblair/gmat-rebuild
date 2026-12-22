@@ -93,6 +93,7 @@ Review checklist:
 ## Writing and copy
 
 Follow "Writing style rules" in [project-overview.md](project-overview.md). Code, comments, commits and docs are in simple English.
+CI checks tracked text for em dashes, emoji, pictographs and the listed filler words.
 
 ## Rules for AI agents
 

@@ -102,6 +102,7 @@ AI agents read in this order: `README.md`, this file, `progress-tracker.md`, the
 - Explain a technical term once, in the same line, or use the common word.
 - No em-dashes, no emoji, no bold on every other phrase.
 
+<!-- lint-text: off -->
 | AI slop tell | Write instead |
 | --- | --- |
 | delve, leverage, utilize, harness, elevate, streamline | use, run, open, improve |
@@ -110,3 +111,4 @@ AI agents read in this order: `README.md`, this file, `progress-tracker.md`, the
 | "Not just X, but Y", "whether you're A or B" | state the fact once |
 | Exactly three adjectives or benefits | list the true ones |
 | Closing recap that repeats the section | end at the last new fact |
+<!-- lint-text: on -->
