@@ -123,7 +123,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-22 | AI agent with owner | P1-01 and P1-03 done and pushed to `main` without a pull request, as the owner asked. Later, not committed: workspace hardening, provider settings, action adapter, run wiring and run risk classing | P1-06; engine log lines; P1-09 app wiring; P1-11 |
+| 2026-12-22 | AI agent with owner | P1-01 and P1-03 done and pushed to `main`, as the owner asked. Later: workspace hardening, provider settings, action adapter, run wiring and run risk classing, pushed on a branch with a pull request | P1-06; engine log lines; P1-09 app wiring; P1-11 |
 
 ## File changes log
 
