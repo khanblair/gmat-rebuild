@@ -1,0 +1,181 @@
+//! Window tests for the resource property page: keyboard reach, edits, revert, engine messages
+//! and lazy row building. Each test runs the page inside `Root`.
+
+mod common;
+
+use common::*;
+use gpui_kit::{Entity, FocusHandle, TestAppContext, VisualTestContext};
+use ui::components::{FieldKind, FieldSpec, FormStatus, ResourceForm, ResourcePanel};
+
+fn spec(name: &str, kind: FieldKind, value: &str) -> FieldSpec {
+    FieldSpec {
+        name: name.to_owned(),
+        kind,
+        value: value.to_owned(),
+        allowed: Vec::new(),
+        unit: None,
+        read_only: false,
+    }
+}
+
+fn sample_form() -> ResourceForm {
+    let mut sma = spec("SMA", FieldKind::Real, "7000");
+    sma.unit = Some("km".to_owned());
+    let mut format = spec("DateFormat", FieldKind::Text, "UTCGregorian");
+    format.allowed = vec!["UTCGregorian".to_owned(), "TAIModJulian".to_owned()];
+    let mut epoch = spec("Epoch", FieldKind::Text, "26 Dec 2026");
+    epoch.read_only = true;
+    let plugin = spec("Plugin", FieldKind::Reference, "Earth");
+    let mystery = spec(
+        "Mystery",
+        FieldKind::Unknown("Quaternion".to_owned()),
+        "1 0 0 0",
+    );
+    ResourceForm::ready(
+        "Sat",
+        "Spacecraft",
+        vec![sma, format, epoch, plugin, mystery],
+    )
+}
+
+fn open_panel(
+    cx: &mut TestAppContext,
+    form: ResourceForm,
+) -> (Entity<ResourcePanel>, &mut VisualTestContext) {
+    open_in_root(cx, |window, cx| {
+        let mut panel = ResourcePanel::new(window, cx);
+        panel.set_form(form, window, cx);
+        panel
+    })
+}
+
+fn with_panel<R>(
+    cx: &mut VisualTestContext,
+    panel: &Entity<ResourcePanel>,
+    read: impl FnOnce(&ResourcePanel, &gpui_kit::App) -> R,
+) -> R {
+    cx.update(|_, app| read(panel.read(app), app))
+}
+
+fn focus_of(
+    cx: &mut VisualTestContext,
+    panel: &Entity<ResourcePanel>,
+    pick: impl FnOnce(&ResourcePanel, &gpui_kit::App) -> Option<FocusHandle>,
+) -> FocusHandle {
+    with_panel(cx, panel, pick).expect("the control is built and has a focus handle")
+}
+
+#[gpui_kit::test]
+fn search_and_action_buttons_are_tab_stops(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let search = focus_of(cx, &panel, |p, app| Some(p.search_focus(app)));
+    assert!(tab_reaches(cx, &search), "Tab reaches the search box");
+
+    let script = focus_of(cx, &panel, |p, _| Some(p.script_focus().clone()));
+    assert!(tab_reaches(cx, &script), "Tab reaches Show script");
+
+    // Apply and Revert are disabled on a clean page, so Tab skips them until a value changes.
+    cx.update(|_, app| panel.update(app, |p, cx| p.set_field_text(0, "7100", cx)));
+    settle(cx);
+    let apply = focus_of(cx, &panel, |p, _| Some(p.apply_focus().clone()));
+    assert!(tab_reaches(cx, &apply), "Tab reaches Apply after an edit");
+    let revert = focus_of(cx, &panel, |p, _| Some(p.revert_focus().clone()));
+    assert!(tab_reaches(cx, &revert), "Tab reaches Revert after an edit");
+}
+
+#[gpui_kit::test]
+fn every_text_and_unknown_field_is_a_tab_stop(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    // Index 0 is SMA (Real), 3 is Plugin (Reference), 4 is Mystery (unknown kind).
+    for index in [0_usize, 3, 4] {
+        let field = focus_of(cx, &panel, move |p, app| p.field_focus(index, app));
+        assert!(tab_reaches(cx, &field), "Tab reaches field {index}");
+    }
+}
+
+#[gpui_kit::test]
+fn read_only_value_is_a_tab_stop(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let value = focus_of(cx, &panel, |p, _| p.option_focus(2, None).cloned());
+    assert!(
+        tab_reaches(cx, &value),
+        "Tab reaches the read-only Epoch value"
+    );
+}
+
+#[gpui_kit::test]
+fn choice_buttons_are_tab_stops_and_enter_picks_a_value(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let second = focus_of(cx, &panel, |p, _| p.option_focus(1, Some(1)).cloned());
+    assert!(tab_reaches(cx, &second), "Tab reaches the second choice");
+    press(cx, "enter");
+    let value = with_panel(cx, &panel, |p, _| {
+        p.form().field(1).map(|f| f.value().to_owned())
+    });
+    assert_eq!(
+        value.as_deref(),
+        Some("TAIModJulian"),
+        "Enter picks the focused value"
+    );
+}
+
+#[gpui_kit::test]
+fn edit_marks_the_page_modified_and_revert_restores(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    cx.update(|_, app| panel.update(app, |p, cx| p.set_field_text(0, "7100", cx)));
+    settle(cx);
+    let (status, edited, changes) = with_panel(cx, &panel, |p, _| {
+        (
+            p.form().status(),
+            p.form().field(0).is_some_and(|f| f.is_modified()),
+            p.form().changes(),
+        )
+    });
+    assert_eq!(status, FormStatus::Modified);
+    assert!(edited, "the edited field is marked");
+    assert_eq!(
+        changes.len(),
+        1,
+        "only the changed field is listed for Apply"
+    );
+
+    cx.update(|window, app| panel.update(app, |p, cx| p.revert(window, cx)));
+    settle(cx);
+    let status = with_panel(cx, &panel, |p, _| p.form().status());
+    assert_eq!(status, FormStatus::Clean);
+}
+
+#[gpui_kit::test]
+fn engine_message_sits_on_the_field_and_marks_the_page_invalid(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let errors = vec![("SMA".to_owned(), "SMA must be positive".to_owned())];
+    cx.update(|_, app| panel.update(app, |p, cx| p.set_errors(&errors, cx)));
+    settle(cx);
+    let (status, message) = with_panel(cx, &panel, |p, _| {
+        (
+            p.form().status(),
+            p.form().field(0).and_then(|f| f.error().map(str::to_owned)),
+        )
+    });
+    assert_eq!(status, FormStatus::Invalid);
+    assert_eq!(message.as_deref(), Some("SMA must be positive"));
+}
+
+#[gpui_kit::test]
+fn only_rows_on_screen_are_built(cx: &mut TestAppContext) {
+    let specs: Vec<FieldSpec> = (0..200)
+        .map(|i| spec(&format!("Field{i}"), FieldKind::Real, "1"))
+        .collect();
+    let (panel, cx) = open_panel(cx, ResourceForm::ready("Big", "Spacecraft", specs));
+    let built = with_panel(cx, &panel, |p, _| p.built_rows());
+    assert!(built > 0, "visible rows are built");
+    assert!(built < 60, "rows off screen are not built: {built} of 200");
+}
+
+#[gpui_kit::test]
+fn loading_page_builds_no_rows(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, ResourceForm::loading("Sat", "Spacecraft"));
+    let (status, built) = with_panel(cx, &panel, |p, _| (p.form().status(), p.built_rows()));
+    assert_eq!(status, FormStatus::Loading);
+    assert_eq!(built, 0);
+}
