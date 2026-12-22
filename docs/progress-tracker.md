@@ -19,7 +19,7 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 ## Current phase
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
-Worker limits (EAT, 2026-12-22 evening): Codex and `agy` are both out of usage, so Haiku subagents do all tasks, at most 5 at once (owner). `agy` Claude models are back 2026-12-29 13:15.
+Worker limits (EAT): Codex hit its usage limit 2026-12-23 01:20, resets 05:04, Haiku takes its tasks; `agy` is out, its Claude models return 2026-12-29 13:15. At most 5 sessions at once; only one build or test runs at a time, code may be written in parallel (owner).
 
 ## Phase status
 
@@ -27,7 +27,7 @@ Worker limits (EAT, 2026-12-22 evening): Codex and `agy` are both out of usage, 
 | --- | --- |
 | P0 | Spikes A, B and C pass; baseline, tolerances and two CI or live proofs still open |
 | P1 | Running: unsaved-text safety in the editor, and live proofs, are open |
-| P2 to P7 | Data and view parts of P2, P3 and P4 started; wiring into the window is open; P5 to P7 not started |
+| P2 to P7 | Plots in the window, textures, command panels and solver progress are built; the rest of the wiring is open; P5 and P6 not started; P7 has the evaluation harness only |
 | P8, P9 (v2) | Not started |
 
 ## Tasks
@@ -52,21 +52,21 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-01 | agy (Gemini), Haiku, lead | Done | Host and client tests pass; sandboxed live runs pass; gaps: deleted-plot drop count untested; the host stops when the app dies (checked by killing `app-cli` mid run) |
 | P1-02 | agy (Gemini), Haiku, lead | Done | Every action of the P1 groups built and tested (mission, script, run, results); run actions checked on the real engine; results reads reviewed |
 | P1-03 | Haiku, Codex, lead | Done | Reviewed and fixed; app-core tests and the live run test pass |
-| P1-04 | agy (Gemini), Haiku, lead | Partly done | The window opens a mission, runs and stops it and shows state, outcome, messages and engine log lines; window tests and four real engine runs pass; `ui` controls are Tab stops, tested. Open: a quit that skips the app's Quit action has 200 ms to stop the run; the owner checks the screen |
-| P1-05 | Haiku, lead | Partly done | The Script tab opens, saves and runs the mission through audited actions. Open: ask before losing unsaved text, reload on disk change, Cmd+R can start a run before a save ends, load errors, completion, highlighting (Q17) |
+| P1-04 | agy (Gemini), Haiku, lead | Partly done | The window opens a mission, runs and stops it and shows state, outcome, messages and engine log lines; window tests and four real engine runs pass; `ui` controls are Tab stops, tested; Enter and Space act once. Open: a quit that skips the app's Quit action has 200 ms to stop the run; the owner checks the screen |
+| P1-05 | Haiku, Codex, lead | Partly done | The Script tab opens, saves and runs through audited actions, asks before losing unsaved text, reloads on disk change and keeps text over a system quit. Open: load errors, completion, highlighting (Q17) |
 | P1-06 | agy (Gemini), Haiku, lead | Done | Runs, files and reports from real runs, reports cut at 2 MiB; window tests and a real engine run pass; the owner checks the screen |
 | P1-07 | agy (Gemini), lead | Done | Mode table, audit log and undo tested; two reviews fixed; see `security.md` for one limit |
 | P1-08 | agy (Gemini), Haiku, lead | Partly done | Screen saves, loads and tests real settings, reviewed and fixed; tests use a fake key store. Open: real Keychain and live calls are untested |
-| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Panel drives the agent loop with approvals, stop and followed runs, and a test repairs a broken script; reviewed and fixed. Open: live provider |
+| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Panel drives the agent loop with approvals, stop and followed runs, and a test repairs a broken script; reviewed and fixed. Open: live provider, the ask tool (P1-14), thinking effort (P1-15), permission additions (P1-16, P1-17) |
 | P1-10 | Codex, Haiku, lead | Done | Agent and MCP starts are classed by the check; on the real host clean missions are `edit` and fixtures with outside effects are `external`; second review fixed. External force model and Python command cases cannot run here (those plugins are not built) |
 | P1-11 | Haiku, lead | Partly done | Server, socket, bridge and the window that serves it and answers approvals, reviewed and fixed. Open: a test where the client reads run results; a client that disconnects leaves its card up to 5 s (MCP library drain) |
 | P1-12 | Codex, lead | Done | `app-cli run` works under the sandbox; tests and a live run of two missions pass |
 | P1-13 | Haiku, lead | Done | Our four OpenFrames types load, run, save and reload; reviewed and fixed; 57 of 76 and 79 of 98 samples load, the rest need plugins not in this build |
-| P2-01, P2-03 | Haiku, lead | Partly done | `app-core` keeps plot data; `viz` draws the XY and 3D views with tables; new XY points cost only their own work. Open: wiring into the window, textures |
-| P2-02, P2-04 | Haiku, lead | Partly done | `viz` draws the ground track, a data display grid and replay of both plot views; open: engine data, wiring, match against stock GMAT, tiling |
+| P2-01, P2-03 | Haiku, Codex, lead | Partly done | XY and 3D views show in the window and follow a run; bodies are drawn as textured spheres. Open: the owner checks the screen |
+| P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. Open: the host streams no ground track or data display yet, match against stock GMAT |
 | P3-01, P3-02 | Haiku, lead | Partly done | `app-core` keeps the engine field lists; `ui` has the generic form and designed sections for 8 types. Open: feeding it, writing edits to the script |
 | P3-03 | Haiku, lead | Partly done | `ui` has the resource tree with add, clone, rename and delete events; open: feeding it, changing the script, undo |
-| P4-01, P4-04 | Haiku, lead | Partly done | Engine and client give the mission sequence and command summaries (reviewed, fixed); `ui` has the views. Open: feeding the views, editing the script; names of unnamed commands may differ from GMAT's tree for a few types |
+| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | Sequence, command summaries and solver progress reach `app-core`; `ui` has the views and command panels. Open: progress panel, feeding the views, editing the script; a Propagate with several spacecraft shows only the first |
 
 ## Decisions log
 
@@ -74,7 +74,7 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
-| 2026-12-22 | Ignore two unmaintained notices (`paste`, `ttf-parser`) | Both come through GPUI with no safe upgrade | deny.toml |
+| 2026-12-23 | Ask tool, thinking effort, allow list, per-action rules and plan mode added; two test keys exempted from the secret scan | Owner | build-plan, security.md, .gitleaksignore |
 
 ## Standing approvals
 
@@ -127,7 +127,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-22 | AI agent with owner | P1-01 and P1-03 pushed to `main`. Later on the branch `feat/p1-actions-agent-run-wiring`, not yet on `main`: hardening, settings, run wiring; then agent panel, MCP, script editor, OpenFrames types, plot views, resource and mission views | Editor unsaved-text safety; wire plots and trees into the window |
+| 2026-12-23 | AI agent with owner | On `feat/p1-actions-agent-run-wiring`: editor safety, plots in the window, textures, command panels, solver progress, evaluation harness; all checks pass, not committed. P1-01 and P1-03 are on `main` | Harness fixes, ask tool, thinking effort, permission additions, wire the trees |
 
 ## File changes log
 
@@ -139,8 +139,8 @@ Given by the owner on 2026-12-22:
 
 | Date | Change |
 | --- | --- |
+| 2026-12-23 | Script recovery file added to `security.md` |
 | 2026-12-22 | Parity list checked against R2026a; OpenFrames gap and P1-13 recorded; run host sandbox tightened in `security.md`; release workflow described in `development.md` |
-| 2026-12-22 | First version of all documents and the parity list; agent rules moved to `AGENTS.md` and `CLAUDE.md`, and code standards points to them |
 
 ## Notes for later
 

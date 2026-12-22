@@ -31,3 +31,4 @@ Moved out of [progress-tracker.md](../progress-tracker.md), which keeps the newe
 | 2026-12-22 | Long builds and runs go to GitHub; push, open or merge only when the owner says | Owner | development.md, stock-baseline.yml |
 | 2026-12-22 | Codex out until 17:52, `agy` Claude models until 18:18; `agy` Gemini takes all tasks | Usage limits | none |
 | 2026-12-22 | Start P1-04, P1-07, P1-08 while spike B is fixed | Owner wants speed; none rests on the engine host | build-plan.md |
+| 2026-12-22 | Ignore two unmaintained notices (`paste`, `ttf-parser`) | Both come through GPUI with no safe upgrade | deny.toml |

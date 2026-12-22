@@ -50,6 +50,11 @@ Rules:
 - The user's own clicks are not gated, but destructive ones ask for confirmation.
 - A shell tool for the agent is `external`. Whether v1 has one is question Q9.
 
+Planned additions (P1-16, P1-17), decided by the owner on 2026-12-23:
+- The chat lists what was allowed for the session, and the user can remove each entry.
+- Saved rules per action: a rule may refuse any action, or make an `edit` action ask or allow. A rule never loosens `external` or `forbidden`, and `read-only` mode ignores rules that loosen. Rules live in the app's settings, never in a workspace, and only the user's own clicks change them.
+- Plan mode: the agent reads and writes a plan and changes nothing, as in `read-only`. The user's approval of the plan changes the mode; the agent cannot.
+
 ## Secrets and credential storage
 
 - API keys are stored in the macOS Keychain.
@@ -155,6 +160,7 @@ Not covered: CPU, memory and disk use, and reads outside `/Users` and `/Volumes`
 - Sent to the chosen AI provider: the conversation, and the script and result text the agent reads. The provider's terms apply. The app says this when a key is added.
 - Anthropic requires 30-day data retention for `claude-opus-5-6`. Organizations with zero data retention use `claude-opus-5-5`.
 - Nothing else leaves the Mac.
+- When macOS quits the app while the script editor holds unsaved text, that text is kept in a `recovery/` folder beside the audit log (folder mode 0700, file mode 0600, links refused on both). It is offered when the mission opens again and removed after the next save, Discard or "Use file". A recovery file that cannot be read never stops the mission from opening.
 - Sessions and runs stay on disk until the user deletes them. Settings has "delete all sessions and runs".
 
 ## Audit log

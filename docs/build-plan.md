@@ -62,6 +62,10 @@ Goal: features F1 to F4 and F10 to F12. Depends on: P0.
 | P1-11 | MCP server and bridge | An MCP client runs a mission and reads results in `ask` mode |
 | P1-12 | Command line runs | A mission runs with no window |
 | P1-13 | Our own `OpenFramesInterface`, `OpenFramesView`, `OpenFramesVector` and `OpenFramesSensorMask` resources, so the 98 GMAT samples that create them load | Samples using each of the four load and run, and saving the script keeps their settings |
+| P1-14 | Ask tool in the agent chat (`ask_user`): a question card with choices and typed answers | The agent asks, waits and uses the answer; an answer never approves an action |
+| P1-15 | Thinking effort in the agent chat (default, low, medium, high) and a collapsed thinking row | The choice reaches each provider that supports it and is saved |
+| P1-16 | Session allow list with remove, and saved per-action rules | A rule changes what asks; no rule loosens `external` or `forbidden`, tested |
+| P1-17 | Plan mode: the agent proposes a plan before it changes anything | Nothing changes until the user approves the plan, tested |
 
 ## P2 to P6
 
