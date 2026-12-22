@@ -1,0 +1,16 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+Create ImpulsiveBurn DeltaV;
+Create DifferentialCorrector DC;
+DC.MaximumIterations = 1000;
+
+BeginMissionSequence;
+Target DC;
+   Vary DC(DeltaV.Element1 = 0.01);
+   Maneuver DeltaV(Sat);
+   Propagate Prop(Sat) {Sat.ElapsedDays = 600};
+   Achieve DC(Sat.RMAG = 1000000);
+EndTarget;

@@ -1,0 +1,3 @@
+Create Spacecraft Sat;
+BeginMissionSequence;
+Propagate MissingProp(Sat) {Sat.ElapsedDays = 1}; % café

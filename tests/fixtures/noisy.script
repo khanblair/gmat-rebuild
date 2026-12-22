@@ -1,0 +1,14 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+Create Variable I;
+Create String Notice;
+Notice = 'A long status line that fills the protocol buffer during a run.';
+
+BeginMissionSequence;
+For I = 1:1:100000;
+   Write Notice {Style = Concise, LogFile = false, MessageWindow = true};
+EndFor;
+Propagate Prop(Sat) {Sat.ElapsedDays = 600};

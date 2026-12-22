@@ -68,6 +68,7 @@ CI (`.github/workflows/ci.yml`) runs the checks on every pull request and push t
 | Dependency check | `cargo deny check` (CI pins cargo-deny 0.20.2; policy in `deny.toml`) |
 | Commit size | `sh scripts/check-commit-size <base> <head>` |
 | Prove the checks fail | `sh scripts/test-ci-checks` |
+| Engine host | `sh scripts/build-engine-host <engine folder>`, then `sh scripts/test-engine-host <engine folder>` (needs a built engine, so not in CI) |
 | Parity run | `scripts/parity` (planned; over a minute, run in the background) |
 | Docs, comment and interface text check | `sh scripts/lint-text` |
 
