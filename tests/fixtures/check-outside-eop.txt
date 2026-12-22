@@ -1,0 +1,1 @@
+not an EOP file: test fixture for check outside-engine inputs

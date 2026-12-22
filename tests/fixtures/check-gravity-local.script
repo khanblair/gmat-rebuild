@@ -1,0 +1,8 @@
+Create Spacecraft Sat;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.GravityField.Earth.PotentialFile = 'LocalGravity.cof';
+
+BeginMissionSequence;

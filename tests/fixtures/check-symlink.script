@@ -1,0 +1,4 @@
+Create ReportFile Linked;
+Linked.Filename = 'link/check-symlink-output.txt';
+
+BeginMissionSequence;

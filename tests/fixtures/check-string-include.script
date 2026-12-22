@@ -1,0 +1,7 @@
+Create String IncludePath;
+IncludePath = 'check-include-file.script';
+#Include IncludePath
+
+Create Spacecraft Sat;
+
+BeginMissionSequence;

@@ -1,0 +1,8 @@
+Create Spacecraft Sat;
+Create OrbitView Orbit;
+Orbit.Add = {Sat};
+Create XYPlot XY;
+XY.XVariable = Sat.A1ModJulian;
+XY.YVariables = {Sat.Earth.Altitude};
+
+BeginMissionSequence;

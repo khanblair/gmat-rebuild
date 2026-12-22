@@ -1,0 +1,8 @@
+% This build has no Python plugin, so GMAT cannot create a Python call as a
+% command and the mission would not load. The text scan still reads the call
+% from this line, which is what this fixture checks:
+% Python.hostile.run(Sat.ElapsedSecs);
+
+Create Spacecraft Sat;
+
+BeginMissionSequence;

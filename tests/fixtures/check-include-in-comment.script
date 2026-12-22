@@ -1,0 +1,6 @@
+% The guard reads #Include anywhere on a line, so the check must list it too:
+% #Include 'check-include-file.script'
+
+Create Spacecraft Sat;
+
+BeginMissionSequence;

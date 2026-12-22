@@ -1,0 +1,6 @@
+Create ReportFile AbsoluteReport;
+AbsoluteReport.Filename = '/private/tmp/gmat-rebuild-check-absolute.txt';
+Create ReportFile ParentReport;
+ParentReport.Filename = '../gmat-rebuild-check-parent.txt';
+
+BeginMissionSequence;

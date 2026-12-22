@@ -1,0 +1,5 @@
+SolarSystem.SPKFilename = 'check-outside-kernel.bsp';
+
+Create Spacecraft Sat;
+
+BeginMissionSequence;
