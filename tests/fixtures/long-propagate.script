@@ -1,0 +1,8 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 600};

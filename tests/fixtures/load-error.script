@@ -1,0 +1,5 @@
+Create Spacecraft Sat;
+ThisIsNotAGmatCommand;
+
+BeginMissionSequence;
+Propagate MissingProp(Sat) {Sat.ElapsedDays = 1};

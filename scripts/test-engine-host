@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+engine_root=${1:?usage: scripts/test-engine-host ENGINE_ROOT}
+engine_root=$(CDPATH= cd -- "$engine_root" && pwd -P)
+engine_dir=$engine_root/gmat
+host=$project_root/build/engine-host/engine-host
+third_party_root=$(CDPATH= cd -- "$project_root/third_party" && pwd -P)
+
+if [ ! -x "$host" ]; then
+    echo "Missing engine host: $host" >&2
+    echo "Run scripts/build-engine-host first" >&2
+    exit 1
+fi
+if [ ! -x "$engine_dir/bin/GmatConsole" ]; then
+    echo "Missing GMAT install: $engine_dir" >&2
+    exit 1
+fi
+
+test_root=$(mktemp -d "$project_root/build/engine-host-test.XXXXXX")
+marker=$test_root/before-run
+touch "$marker"
+trap 'rm -rf "$test_root"' EXIT
+trap 'rm -rf "$test_root"; exit 1' HUP INT TERM
+cp -cR "$engine_dir" "$test_root/gmat"
+touch "$marker"
+
+python3 "$project_root/scripts/engine_host_tests/main.py" "$host" "$test_root/gmat" "$project_root/tests/fixtures" "$test_root"
+if find "$test_root/gmat" "$engine_dir" "$third_party_root" -type f -newer "$marker" -print -quit | grep -q .; then
+    echo "The engine or third_party changed during the host tests" >&2
+    exit 1
+fi
+echo "Engine and third_party remained unchanged"

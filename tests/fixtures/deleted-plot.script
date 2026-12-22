@@ -1,0 +1,5 @@
+Create GmatFunction LocalPlot;
+LocalPlot.FunctionPath = './LocalPlot.gmf';
+
+BeginMissionSequence;
+LocalPlot;

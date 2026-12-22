@@ -1,0 +1,16 @@
+function LocalPlot()
+
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+Create XYPlot LocalXY;
+LocalXY.XVariable = Sat.A1ModJulian;
+LocalXY.YVariables = {Sat.Earth.Altitude};
+LocalXY.DataCollectFrequency = 1;
+LocalXY.UpdatePlotFrequency = 1;
+LocalXY.ShowPlot = true;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 60};

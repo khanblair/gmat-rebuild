@@ -1,0 +1,8 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+#Include 'missing-include-file.script'
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 0.01};
