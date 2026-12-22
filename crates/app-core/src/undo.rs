@@ -1,13 +1,15 @@
 //! Workspace-bounded undo stack with atomic writes and conflict checks.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::atomic_write::{FileModePolicy, StagedWrite};
+use crate::atomic_write::FileModePolicy;
 use crate::audit::sha256_hex;
+use crate::dir_handle::{HandleError, Root, Staged, normal_parts};
 
 const MAX_SYMLINK_DEPTH: usize = 40;
 /// Most undo steps kept in memory; the oldest step is dropped first.
@@ -79,6 +81,8 @@ pub enum UndoError {
     InvalidWorkspace { path: PathBuf },
     #[error("path is outside the workspace: {path}")]
     OutsideWorkspace { path: PathBuf },
+    #[error("path goes through a symbolic link, refused: {path}")]
+    SymbolicLink { path: PathBuf },
     #[error("too many symbolic links while resolving {path}")]
     SymlinkLoop { path: PathBuf },
     #[error("file changed after the recorded step and was not overwritten: {path}")]
@@ -144,7 +148,7 @@ impl UndoStack {
     /// Captures the file state before a change after checking the workspace boundary.
     pub fn record_before(&self, path: &Path) -> Result<PendingChange, UndoError> {
         let resolved = resolve_within_workspace(&self.workspace_root, path)?;
-        let before = read_before_state(&resolved)?;
+        let before = read_before_state(&self.workspace_root, &resolved)?;
         Ok(PendingChange {
             path: resolved,
             before,
@@ -154,7 +158,7 @@ impl UndoStack {
     /// Finalizes a previously recorded change after the file has been modified.
     pub fn commit_change(&mut self, pending: PendingChange) -> Result<UndoStep, UndoError> {
         verify_same_path(&self.workspace_root, &pending.path, pending.before.digest())?;
-        let after_digest = read_digest_or_none(&pending.path)?;
+        let after_digest = read_digest_or_none(&self.workspace_root, &pending.path)?;
         let step = UndoStep {
             path: pending.path,
             before: pending.before,
@@ -180,20 +184,18 @@ impl UndoStack {
         contents: &[u8],
     ) -> Result<UndoStep, UndoError> {
         verify_same_path(&self.workspace_root, &pending.path, pending.before.digest())?;
-        let staged = StagedWrite::stage(&pending.path, contents, FileModePolicy::PreserveOrDefault)
-            .map_err(|source| UndoError::Io {
-                path: pending.path.clone(),
-                source,
-            })?;
+        let staged = stage_file(
+            &self.workspace_root,
+            &pending.path,
+            contents,
+            FileModePolicy::PreserveOrDefault,
+        )?;
         verify_unchanged_before_rename(
             &self.workspace_root,
             &pending.path,
             pending.before.digest(),
         )?;
-        staged.commit().map_err(|source| UndoError::Io {
-            path: pending.path.clone(),
-            source,
-        })?;
+        commit_staged(staged, &pending.path)?;
         let step = UndoStep {
             path: pending.path,
             before: pending.before,
@@ -254,32 +256,107 @@ fn restore_before_state(workspace_root: &Path, step: &UndoStep) -> Result<(), Un
             if step.after_digest.is_none() {
                 return Ok(());
             }
-            match fs::remove_file(&step.path) {
-                Ok(()) => Ok(()),
-                Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
-                Err(source) => Err(UndoError::Io {
-                    path: step.path.clone(),
-                    source,
-                }),
-            }
+            remove_file(workspace_root, &step.path)
         }
         BeforeState::Present { bytes, .. } => {
-            let staged = StagedWrite::stage(&step.path, bytes, FileModePolicy::PreserveOrDefault)
-                .map_err(|source| UndoError::Io {
-                path: step.path.clone(),
-                source,
-            })?;
+            let staged = stage_file(
+                workspace_root,
+                &step.path,
+                bytes,
+                FileModePolicy::PreserveOrDefault,
+            )?;
             verify_unchanged_before_rename(
                 workspace_root,
                 &step.path,
                 step.after_digest.as_deref(),
             )?;
-            staged.commit().map_err(|source| UndoError::Io {
-                path: step.path.clone(),
-                source,
-            })
+            commit_staged(staged, &step.path)
         }
     }
+}
+
+/// Splits a resolved workspace path into its folder parts and file name.
+fn split_path(workspace_root: &Path, path: &Path) -> Result<(Vec<OsString>, OsString), UndoError> {
+    let outside = || UndoError::OutsideWorkspace {
+        path: path.to_path_buf(),
+    };
+    let relative = path.strip_prefix(workspace_root).map_err(|_| outside())?;
+    let mut parts = normal_parts(relative);
+    let name = parts.pop().ok_or_else(outside)?;
+    Ok((parts, name))
+}
+
+/// Maps a folder-handle error to an undo error for `path`.
+fn handle_error(path: &Path, err: HandleError) -> UndoError {
+    let path = path.to_path_buf();
+    match err {
+        HandleError::SymbolicLink => UndoError::SymbolicLink { path },
+        HandleError::Changed => UndoError::Conflict {
+            path,
+            expected: None,
+            actual: None,
+        },
+        HandleError::NotFound => UndoError::Io {
+            path,
+            source: io::Error::from(io::ErrorKind::NotFound),
+        },
+        HandleError::Exists => UndoError::Io {
+            path,
+            source: io::Error::from(io::ErrorKind::AlreadyExists),
+        },
+        HandleError::NotRegular => UndoError::Io {
+            path,
+            source: io::Error::new(io::ErrorKind::InvalidData, "not a regular file"),
+        },
+        HandleError::Io(source) => UndoError::Io { path, source },
+    }
+}
+
+/// Reads a file through folder handles. `None` when the file or its folder is missing.
+fn read_file(workspace_root: &Path, path: &Path) -> Result<Option<Vec<u8>>, UndoError> {
+    let (parts, name) = split_path(workspace_root, path)?;
+    let root = Root::open(workspace_root).map_err(|err| handle_error(path, err))?;
+    let folder = match root.folder(&parts, false) {
+        Ok(folder) => folder,
+        Err(HandleError::NotFound) => return Ok(None),
+        Err(err) => return Err(handle_error(path, err)),
+    };
+    folder
+        .read(&name, u64::MAX)
+        .map_err(|err| handle_error(path, err))
+}
+
+/// Writes `contents` to a temporary file beside `path`, making missing folders.
+fn stage_file(
+    workspace_root: &Path,
+    path: &Path,
+    contents: &[u8],
+    policy: FileModePolicy,
+) -> Result<Staged, UndoError> {
+    let (parts, name) = split_path(workspace_root, path)?;
+    let root = Root::open(workspace_root).map_err(|err| handle_error(path, err))?;
+    let folder = root
+        .folder(&parts, true)
+        .map_err(|err| handle_error(path, err))?;
+    folder
+        .stage(&name, contents, policy)
+        .map_err(|err| handle_error(path, err))
+}
+
+fn commit_staged(staged: Staged, path: &Path) -> Result<(), UndoError> {
+    staged.commit().map_err(|err| handle_error(path, err))
+}
+
+/// Removes a file through folder handles. A missing file is not an error.
+fn remove_file(workspace_root: &Path, path: &Path) -> Result<(), UndoError> {
+    let (parts, name) = split_path(workspace_root, path)?;
+    let root = Root::open(workspace_root).map_err(|err| handle_error(path, err))?;
+    let folder = match root.folder(&parts, false) {
+        Ok(folder) => folder,
+        Err(HandleError::NotFound) => return Ok(()),
+        Err(err) => return Err(handle_error(path, err)),
+    };
+    folder.remove(&name).map_err(|err| handle_error(path, err))
 }
 
 fn verify_same_path(
@@ -304,7 +381,7 @@ fn verify_unchanged_before_rename(
     expected_digest: Option<&str>,
 ) -> Result<(), UndoError> {
     verify_same_path(workspace_root, recorded, expected_digest)?;
-    let actual = read_digest_or_none(recorded)?;
+    let actual = read_digest_or_none(workspace_root, recorded)?;
     if actual.as_deref() != expected_digest {
         return Err(UndoError::Conflict {
             path: recorded.to_path_buf(),
@@ -315,29 +392,18 @@ fn verify_unchanged_before_rename(
     Ok(())
 }
 
-fn read_before_state(path: &Path) -> Result<BeforeState, UndoError> {
-    match fs::read(path) {
-        Ok(bytes) => {
+fn read_before_state(workspace_root: &Path, path: &Path) -> Result<BeforeState, UndoError> {
+    match read_file(workspace_root, path)? {
+        Some(bytes) => {
             let digest = sha256_hex(&bytes);
             Ok(BeforeState::Present { bytes, digest })
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(BeforeState::Absent),
-        Err(source) => Err(UndoError::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
+        None => Ok(BeforeState::Absent),
     }
 }
 
-fn read_digest_or_none(path: &Path) -> Result<Option<String>, UndoError> {
-    match fs::read(path) {
-        Ok(bytes) => Ok(Some(sha256_hex(&bytes))),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(UndoError::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
+fn read_digest_or_none(workspace_root: &Path, path: &Path) -> Result<Option<String>, UndoError> {
+    Ok(read_file(workspace_root, path)?.map(|bytes| sha256_hex(&bytes)))
 }
 
 /// Resolves `input` (including `..` and symlinks, even dangling ones) and

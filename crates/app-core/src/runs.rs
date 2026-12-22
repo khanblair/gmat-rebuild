@@ -204,7 +204,21 @@ impl RunTracker {
             .reason
             .as_deref()
             .map(|reason| truncate_chars(reason, MAX_TEXT_CHARS));
-        self.record.outcome = Some(self.outcome_for(end.status));
+        self.record.outcome = Some(
+            if end.status == EndStatus::Completed && end.engine_status != Some(1) {
+                RunOutcome::RunError
+            } else {
+                self.outcome_for(end.status)
+            },
+        );
+    }
+
+    /// A source changed while the host ran, so its successful result cannot be trusted.
+    pub fn invalidate_completed(&mut self, reason: &str) {
+        if self.record.outcome == Some(RunOutcome::Completed) {
+            self.record.outcome = Some(RunOutcome::Unverified);
+            self.record.reason = Some(truncate_chars(reason, MAX_TEXT_CHARS));
+        }
     }
 
     fn outcome_for(&self, status: EndStatus) -> RunOutcome {

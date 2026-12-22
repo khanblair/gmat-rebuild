@@ -22,6 +22,7 @@ pub const MAX_INCLUDE_BYTES: u64 = 2 * 1024 * 1024;
 /// There is no `Default`: a value must come from [`ScriptFacts::analyze`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptFacts {
+    include_hashes: Vec<(PathBuf, String)>,
     creates_function: bool,
     has_solver_command: bool,
     solver_names: BTreeSet<String>,
@@ -33,6 +34,9 @@ pub struct ScriptFacts {
 }
 
 impl ScriptFacts {
+    pub(crate) fn include_hashes(&self) -> &[(PathBuf, String)] {
+        &self.include_hashes
+    }
     /// Reads the facts of a mission script.
     ///
     /// `mission_dir` and `mission_file` must be canonical. Includes resolve
@@ -124,6 +128,7 @@ impl Walker {
             blocks: Vec::new(),
             files_read: 0,
             facts: ScriptFacts {
+                include_hashes: Vec::new(),
                 creates_function: false,
                 has_solver_command: false,
                 solver_names: BTreeSet::new(),
@@ -283,6 +288,9 @@ impl Walker {
             return None;
         }
         self.files_read += 1;
+        self.facts
+            .include_hashes
+            .push((path.to_path_buf(), crate::audit::sha256_hex(&bytes)));
         Some(decode(&bytes))
     }
 }
@@ -324,7 +332,11 @@ fn lex(text: &str) -> Vec<Item> {
             current.push(' ');
             continue;
         }
-        current.push(if c == '\r' || c == '\n' { ' ' } else { c });
+        if c == '\r' || c == '\n' {
+            push_statement(&mut items, &mut current);
+        } else {
+            current.push(c);
+        }
         i += 1;
     }
     push_statement(&mut items, &mut current);
@@ -348,13 +360,13 @@ fn skip_to_line_end(chars: &[char], mut i: usize) -> usize {
 }
 
 /// Copies a quoted string, quotes included, and returns the index after it.
-/// An unclosed quote runs to the end of the text.
+/// An unclosed quote stops before the line ending.
 fn copy_quoted(chars: &[char], start: usize, out: &mut String) -> usize {
     let quote = chars[start];
     let mut i = start;
     out.push(quote);
     i += 1;
-    while i < chars.len() {
+    while i < chars.len() && chars[i] != '\r' && chars[i] != '\n' {
         out.push(chars[i]);
         i += 1;
         if chars[i - 1] == quote {
@@ -391,6 +403,7 @@ fn starts_with_ci(chars: &[char], at: usize, pattern: &str) -> bool {
 
 /// Reads the file name after `#Include`: a quoted name, or the first word.
 fn include_name(rest: &[char]) -> Option<String> {
+    let rest = &rest[..skip_to_line_end(rest, 0)];
     let start = rest.iter().position(|c| !c.is_whitespace())?;
     let rest = &rest[start..];
     if rest[0] == '\'' || rest[0] == '"' {
@@ -427,6 +440,8 @@ fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
 
 /// Reads the solver name after `Target` or `Optimize`, skipping one quoted label.
 fn solver_name(rest: &str) -> Option<String> {
+    let line_end = rest.find(['\r', '\n']).unwrap_or(rest.len());
+    let rest = &rest[..line_end];
     let mut rest = rest.trim_start();
     if rest.starts_with('\'') {
         let end = rest[1..].find('\'')?;

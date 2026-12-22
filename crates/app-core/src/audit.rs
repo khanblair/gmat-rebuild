@@ -46,7 +46,7 @@ pub enum AuditResult {
 /// Using a digest avoids storing raw arguments, keys or file contents.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct ArgumentDigest(String);
+pub struct ArgumentDigest(pub(crate) String);
 
 impl ArgumentDigest {
     pub fn of_bytes(bytes: &[u8]) -> Self {

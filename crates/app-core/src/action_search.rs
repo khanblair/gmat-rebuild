@@ -1,9 +1,10 @@
 //! `script.search`: plain-text search over mission files in the workspace.
 //!
 //! One result per matching line. Lines are cut to a fixed length, and a
-//! search stops at fixed file and byte budgets. Unreadable folders are skipped.
+//! search stops at fixed file and byte budgets. Folders are walked through
+//! handles, so a link is skipped and never followed. Unreadable folders are skipped.
 
-use std::fs;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 use crate::action_fs::{format_relative_path, is_mission_extension};
@@ -11,6 +12,7 @@ use crate::action_types::{
     ActionError, ActionOutput, MAX_FILE_BYTES, MAX_SEARCH_BYTES, MAX_SEARCH_FILES,
     MAX_SEARCH_LINE_CHARS, MAX_SEARCH_MATCHES, RESERVED_DIR, ScriptSearchArgs, SearchMatch,
 };
+use crate::dir_handle::{Folder, Root};
 
 struct Search<'a> {
     query: &'a str,
@@ -37,69 +39,75 @@ pub(crate) fn run_script_search(
         bytes_read: 0,
         truncated: false,
     };
-    search_dir(workspace_root, workspace_root, &mut search);
+    // A workspace that cannot be opened gives no results, as an unreadable folder does.
+    if let Ok(root) = Root::open(workspace_root) {
+        search_dir(&root, &[], &mut search);
+    }
     Ok(ActionOutput::ScriptSearch {
         matches: search.matches,
         truncated: search.truncated,
     })
 }
 
-fn search_dir(workspace_root: &Path, dir: &Path, search: &mut Search<'_>) {
-    // An unreadable folder is skipped, so one bad folder does not fail the search.
-    let Ok(read_dir) = fs::read_dir(dir) else {
+/// Searches the folder at `parts` below the root. Links are skipped.
+fn search_dir(root: &Root, parts: &[OsString], search: &mut Search<'_>) {
+    let Ok(folder) = root.folder(parts, false) else {
         return;
     };
-    let mut entries: Vec<PathBuf> = read_dir
-        .filter_map(|res| res.ok().map(|entry| entry.path()))
-        .collect();
-    entries.sort();
+    let Ok(mut entries) = folder.list() else {
+        return;
+    };
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
 
-    for entry in entries {
+    for (name, kind) in entries {
         if search.truncated {
             return;
         }
-        let Ok(meta) = fs::symlink_metadata(&entry) else {
-            continue;
-        };
-        if meta.file_type().is_symlink() {
-            continue;
-        }
-        if meta.is_dir() {
-            let is_reserved = entry
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(RESERVED_DIR));
-            if !is_reserved {
-                search_dir(workspace_root, &entry, search);
+        if kind.is_dir() {
+            if !name.to_string_lossy().eq_ignore_ascii_case(RESERVED_DIR) {
+                let mut child = parts.to_vec();
+                child.push(name);
+                search_dir(root, &child, search);
             }
             continue;
         }
-        if !meta.is_file() || !is_mission_extension(&entry) || meta.len() > MAX_FILE_BYTES {
+        // Files over the size limit are skipped, as before the folder walk moved to handles.
+        if !kind.is_file() || !is_mission_extension(Path::new(&name)) {
             continue;
         }
-        search_file(workspace_root, &entry, meta.len(), search);
+        match folder.file_len(&name) {
+            Ok(len) if len <= MAX_FILE_BYTES => {}
+            _ => continue,
+        }
+        let mut relative: PathBuf = parts.iter().collect();
+        relative.push(&name);
+        search_file(&folder, &name, &relative, search);
     }
 }
 
-fn search_file(workspace_root: &Path, file_path: &Path, size: u64, search: &mut Search<'_>) {
-    if search.files_read >= MAX_SEARCH_FILES
-        || search.bytes_read.saturating_add(size) > MAX_SEARCH_BYTES
-    {
+/// Reads one mission file through `folder` and adds its matching lines.
+/// `relative` is the file's path from the workspace root, for the results.
+fn search_file(folder: &Folder<'_>, name: &OsStr, relative: &Path, search: &mut Search<'_>) {
+    if search.files_read >= MAX_SEARCH_FILES || search.bytes_read >= MAX_SEARCH_BYTES {
         search.truncated = true;
         return;
     }
-    search.files_read += 1;
-    search.bytes_read += size;
-
-    let Ok(bytes) = fs::read(file_path) else {
+    let remaining = MAX_SEARCH_BYTES - search.bytes_read;
+    let limit = MAX_FILE_BYTES.min(remaining);
+    // Reads one byte past the limit, so growth past the cap is seen.
+    let Ok(Some(bytes)) = folder.read(name, limit + 1) else {
         return;
     };
+    search.files_read += 1;
+    search.bytes_read += bytes.len() as u64;
+    if bytes.len() as u64 > limit {
+        search.truncated = true;
+        return;
+    }
     let Ok(text) = String::from_utf8(bytes) else {
         return;
     };
-    let Ok(rel) = file_path.strip_prefix(workspace_root) else {
-        return;
-    };
-    let relative = format_relative_path(rel);
+    let relative = format_relative_path(relative);
     for (idx, line) in text.lines().enumerate() {
         if !line.contains(search.query) {
             continue;
@@ -123,5 +131,38 @@ fn cut_line(line: &str, max_chars: usize) -> (String, bool) {
     match line.char_indices().nth(max_chars) {
         Some((byte_idx, _)) => (line[..byte_idx].to_string(), true),
         None => (line.to_string(), false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_uses_actual_bytes_and_refuses_growth_past_cap() {
+        let dir = std::env::temp_dir().join(format!("gmat-search-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("directory");
+        let file = dir.join("grown.script");
+        std::fs::write(&file, vec![b'a'; (MAX_FILE_BYTES + 1) as usize]).expect("file");
+        let root = Root::open(&dir).expect("root");
+        let folder = root.folder(&[], false).expect("folder");
+        let mut search = Search {
+            query: "a",
+            matches: Vec::new(),
+            files_read: 0,
+            bytes_read: 0,
+            truncated: false,
+        };
+        search_file(
+            &folder,
+            OsStr::new("grown.script"),
+            Path::new("grown.script"),
+            &mut search,
+        );
+        assert!(search.truncated);
+        assert_eq!(search.bytes_read, MAX_FILE_BYTES + 1);
+        assert!(search.matches.is_empty());
+        std::fs::remove_file(&file).expect("remove file");
+        std::fs::remove_dir(&dir).expect("remove directory");
     }
 }

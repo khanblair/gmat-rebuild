@@ -4,36 +4,32 @@
 //! copy of the script. The run host gets only `<id>/output/`, so a sandboxed
 //! script cannot change the record.
 
+use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use engine_client::{RunEnd, RunEvent};
-use engine_protocol::EndStatus;
-use futures::StreamExt;
-use futures::channel::mpsc::Receiver;
-use futures::executor::block_on;
 use thiserror::Error;
+
+pub use crate::run_follow::follow;
 
 use crate::action_fs::validate_mission_path;
 use crate::action_types::{ActionError, MAX_FILE_BYTES, RESERVED_DIR};
-use crate::atomic_write::{FileModePolicy, write_atomic};
 use crate::audit::{sha256_hex, utc_now_rfc3339};
-use crate::runs::{RunRecord, RunState, RunTracker};
+use crate::run_store_io::{create_run_folder, read_record, write_record};
+use crate::runs::RunRecord;
 use crate::script_facts::ScriptFacts;
 use crate::workspace_guard::{check_workspace_root, home_folder};
 
-const RUNS_DIR: &str = "runs";
-const RECORD_FILE: &str = "record.json";
-const SCRIPT_COPY_FILE: &str = "script-copy.script";
-const OUTPUT_DIR: &str = "output";
+pub(crate) const RUNS_DIR: &str = "runs";
+pub(crate) const RECORD_FILE: &str = "record.json";
+pub(crate) const OUTPUT_DIR: &str = "output";
 /// Largest `record.json` that is written or read.
 pub const MAX_RECORD_BYTES: u64 = 1024 * 1024;
 /// Most run folders that `list` reads, newest first.
 pub const MAX_LISTED_RUNS: usize = 1000;
 const MAX_ID_CHARS: usize = 64;
-const MAX_CREATE_ATTEMPTS: u32 = 1000;
 
 /// Errors from the run store.
 #[derive(Debug, Error)]
@@ -52,6 +48,8 @@ pub enum RunStoreError {
     TooLarge { path: PathBuf, limit: u64 },
     #[error("record {id} does not match its folder")]
     IdMismatch { id: String },
+    #[error("file changed since inspection: {}", path.display())]
+    FileChanged { path: PathBuf },
     #[error("no free run id after {0} attempts")]
     NoFreeId(u32),
     #[error("could not use {}: {source}", path.display())]
@@ -74,9 +72,49 @@ pub struct PreparedRun {
     pub output_dir: PathBuf,
 }
 
+/// The source files checked before a run folder is made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunInspection {
+    /// Mission path relative to the workspace.
+    mission: String,
+    script_sha256: String,
+    include_hashes: Vec<(PathBuf, String)>,
+    resolved_mission: PathBuf,
+}
+
+impl RunInspection {
+    /// Mission path relative to the workspace.
+    pub fn mission(&self) -> &str {
+        &self.mission
+    }
+
+    /// SHA-256 of the mission script, as hex.
+    pub fn script_sha256(&self) -> &str {
+        &self.script_sha256
+    }
+
+    /// Include paths and their SHA-256 hashes, as hex.
+    pub fn include_hashes(&self) -> &[(PathBuf, String)] {
+        &self.include_hashes
+    }
+
+    /// The mission's canonical path on disk.
+    pub fn resolved_mission(&self) -> &Path {
+        &self.resolved_mission
+    }
+}
+
 /// Run records for one workspace.
 pub struct RunStore {
     workspace: PathBuf,
+    sources: Mutex<HashMap<String, SourceSnapshot>>,
+}
+
+#[derive(Clone)]
+struct SourceSnapshot {
+    mission: PathBuf,
+    digest: String,
+    includes: Vec<(PathBuf, String)>,
 }
 
 impl RunStore {
@@ -88,11 +126,14 @@ impl RunStore {
             return Err(RunStoreError::UnexpectedEntry { path: root });
         }
         check_workspace_root(&root, home_folder().as_deref())?;
-        Ok(Self { workspace: root })
+        Ok(Self {
+            workspace: root,
+            sources: Mutex::new(HashMap::new()),
+        })
     }
 
-    /// Creates a run folder for a mission and saves its queued record.
-    pub fn create(&self, mission: &str) -> Result<PreparedRun, RunStoreError> {
+    /// Reads and hashes a mission without creating a run folder.
+    pub fn inspect(&self, mission: &str) -> Result<RunInspection, RunStoreError> {
         let validated = validate_mission_path(&self.workspace, mission)?;
         let script = read_bounded(&validated.resolved, MAX_FILE_BYTES)?;
         let mission_file = canonical(&validated.resolved)?;
@@ -103,22 +144,71 @@ impl RunStore {
                 .unwrap_or(self.workspace.as_path()),
         )?;
         let facts = ScriptFacts::analyze(&mission_dir, &mission_file, &script);
+        Ok(RunInspection {
+            mission: validated.relative,
+            script_sha256: sha256_hex(&script),
+            include_hashes: facts.include_hashes().to_vec(),
+            resolved_mission: mission_file,
+        })
+    }
+
+    /// Creates a run folder for a mission and saves its queued record.
+    pub fn create(&self, mission: &str) -> Result<PreparedRun, RunStoreError> {
+        let inspection = self.inspect(mission)?;
+        self.create_from_inspection(&inspection)
+    }
+
+    /// Rechecks an inspection, then creates the run folder and queued record.
+    /// No folder is made when the script or an include has changed.
+    pub fn create_from_inspection(
+        &self,
+        inspection: &RunInspection,
+    ) -> Result<PreparedRun, RunStoreError> {
+        let validated = validate_mission_path(&self.workspace, &inspection.mission)?;
+        let mission_file = canonical(&validated.resolved)?;
+        if mission_file != inspection.resolved_mission {
+            return Err(RunStoreError::FileChanged {
+                path: inspection.resolved_mission.clone(),
+            });
+        }
+        let script = read_bounded(&mission_file, MAX_FILE_BYTES)?;
+        if sha256_hex(&script) != inspection.script_sha256 {
+            return Err(RunStoreError::FileChanged { path: mission_file });
+        }
+        for (path, digest) in &inspection.include_hashes {
+            if !source_matches(path, digest, crate::script_facts::MAX_INCLUDE_BYTES) {
+                return Err(RunStoreError::FileChanged { path: path.clone() });
+            }
+        }
+        let mission_dir = canonical(
+            validated
+                .resolved
+                .parent()
+                .unwrap_or(self.workspace.as_path()),
+        )?;
+        let facts = ScriptFacts::analyze(&mission_dir, &mission_file, &script);
         let started = utc_now_rfc3339();
-        let (id, run_dir) = self.make_run_dir(&started)?;
-        let output_dir = run_dir.join(OUTPUT_DIR);
-        fs::create_dir(&output_dir).map_err(|source| io_error(&output_dir, source))?;
-        write_atomic(
-            &run_dir.join(SCRIPT_COPY_FILE),
-            &script,
-            FileModePolicy::Private,
-        )
-        .map_err(|source| io_error(&run_dir, source))?;
+        let id = create_run_folder(&self.workspace, &started, &script)?;
+        let output_dir = self
+            .workspace
+            .join(RESERVED_DIR)
+            .join(RUNS_DIR)
+            .join(&id)
+            .join(OUTPUT_DIR);
         let record = RunRecord::queued(id, validated.relative, sha256_hex(&script), started);
         self.save(&record)?;
+        lock(&self.sources).insert(
+            record.id.clone(),
+            SourceSnapshot {
+                mission: mission_file.clone(),
+                digest: record.script_sha256.clone(),
+                includes: inspection.include_hashes.clone(),
+            },
+        );
         Ok(PreparedRun {
             record,
             facts,
-            mission_path: validated.resolved,
+            mission_path: mission_file,
             output_dir,
         })
     }
@@ -135,8 +225,7 @@ impl RunStore {
                 limit: MAX_RECORD_BYTES,
             });
         }
-        write_atomic(&path, &bytes, FileModePolicy::Private)
-            .map_err(|source| io_error(&path, source))
+        write_record(&self.workspace, &record.id, &bytes)
     }
 
     /// Loads a record by id.
@@ -156,7 +245,9 @@ impl RunStore {
         if !meta.is_file() {
             return Err(RunStoreError::UnexpectedEntry { path });
         }
-        let record: RunRecord = serde_json::from_slice(&read_bounded(&path, MAX_RECORD_BYTES)?)?;
+        let bytes = read_record(&self.workspace, id, MAX_RECORD_BYTES)?
+            .ok_or_else(|| RunStoreError::NotFound { id: id.to_string() })?;
+        let record: RunRecord = serde_json::from_slice(&bytes)?;
         if record.id != id {
             return Err(RunStoreError::IdMismatch { id: id.to_string() });
         }
@@ -182,27 +273,8 @@ impl RunStore {
         Ok(ids.iter().filter_map(|id| self.load(id).ok()).collect())
     }
 
-    /// Makes `<workspace>/.gmat-rebuild/runs/<id>` with a new id.
-    fn make_run_dir(&self, started: &str) -> Result<(String, PathBuf), RunStoreError> {
-        let root = self.workspace.join(RESERVED_DIR);
-        let runs = root.join(RUNS_DIR);
-        ensure_dir(&root)?;
-        ensure_dir(&runs)?;
-        let stamp: String = started.chars().filter(char::is_ascii_digit).collect();
-        for seq in 1..=MAX_CREATE_ATTEMPTS {
-            let id = format!("{stamp}-{seq:04}");
-            let dir = runs.join(&id);
-            match fs::create_dir(&dir) {
-                Ok(()) => return Ok((id, dir)),
-                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(source) => return Err(io_error(&dir, source)),
-            }
-        }
-        Err(RunStoreError::NoFreeId(MAX_CREATE_ATTEMPTS))
-    }
-
     /// Returns the run folder for an id, after checking every folder on the way.
-    fn run_dir(&self, id: &str) -> Result<PathBuf, RunStoreError> {
+    pub(crate) fn run_dir(&self, id: &str) -> Result<PathBuf, RunStoreError> {
         if !is_valid_id(id) {
             return Err(RunStoreError::InvalidId { id: id.to_string() });
         }
@@ -214,77 +286,32 @@ impl RunStore {
         }
         Ok(dir)
     }
-}
 
-/// Follows a run's events until it ends. Blocks, so call it from a worker thread.
-///
-/// Each event is applied to the tracker. The record is saved when the state
-/// changes and at the end. If the channel closes before `Ended`, the run ends
-/// as `run-error`. A save failure does not stop the drain, because dropping
-/// the receiver would kill the host. The first save error is returned after
-/// the final save.
-pub fn follow(
-    mut receiver: Receiver<RunEvent>,
-    tracker: &Mutex<RunTracker>,
-    store: &RunStore,
-) -> Result<RunRecord, RunStoreError> {
-    let mut first_error: Option<RunStoreError> = None;
-    let mut last_saved = lock(tracker).state();
-    let mut ended = false;
-    while !ended {
-        let Some(event) = block_on(receiver.next()) else {
-            break;
+    pub(crate) fn source_change_reason(&self, id: &str) -> Option<&'static str> {
+        let Some(snapshot) = lock(&self.sources).remove(id) else {
+            return Some("run source snapshot is unavailable");
         };
-        ended = matches!(event, RunEvent::Ended(_));
-        let snapshot = save_if_due(tracker, &event, &mut last_saved, ended);
-        save_snapshot(store, snapshot, &mut first_error);
-    }
-    if !ended {
-        let closed = RunEvent::Ended(RunEnd {
-            status: EndStatus::RunError,
-            engine_status: None,
-            plot_points_dropped: 0,
-            reason: Some("event channel closed before the run ended".to_string()),
-        });
-        let snapshot = save_if_due(tracker, &closed, &mut last_saved, true);
-        save_snapshot(store, snapshot, &mut first_error);
-    }
-    let record = lock(tracker).record().clone();
-    match first_error {
-        Some(err) => Err(err),
-        None => Ok(record),
+        if !source_matches(&snapshot.mission, &snapshot.digest, MAX_FILE_BYTES) {
+            return Some("mission script changed during the run");
+        }
+        if snapshot.includes.iter().any(|(path, digest)| {
+            !source_matches(path, digest, crate::script_facts::MAX_INCLUDE_BYTES)
+        }) {
+            return Some("included script changed during the run");
+        }
+        None
     }
 }
 
-/// Applies the event and returns a snapshot to save, if one is due.
-fn save_if_due(
-    tracker: &Mutex<RunTracker>,
-    event: &RunEvent,
-    last_saved: &mut RunState,
-    force: bool,
-) -> Option<RunRecord> {
-    let mut guard = lock(tracker);
-    guard.apply(event);
-    let state = guard.state();
-    if state == *last_saved && !force {
-        return None;
+fn source_matches(path: &Path, digest: &str, limit: u64) -> bool {
+    if fs::canonicalize(path).ok().as_deref() != Some(path) {
+        return false;
     }
-    *last_saved = state;
-    Some(guard.record().clone())
+    read_bounded(path, limit).is_ok_and(|bytes| sha256_hex(&bytes) == digest)
 }
 
-fn save_snapshot(
-    store: &RunStore,
-    snapshot: Option<RunRecord>,
-    first_error: &mut Option<RunStoreError>,
-) {
-    if let Some(err) = snapshot.and_then(|record| store.save(&record).err()) {
-        first_error.get_or_insert(err);
-    }
-}
-
-fn lock(tracker: &Mutex<RunTracker>) -> MutexGuard<'_, RunTracker> {
-    tracker.lock().unwrap_or_else(PoisonError::into_inner)
+pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn is_valid_id(id: &str) -> bool {
@@ -318,7 +345,7 @@ fn refuse_symlink(path: &Path) -> Result<(), RunStoreError> {
 
 /// Returns true for a folder, false when missing. A symbolic link or another
 /// kind of entry is an error.
-fn existing_dir(path: &Path) -> Result<bool, RunStoreError> {
+pub(crate) fn existing_dir(path: &Path) -> Result<bool, RunStoreError> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.file_type().is_symlink() => Err(RunStoreError::SymbolicLink {
             path: path.to_path_buf(),
@@ -332,21 +359,23 @@ fn existing_dir(path: &Path) -> Result<bool, RunStoreError> {
     }
 }
 
-/// Makes one folder (not its parents) if it is missing, and checks it.
-fn ensure_dir(path: &Path) -> Result<(), RunStoreError> {
-    if !existing_dir(path)? {
-        match fs::create_dir(path) {
-            Ok(()) => {}
-            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(source) => return Err(io_error(path, source)),
-        }
-    }
-    existing_dir(path).map(|_| ())
-}
-
-/// Reads a regular file of at most `limit` bytes.
+/// Reads a regular file of at most `limit` bytes. Any other kind of entry is
+/// refused before it is opened, because opening a FIFO blocks until a writer
+/// appears.
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, RunStoreError> {
+    let meta = fs::metadata(path).map_err(|source| io_error(path, source))?;
+    if !meta.is_file() {
+        return Err(RunStoreError::UnexpectedEntry {
+            path: path.to_path_buf(),
+        });
+    }
     let file = File::open(path).map_err(|source| io_error(path, source))?;
+    let opened = file.metadata().map_err(|source| io_error(path, source))?;
+    if !opened.is_file() {
+        return Err(RunStoreError::UnexpectedEntry {
+            path: path.to_path_buf(),
+        });
+    }
     let mut bytes = Vec::new();
     file.take(limit + 1)
         .read_to_end(&mut bytes)

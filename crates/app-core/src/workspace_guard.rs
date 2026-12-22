@@ -18,7 +18,7 @@ pub(crate) fn home_folder() -> Option<PathBuf> {
 pub fn check_workspace_root(workspace: &Path, home: Option<&Path>) -> Result<(), ActionError> {
     let is_root = workspace.parent().is_none();
     let contains_home = home.is_some_and(|home| home.starts_with(workspace));
-    if is_root || contains_home {
+    if is_root || home.is_none() || contains_home {
         return Err(ActionError::WorkspaceTooBroad {
             path: workspace.display().to_string(),
         });
