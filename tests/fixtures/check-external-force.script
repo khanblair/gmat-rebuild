@@ -1,0 +1,11 @@
+Create Spacecraft Sat;
+
+Create ForceModel ExternalFM;
+ExternalFM.CentralBody = Earth;
+ExternalFM.PointMasses = {Earth};
+ExternalFM.Drag = None;
+ExternalFM.SRP = Off;
+ExternalFM.External = 'SimpleExternalForceModel_NoAPI';
+ExternalFM.DerivativesFunction = 'GetDerivatives';
+
+BeginMissionSequence;

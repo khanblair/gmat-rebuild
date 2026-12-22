@@ -1,0 +1,5 @@
+Earth.EopFileName = 'check-outside-eop.txt';
+
+Create Spacecraft Sat;
+
+BeginMissionSequence;

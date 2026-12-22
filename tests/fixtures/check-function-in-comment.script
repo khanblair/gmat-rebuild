@@ -1,0 +1,6 @@
+% The guard reads FunctionPath anywhere on a line, so the check must list it too:
+% Device.FunctionPath = 'CheckOutput.gmf';
+
+Create Spacecraft Sat;
+
+BeginMissionSequence;

@@ -1,0 +1,5 @@
+Create GmatFunction Device;
+Device.FunctionPath = '/dev/zero';
+
+BeginMissionSequence;
+Device;

@@ -1,0 +1,2 @@
+Create GmatFunction CheckOutput;
+CheckOutput.FunctionPath = './CheckOutput.gmf';

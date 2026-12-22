@@ -1,0 +1,5 @@
+#Include '/dev/zero'
+
+Create Spacecraft Sat;
+
+BeginMissionSequence;

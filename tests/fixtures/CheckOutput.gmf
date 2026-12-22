@@ -1,0 +1,8 @@
+function CheckOutput()
+
+Create Spacecraft Sat;
+Create ReportFile InnerReport;
+InnerReport.Filename = 'inside-function.txt';
+
+BeginMissionSequence;
+Report InnerReport Sat.ElapsedSecs;

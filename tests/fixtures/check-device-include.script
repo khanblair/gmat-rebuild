@@ -1,0 +1,4 @@
+#Include 'check-device-function.script'
+
+BeginMissionSequence;
+Device;
