@@ -20,6 +20,8 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
 
+Worker limits: the Claude models in `agy` are out of usage until about 18:14 EAT on 2026-12-22. Codex and `agy` Gemini are available.
+
 ## Phase status
 
 | Phase | Status |
@@ -39,6 +41,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-06 | lead | In progress | Mac package verified (NASA signed, notarized, universal); stock Hohmann converges; parity list recheck next |
 | P0-09 | Codex | In progress | Trial configure passed on arm64; scripts and first native build running |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
+| P0-16 | Codex, lead | In review | `release.yml` and `scripts/package-release`; manual dry run after merge |
 
 ## Decisions log
 
@@ -113,6 +116,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
+| 2026-12-22 | AI agent with owner | CI merged and green on GitHub; 3D spike passed under a new frame budget; release workflow written; engine builds natively (in review) | Merge P0-09; P0-06 parity list; P0-03 to P0-05 |
 | 2026-12-22 | AI agent with owner | Owner said start. Public repository, workspace skeleton, hook; GMAT source, Xerces and CSPICE fetched | Spikes P0-12 and P0-09, checks P0-02 to P0-05 |
 | 2026-12-22 | AI agent with owner | Research; 15 documents written; open stand-ins for private solvers tried on R2025a; no code | Owner reviews docs and answers Q1, Q2; then P0-01 |
 | 2026-12-22 | AI agent with owner | Added `AGENTS.md` and `CLAUDE.md`; trial runs of Codex and `agy` commands passed; Q2 answered | Owner reads the agent files, then says start; P0-01 |
@@ -128,6 +132,7 @@ Given by the owner on 2026-12-22:
 
 | Date | Change |
 | --- | --- |
+| 2026-12-22 | Release workflow described in `development.md` |
 | 2026-12-22 | First version of all documents and the parity list |
 | 2026-12-22 | Agent rules moved to `AGENTS.md` and `CLAUDE.md`; code standards points to them |
 
