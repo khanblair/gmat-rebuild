@@ -196,10 +196,11 @@ fn every_phase_enables_only_allowed_buttons_and_blocks_disabled_keys(cx: &mut Te
         });
 
         let controls = phase.controls();
+        // With no runner, a click shows the notice; with a runner it pauses or resumes.
         let pause_notice = if phase.is_paused() {
-            Some("Resume run is not available yet.")
+            Some("Resume run needs a paused run.")
         } else {
-            Some("Pause run is not available yet.")
+            Some("Pause run needs a live run.")
         };
         check_button(
             &shell,

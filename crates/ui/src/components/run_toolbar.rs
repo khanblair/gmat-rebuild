@@ -38,8 +38,8 @@ impl RunToolbarAction {
     pub fn notice(self) -> &'static str {
         match self {
             Self::Run => "Run mission is not available yet.",
-            Self::Pause => "Pause run is not available yet.",
-            Self::Resume => "Resume run is not available yet.",
+            Self::Pause => "Pause run needs a live run.",
+            Self::Resume => "Resume run needs a paused run.",
             Self::Stop => "Stop run is not available yet.",
         }
     }

@@ -19,6 +19,30 @@ pub(crate) struct PollTarget {
 }
 
 impl MainWindow {
+    /// Pauses or resumes the live run through `run.pause` or `run.resume`. The engine reports
+    /// the new state in a run-state frame, so the status is not set here.
+    pub fn pause_or_resume_run(&mut self, pause: bool, cx: &mut Context<Self>) {
+        if self.run_actions_blocked() {
+            return;
+        }
+        let Some(runner) = self.runner.as_mut() else {
+            return;
+        };
+        let target = runner
+            .active_run
+            .as_ref()
+            .filter(|run| run.live)
+            .map(|run| run.id.clone());
+        let (Some(session), Some(run_id)) = (runner.session.clone(), target) else {
+            return;
+        };
+        let action = if pause { "run.pause" } else { "run.resume" };
+        if let Err(err) = session.run_as_user(action, serde_json::json!({ "run_id": run_id })) {
+            runner.status_message = Some(err.to_string());
+        }
+        cx.notify();
+    }
+
     pub(crate) fn start_poll_loop(&mut self, epoch: u64, run_id: String, cx: &mut Context<Self>) {
         let Some(runner) = self.runner.as_mut() else {
             return;

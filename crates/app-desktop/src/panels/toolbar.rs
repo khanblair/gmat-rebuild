@@ -219,9 +219,8 @@ fn render_left_actions(
             match action {
                 RunToolbarAction::Run => this.run_from_toolbar(cx),
                 RunToolbarAction::Stop => this.stop_run(cx),
-                RunToolbarAction::Pause | RunToolbarAction::Resume => {
-                    this.set_notice(action.notice(), cx);
-                }
+                RunToolbarAction::Pause => this.pause_or_resume_run(true, cx),
+                RunToolbarAction::Resume => this.pause_or_resume_run(false, cx),
             }
         });
     });
