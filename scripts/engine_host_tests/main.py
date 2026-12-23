@@ -35,6 +35,7 @@ from regressions import (
 from solver_progress import solver_progress_cases
 from simulation import simulation_cases
 from ground_display import ground_display_cases
+from ground_values import ground_values_cases
 
 HOST, ENGINE, FIXTURES, TEST_ROOT = sys.argv[1:]
 
@@ -227,6 +228,7 @@ sequence_cases(start, wait_ready, send, frame, finish, TEST_ROOT)
 solver_progress_cases(start, wait_ready, send, frame, finish, TEST_ROOT)
 simulation_cases(start, wait_ready, send, frame, finish)
 ground_display_cases(start, wait_ready, send, frame, finish)
+ground_values_cases(ENGINE, FIXTURES, start, wait_ready, send, frame, finish)
 run_case("target-not-converged.script", "not-converged", "not-converged")
 output, _, _, solver = run_case("repeated-target.script", "repeated-target", "not-converged")
 with open(os.path.join(output, "GmatLog.txt"), encoding="utf-8") as log_file:
