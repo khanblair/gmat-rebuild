@@ -46,7 +46,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-08 | Haiku, lead | Done | `tests/parity/tolerances.json`, measured from the baseline, with a reason per type and per sensitive sample; reviewed twice |
-| P5-03 | Haiku, lead | Partly done | The build includes the Python and external force model plugins for an installed Python; the Python samples match stock. Open: the app does not yet name a missing Python |
+| P5-03 | Haiku, lead | Done | The build includes the Python and external force model plugins for an installed Python; the Python samples match stock; a missing Python is named to the user and the agent |
 | P7-01 | Haiku, lead | Partly done | Our arm64 build matches stock on all 162 samples within tolerance; 15 noisy ones are not judged on numbers, 3 checked by hand (`tests/parity/baseline/README.md`). Open: x86_64 pass of our build |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
@@ -69,8 +69,8 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P2-05 | Haiku | Done | The agent opens a plot and reads its real values through `view_open`, `view_arrange` and `view_snapshot`, proven by a window test. Open: the owner checks the screen |
 | P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. The host streams ground track and data display plots and the window shows them, proven live; satellites are numbered, not named. Open: the owner checks the screen, match against stock GMAT |
 | P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Open: the engine sends no default values, so unset fields show empty; the owner checks the screen |
-| P3-04 | Haiku | Partly done | `help.search` and a help panel over GMAT's own help pages; opens from the toolbar, F1, and resource and command panels. Open: other panels have no help button; the owner checks the screen |
-| P3-03 | Haiku, lead | Partly done | The resource tree and panel write through the audited `resource.*` actions with undo, checked against all 191 sample scripts; reviewed and fixed. Open: clone; the owner checks the screen |
+| P3-04 | Haiku | Done | `help.search` and a help panel over GMAT's own help pages; the toolbar, F1 and every panel open it. Open: the owner checks the screen |
+| P3-03 | Haiku, lead | Done | The resource tree and panel add, clone, rename and delete through the audited `resource.*` actions with undo, checked against all 191 sample scripts. Open: the owner checks the screen |
 | P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 20 types that GMAT loads, and a Propagate shows every spacecraft. Solver progress shows above the messages; values carry no units. Open: templates for plot display, event, estimation and function call commands; the owner checks the screen |
 
 ## Decisions log
