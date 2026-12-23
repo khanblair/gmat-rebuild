@@ -51,11 +51,6 @@ pub fn samples_dir(install: &Path) -> PathBuf {
     install.join("samples")
 }
 
-/// Help pages folder of an install (`docs/help/html`).
-pub fn help_dir(install: &Path) -> PathBuf {
-    install.join("docs").join("help").join("html")
-}
-
 /// GMAT data folder of an install (`data`). The engine host reads it; the sandbox never writes it.
 pub fn data_dir(install: &Path) -> PathBuf {
     install.join("data")
@@ -77,18 +72,34 @@ pub fn check_install(path: &Path) -> GmatInstall {
     {
         return GmatInstall::WrongVersion { name };
     }
-    let data = data_dir(path);
-    if data.join("planetary_ephem").is_dir() && data.join("gravity").is_dir() {
+    if data_is_present(&data_dir(path)) {
         GmatInstall::Found(path.to_path_buf())
     } else {
         GmatInstall::Invalid {
             path: path.to_path_buf(),
             reason: format!(
-                "{} is not a GMAT folder: data/planetary_ephem and data/gravity are missing.",
+                "{} is not a GMAT folder: data/planetary_ephem and data/gravity need files.",
                 path.display()
             ),
         }
     }
+}
+
+/// True when `data` holds a file under `planetary_ephem` and a file under `gravity`. An empty
+/// skeleton of folders is not enough.
+pub fn data_is_present(data: &Path) -> bool {
+    has_file_within(&data.join("planetary_ephem"), 3) && has_file_within(&data.join("gravity"), 3)
+}
+
+/// True when `dir` holds a file, or a folder with one, up to `depth` folder levels down.
+fn has_file_within(dir: &Path, depth: u8) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        path.is_file() || (depth > 0 && path.is_dir() && has_file_within(&path, depth - 1))
+    })
 }
 
 /// The version token in a folder name, such as `R2026a`: `R`, four digits, one lowercase letter.
@@ -173,21 +184,6 @@ pub fn save_choice(file: &Path, install: &Path) -> Result<(), String> {
     }
     fs::write(file, format!("{}\n", install.display()))
         .map_err(|err| format!("Could not save the GMAT folder: {err}."))
-}
-
-/// Full lookup for the app: reads `GMAT_DATA`, the saved choice and the search folders.
-/// Run it on the background executor.
-pub fn locate_installed() -> GmatInstall {
-    let env = std::env::var_os(ENV_OVERRIDE);
-    let saved = saved_choice_path()
-        .ok()
-        .and_then(|file| read_saved_choice(&file));
-    let home = std::env::var_os("HOME");
-    locate(
-        env.as_deref(),
-        saved.as_deref(),
-        &search_folders(home.as_deref()),
-    )
 }
 
 #[cfg(test)]

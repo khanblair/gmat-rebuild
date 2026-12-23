@@ -15,8 +15,19 @@ fn scratch(name: &str) -> PathBuf {
     root
 }
 
-/// A folder with the data a valid install needs.
+/// A folder with the data a valid install needs: a file under each of the two data folders.
 fn make_install(parent: &Path, name: &str) -> PathBuf {
+    let install = parent.join(name);
+    let data = install.join("data");
+    fs::create_dir_all(data.join("planetary_ephem")).expect("ephem");
+    fs::create_dir_all(data.join("gravity")).expect("gravity");
+    fs::write(data.join("planetary_ephem").join("de.bsp"), b"ephem").expect("ephem file");
+    fs::write(data.join("gravity").join("egm96.grv"), b"gravity").expect("gravity file");
+    install
+}
+
+/// A folder skeleton with the data folders but no files in them.
+fn make_skeleton(parent: &Path, name: &str) -> PathBuf {
     let install = parent.join(name);
     fs::create_dir_all(install.join("data").join("planetary_ephem")).expect("ephem");
     fs::create_dir_all(install.join("data").join("gravity")).expect("gravity");
@@ -118,6 +129,34 @@ fn a_saved_choice_of_another_version_is_refused() {
     assert!(
         matches!(found, GmatInstall::WrongVersion { .. }),
         "{found:?}"
+    );
+}
+
+#[test]
+fn an_empty_skeleton_without_files_is_invalid() {
+    let root = scratch("skeleton");
+    let skeleton = make_skeleton(&root, "GMAT R2026a");
+    assert!(
+        matches!(check_install(&skeleton), GmatInstall::Invalid { .. }),
+        "an empty skeleton must not count as an install"
+    );
+}
+
+#[test]
+fn a_file_nested_below_the_data_folders_counts() {
+    let root = scratch("nested");
+    let skeleton = make_skeleton(&root, "GMAT R2026a");
+    fs::write(
+        skeleton.join("data").join("planetary_ephem").join("de.bsp"),
+        b"ephem",
+    )
+    .expect("ephem file");
+    let deep = skeleton.join("data").join("gravity").join("earth");
+    fs::create_dir_all(&deep).expect("nested folder");
+    fs::write(deep.join("EGM2008.cof"), b"coefficients").expect("nested file");
+    assert_eq!(
+        check_install(&skeleton),
+        GmatInstall::Found(skeleton.clone())
     );
 }
 
