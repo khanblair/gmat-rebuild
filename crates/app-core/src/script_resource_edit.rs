@@ -2,10 +2,26 @@
 //! and its model and returns the whole new text. Only the bytes the edit names
 //! change; comments, spacing and line endings elsewhere stay as they were.
 
-use crate::script_lex::TokenKind;
+use crate::script_lex::{Script, TokenKind};
 use crate::script_resources::{
     Model, Origin, Refusal, check_name, check_path, check_value, is_identifier, refuse,
 };
+
+/// Refuses a new line that does not lex back to exactly one header statement.
+/// The lexer is the same one that reads the file, so a line that passes here
+/// cannot split into two statements or leave a branch open when it is written.
+fn check_one_statement(line: &str) -> Result<(), Refusal> {
+    let script = match Script::parse(line) {
+        Ok(script) => script,
+        Err(err) => {
+            return refuse(format!("the new line cannot be read: {}", err.reason));
+        }
+    };
+    if script.statements.len() != 1 || script.begin.is_some() || !script.includes.is_empty() {
+        return refuse("the new line would not hold exactly one statement");
+    }
+    Ok(())
+}
 
 /// One replacement of the bytes `start..end` with `text`. An insert has `start == end`.
 struct Splice {
@@ -110,6 +126,7 @@ pub(crate) fn set_field(
     let value = value.trim();
     check_path(path)?;
     check_value(value)?;
+    check_one_statement(&format!("{name}.{path} = {value};"))?;
     model.script_resource(name)?;
     if let Some(field) = model.fields_of(name).into_iter().rfind(|f| f.path == path) {
         let stmt = &model.script.statements[field.stmt];
@@ -179,6 +196,9 @@ pub(crate) fn add_resource(
             check_value(value)?;
             lines.push(format!("{name}.{} = {value};", field.path));
         }
+    }
+    for line in &lines {
+        check_one_statement(line)?;
     }
     let at = header_insert_point(text, model)?;
     Ok(insert_lines(text, at, &lines))

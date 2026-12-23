@@ -2,7 +2,10 @@
 
 use super::*;
 use crate::script_lex::Script;
-use crate::script_resources::{Model, Origin, check_value};
+use crate::script_resources::{
+    LoadBudget, MAX_LOAD_BYTES, MAX_LOAD_TOKENS, MAX_RESOURCES, Model, Origin, check_name,
+    check_value,
+};
 
 fn model(text: &str) -> Model {
     let script = Script::parse(text).expect("script should parse");
@@ -104,7 +107,16 @@ fn add_copies_the_fields_of_a_resource_of_the_same_type() {
 #[test]
 fn value_rules_refuse_hostile_values() {
     for bad in [
-        "", "1 % c", "a = b", "1 ... 2", "(1", "'open", "1\n2", "1 # x", "'a' ]",
+        "",
+        "1 % c",
+        "a = b",
+        "1 ... 2",
+        "(1",
+        "'open",
+        "1\n2",
+        "1 # x",
+        "'a' ]",
+        "{1, 2; 3, 4}",
     ] {
         assert!(check_value(bad).is_err(), "should refuse {bad:?}");
     }
@@ -115,7 +127,6 @@ fn value_rules_refuse_hostile_values() {
         "'a;b%c=d...'",
         "[1 0 0]",
         "[1 0; 0 1]",
-        "{1, 2; 3, 4}",
     ] {
         assert!(check_value(good).is_ok(), "should accept {good:?}");
     }
@@ -123,12 +134,81 @@ fn value_rules_refuse_hostile_values() {
 
 #[test]
 fn semicolon_is_refused_outside_brackets_and_quotes_only() {
-    for bad in ["1;2", "[1 0] ; 2", "1 0; 0 1"] {
+    for bad in [
+        "1;2",
+        "[1 0] ; 2",
+        "1 0; 0 1",
+        "{1; 2}",
+        "(1; 2)",
+        "[{1; 2}]",
+    ] {
         assert!(check_value(bad).is_err(), "should refuse {bad:?}");
     }
-    for good in ["[1 0; 0 1]", "'a;b'", "{1; 2}"] {
+    for good in ["[1 0; 0 1]", "'a;b'", "'x' [2; 3]"] {
         assert!(check_value(good).is_ok(), "should accept {good:?}");
     }
+}
+
+#[test]
+fn double_quotes_are_refused_even_inside_single_quotes() {
+    for bad in ["\"a\"", "'a\"b'", "\"a;b\""] {
+        assert!(check_value(bad).is_err(), "should refuse {bad:?}");
+    }
+    let text = MISSION;
+    assert!(set_field(text, &model(text), "Sat", "Element1", "\"7100\"").is_err());
+}
+
+#[test]
+fn a_byte_order_mark_does_not_hide_a_create_line() {
+    let text = "\u{feff}Create Spacecraft Sat;\nBeginMissionSequence;\n";
+    let model = model(text);
+    assert!(model.resource("Sat").is_some(), "Sat is declared on line 1");
+    assert!(add_resource(text, &model, "Spacecraft", "Sat", None).is_err());
+    let out = add_resource(text, &model, "Spacecraft", "Sat2", None).expect("add");
+    assert!(out.starts_with("\u{feff}Create Spacecraft Sat;"));
+}
+
+#[test]
+fn reserved_gmat_words_are_refused_as_names() {
+    for bad in ["Report", "propagate", "If", "EndTarget", "Vary"] {
+        assert!(check_name(bad).is_err(), "should refuse {bad}");
+    }
+    let text = "Create Spacecraft Sat;\nBeginMissionSequence;\n";
+    assert!(rename_resource(text, &model(text), "Sat", "Stop").is_err());
+    assert!(add_resource(text, &model(text), "Spacecraft", "While", None).is_err());
+}
+
+#[test]
+fn the_resource_cap_applies_to_reads_too() {
+    let mut text = String::new();
+    for index in 0..=MAX_RESOURCES {
+        text.push_str(&format!("Create Spacecraft S{index};\n"));
+    }
+    text.push_str("BeginMissionSequence;\n");
+    let script = Script::parse(&text).expect("parses");
+    assert!(Model::build(script, Vec::new()).is_err());
+}
+
+#[test]
+fn fields_are_matched_to_their_resources_in_a_large_header() {
+    let mut text = String::new();
+    for index in 0..500 {
+        text.push_str(&format!(
+            "Create Spacecraft S{index};\nS{index}.X = {index};\n"
+        ));
+    }
+    text.push_str("BeginMissionSequence;\n");
+    assert_eq!(model(&text).fields.len(), 500);
+}
+
+#[test]
+fn a_load_is_capped_in_bytes_and_tokens() {
+    let mut bytes = LoadBudget::default();
+    assert!(bytes.add(MAX_LOAD_BYTES as usize, 10).is_ok());
+    assert!(bytes.add(1, 0).is_err());
+    let mut tokens = LoadBudget::default();
+    assert!(tokens.add(10, MAX_LOAD_TOKENS).is_ok());
+    assert!(tokens.add(10, 1).is_err());
 }
 
 #[test]

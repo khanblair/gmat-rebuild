@@ -26,6 +26,19 @@ fn spans_point_at_the_original_bytes() {
 }
 
 #[test]
+fn a_byte_order_mark_is_not_part_of_the_first_word() {
+    let text = "\u{feff}BeginMissionSequence;\nPropagate;\n";
+    let script = parse(text);
+    assert_eq!(
+        script.begin,
+        Some(0),
+        "the mark must not hide BeginMissionSequence"
+    );
+    assert_eq!(words(&script.statements[0]), ["BeginMissionSequence"]);
+    assert_eq!(script.statements[0].start, 3, "the mark stays in the file");
+}
+
+#[test]
 fn comments_are_not_tokens() {
     let script = parse("% Create Spacecraft Ghost;\nCreate Spacecraft Sat; % trailing\n");
     assert_eq!(script.statements.len(), 1);

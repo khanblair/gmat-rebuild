@@ -88,6 +88,11 @@ impl Script {
         Lexer::new(text).run()
     }
 
+    /// Number of tokens in all statements.
+    pub(crate) fn token_count(&self) -> usize {
+        self.statements.iter().map(|stmt| stmt.tokens.len()).sum()
+    }
+
     /// Number of statements before `BeginMissionSequence` (all of them if there is none).
     pub(crate) fn header_len(&self) -> usize {
         self.begin.unwrap_or(self.statements.len())
@@ -134,10 +139,16 @@ impl<'a> Lexer<'a> {
                 line_starts.push(index + 1);
             }
         }
+        // A UTF-8 byte order mark is kept in the file but is not part of the first word.
+        let pos = if text.starts_with(BYTE_ORDER_MARK) {
+            BYTE_ORDER_MARK.len()
+        } else {
+            0
+        };
         Self {
             text,
             bytes,
-            pos: 0,
+            pos,
             pending: Vec::new(),
             pending_start: 0,
             pending_comments: Vec::new(),
@@ -367,6 +378,8 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 }
+
+const BYTE_ORDER_MARK: &str = "\u{feff}";
 
 fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80

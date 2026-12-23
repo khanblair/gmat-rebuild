@@ -22,13 +22,14 @@ use crate::action_schemas::{
     resource_add_schema, resource_get_schema, resource_list_schema, resource_remove_schema,
     resource_rename_schema, resource_set_schema,
 };
+use crate::action_sequence::{parse_sequence_args, prepare_sequence_write, run_sequence_list};
 use crate::action_types::{ActionDef, ActionError, ActionKind, ActionOutput, ParsedArgs};
 use crate::audit::{Actor, ArgumentDigest, AuditResult, sha256_hex};
 use crate::permissions::{Decision, RiskClass};
 use crate::script_facts::MAX_INCLUDE_FILES;
 use crate::script_lex::Script;
 use crate::script_resource_edit::{add_resource, remove_resource, rename_resource, set_field};
-use crate::script_resources::{Model, Origin, Refusal, Resource};
+use crate::script_resources::{LoadBudget, Model, Origin, Refusal, Resource};
 
 /// The resource actions, added to the action table.
 pub(crate) const RESOURCE_ACTIONS: &[ActionDef] = &[
@@ -92,9 +93,7 @@ pub(crate) fn parse_resource_args(def: &ActionDef, args: Value) -> Result<Parsed
         ActionKind::ResourceSet => decode(action, args).map(ParsedArgs::ResourceSet),
         ActionKind::ResourceRename => decode(action, args).map(ParsedArgs::ResourceRename),
         ActionKind::ResourceRemove => decode(action, args).map(ParsedArgs::ResourceRemove),
-        _ => Err(ActionError::UnknownAction {
-            name: action.to_string(),
-        }),
+        _ => parse_sequence_args(def, args),
     }
 }
 
@@ -130,28 +129,37 @@ fn load(
             message: format!("the mission has more than {MAX_INCLUDE_FILES} #Include lines"),
         });
     }
-    let included: Vec<(String, Option<Script>)> = script
-        .includes
-        .iter()
-        .map(|inc| {
-            (
-                inc.name.clone(),
-                read_include(workspace, mission, &inc.name),
-            )
-        })
-        .collect();
+    let mut budget = LoadBudget::default();
+    budget
+        .add(text.len(), script.token_count())
+        .map_err(|refusal| refused(action, refusal))?;
+    let mut included: Vec<(String, Option<Script>)> = Vec::new();
+    for inc in &script.includes {
+        let parsed = match read_include(workspace, mission, &inc.name) {
+            Some((bytes, inc_script)) => {
+                budget
+                    .add(bytes, inc_script.token_count())
+                    .map_err(|refusal| refused(action, refusal))?;
+                Some(inc_script)
+            }
+            None => None,
+        };
+        included.push((inc.name.clone(), parsed));
+    }
     Model::build(script, included).map_err(|refusal| refused(action, refusal))
 }
 
-/// Reads and parses one include. Any failure gives `None`, and the include is marked unreadable.
-fn read_include(workspace: &Path, mission: &ValidatedPath, name: &str) -> Option<Script> {
+/// Reads and parses one include. Returns its byte count and script. Any failure
+/// gives `None`, and the include is marked unreadable.
+fn read_include(workspace: &Path, mission: &ValidatedPath, name: &str) -> Option<(usize, Script)> {
     let relative = match mission.relative.rfind('/') {
         Some(index) => format!("{}/{name}", &mission.relative[..index]),
         None => name.to_string(),
     };
     let include = validate_mission_path(workspace, &relative).ok()?;
     let (text, _) = read_mission_text(&include).ok()?;
-    Script::parse(&text).ok()
+    let script = Script::parse(&text).ok()?;
+    Some((text.len(), script))
 }
 
 /// Runs a resource read (`resource.list` or `resource.get`).
@@ -162,6 +170,7 @@ pub(crate) fn run_resource_read(
     match parsed {
         ParsedArgs::ResourceList(a) => run_resource_list(workspace, &a),
         ParsedArgs::ResourceGet(a) => run_resource_get(workspace, &a),
+        ParsedArgs::SequenceList(a) => run_sequence_list(workspace, &a),
         _ => Err(ActionError::InvalidArguments {
             action: "read".to_string(),
             message: "not a resource read".to_string(),
@@ -273,6 +282,15 @@ pub(crate) fn prepare_resource_write(
     workspace: &Path,
     parsed: ParsedArgs,
 ) -> Result<PlannedWrite, ActionError> {
+    if matches!(
+        parsed,
+        ParsedArgs::SequenceInsert(_)
+            | ParsedArgs::SequenceSet(_)
+            | ParsedArgs::SequenceMove(_)
+            | ParsedArgs::SequenceRemove(_)
+    ) {
+        return prepare_sequence_write(workspace, parsed);
+    }
     let (action, raw_path) = match &parsed {
         ParsedArgs::ResourceAdd(a) => ("resource.add", a.path.as_str()),
         ParsedArgs::ResourceSet(a) => ("resource.set", a.path.as_str()),
@@ -331,6 +349,7 @@ pub(crate) fn run_user_resource(
     match parsed {
         ParsedArgs::ResourceList(a) => run_resource_list(workspace, &a),
         ParsedArgs::ResourceGet(a) => run_resource_get(workspace, &a),
+        ParsedArgs::SequenceList(a) => run_sequence_list(workspace, &a),
         write => {
             let ctx = AuditCtx {
                 actor: Actor::User,

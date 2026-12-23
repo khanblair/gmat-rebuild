@@ -5,15 +5,91 @@
 //! resources and sets fields. Anything this reader does not recognise is
 //! left alone here; the edit code refuses when it cannot prove a change is safe.
 
+use std::collections::HashSet;
+
 use crate::script_lex::{Script, Statement, TokenKind};
 
 /// Most resources one mission may declare. Edits to a larger mission are refused.
 pub(crate) const MAX_RESOURCES: usize = 512;
 /// Longest value accepted for a field, in characters.
 pub(crate) const MAX_VALUE_CHARS: usize = 4096;
+/// Most bytes one load reads: the mission and every include it reads.
+pub(crate) const MAX_LOAD_BYTES: u64 = 8 * 1024 * 1024;
+/// Most tokens one load holds: the mission and every include it reads.
+pub(crate) const MAX_LOAD_TOKENS: usize = 400_000;
 
-/// Words that cannot be resource names.
-const RESERVED_NAMES: [&str; 3] = ["GMAT", "Create", "BeginMissionSequence"];
+/// Words that cannot be resource names, compared without regard to case.
+/// These are the GMAT command and keyword words from the engine's command sources.
+const RESERVED_NAMES: &[&str] = &[
+    "GMAT",
+    "Create",
+    "BeginMissionSequence",
+    "Achieve",
+    "Assignment",
+    "BeginFiniteBurn",
+    "BeginFunction",
+    "BeginScript",
+    "ClearPlot",
+    "Else",
+    "ElseIf",
+    "EndFiniteBurn",
+    "EndFor",
+    "EndFunction",
+    "EndIf",
+    "EndOptimize",
+    "EndScript",
+    "EndTarget",
+    "EndWhile",
+    "FindEvents",
+    "For",
+    "Global",
+    "If",
+    "Include",
+    "ManageObject",
+    "MarkPoint",
+    "Maneuver",
+    "Minimize",
+    "NoOp",
+    "NonlinearConstraint",
+    "Optimize",
+    "PenDown",
+    "PenUp",
+    "Propagate",
+    "Report",
+    "ReportFile",
+    "Stop",
+    "Target",
+    "Toggle",
+    "Vary",
+    "While",
+];
+
+/// Running totals for one load of a mission and the includes it reads.
+#[derive(Debug, Default)]
+pub(crate) struct LoadBudget {
+    bytes: u64,
+    tokens: usize,
+}
+
+impl LoadBudget {
+    /// Adds one file's bytes and tokens. Refuses once either total passes its cap.
+    pub(crate) fn add(&mut self, bytes: usize, tokens: usize) -> Result<(), Refusal> {
+        self.bytes = self.bytes.saturating_add(bytes as u64);
+        self.tokens = self.tokens.saturating_add(tokens);
+        if self.bytes > MAX_LOAD_BYTES {
+            return refuse(format!(
+                "the mission and its includes are more than {} MiB in total",
+                MAX_LOAD_BYTES / (1024 * 1024)
+            ));
+        }
+        if self.tokens > MAX_LOAD_TOKENS {
+            return refuse(format!(
+                "the mission and its includes hold more than {MAX_LOAD_TOKENS} tokens"
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// A change that cannot be made safely. The text says why, for the caller to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +169,11 @@ impl Model {
             let readable = found.is_some();
             resources.extend(found.unwrap_or_default());
             includes.push(IncludeInfo { name, readable });
+        }
+        if resources.len() > MAX_RESOURCES {
+            return refuse(format!(
+                "the mission declares more than {MAX_RESOURCES} resources"
+            ));
         }
         let fields = fields_of(&script, &resources);
         Ok(Self {
@@ -238,13 +319,14 @@ pub(crate) fn assignment(stmt: &Statement) -> Option<(String, String, usize)> {
 
 /// The header assignments whose name is a declared resource.
 fn fields_of(script: &Script, resources: &[Resource]) -> Vec<Field> {
+    let known: HashSet<&str> = resources.iter().map(|res| res.name.as_str()).collect();
     let mut found = Vec::new();
     for index in 0..script.header_len() {
         let stmt = &script.statements[index];
         let Some((resource, path, eq)) = assignment(stmt) else {
             continue;
         };
-        if resources.iter().any(|known| known.name == resource) {
+        if known.contains(resource.as_str()) {
             found.push(Field {
                 resource,
                 path,
@@ -270,7 +352,10 @@ pub(crate) fn check_name(name: &str) -> Result<(), Refusal> {
     if !is_identifier(name) {
         return refuse(format!("{name} is not a valid GMAT name"));
     }
-    if RESERVED_NAMES.contains(&name) {
+    if RESERVED_NAMES
+        .iter()
+        .any(|reserved| reserved.eq_ignore_ascii_case(name))
+    {
         return refuse(format!("{name} is a reserved word"));
     }
     Ok(())
@@ -285,10 +370,8 @@ pub(crate) fn check_path(path: &str) -> Result<(), Refusal> {
     }
 }
 
-/// Refuses a value that could hold more than one statement, or that cannot be
-/// read safely. A value is one line, has no `;`, `%`, `#`, `=` or `...` outside
-/// quotes, and has balanced quotes and brackets.
-pub(crate) fn check_value(value: &str) -> Result<(), Refusal> {
+/// Refuses an empty value or one longer than `MAX_VALUE_CHARS` characters.
+fn check_length(value: &str) -> Result<(), Refusal> {
     if value.is_empty() {
         return refuse("the value is empty");
     }
@@ -297,6 +380,15 @@ pub(crate) fn check_value(value: &str) -> Result<(), Refusal> {
             "the value is longer than {MAX_VALUE_CHARS} characters"
         ));
     }
+    Ok(())
+}
+
+/// Refuses a value that could hold more than one statement, or that cannot be
+/// read safely. A value is one line, has no `;` outside `[ ]`, no `"` (GMAT only
+/// quotes with `'`), no `%`, `#`, `=` or `...` outside quotes, and has balanced
+/// quotes and brackets.
+pub(crate) fn check_value(value: &str) -> Result<(), Refusal> {
+    check_length(value)?;
     let chars: Vec<char> = value.chars().collect();
     let mut quote: Option<char> = None;
     let mut brackets: Vec<char> = Vec::new();
@@ -307,6 +399,9 @@ pub(crate) fn check_value(value: &str) -> Result<(), Refusal> {
         if c.is_control() && c != '\t' {
             return refuse("the value has a control character");
         }
+        if c == '"' {
+            return refuse("the value must not contain '\"'; GMAT strings use single quotes");
+        }
         if let Some(open) = quote {
             if c == open {
                 quote = None;
@@ -314,7 +409,7 @@ pub(crate) fn check_value(value: &str) -> Result<(), Refusal> {
             continue;
         }
         match c {
-            '\'' | '"' => quote = Some(c),
+            '\'' => quote = Some(c),
             '(' | '[' | '{' => brackets.push(c),
             ')' | ']' | '}' => {
                 let expected = match c {
@@ -326,9 +421,10 @@ pub(crate) fn check_value(value: &str) -> Result<(), Refusal> {
                     return refuse("the value has unbalanced brackets");
                 }
             }
-            // Inside brackets, ';' separates matrix rows (`[1 0; 0 1]`).
-            ';' if brackets.is_empty() => {
-                return refuse("the value must not contain ';' outside quotes and brackets");
+            // ';' separates matrix rows only directly inside `[ ]` (`[1 0; 0 1]`).
+            ';' if brackets.last() == Some(&'[') => {}
+            ';' => {
+                return refuse("the value must not contain ';' outside quotes and [ ] rows");
             }
             '%' | '#' => {
                 return refuse(format!("the value must not contain '{c}' outside quotes"));
