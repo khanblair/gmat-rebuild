@@ -137,6 +137,9 @@ mod script_pane_tests;
 mod script_safety_tests;
 #[cfg(test)]
 mod script_state_table_tests;
+mod script_tabs;
+#[cfg(test)]
+mod script_tabs_tests;
 mod script_wiring;
 mod shell;
 mod shell_agent_panel;

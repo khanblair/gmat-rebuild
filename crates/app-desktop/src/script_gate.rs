@@ -1,6 +1,7 @@
 //! Guards on the script editor's unsaved text. Opening another mission, closing the window,
-//! quitting and every Run go through here, so none of them can drop text or run an old file.
-//! The prompt offers Save, Discard and Cancel. A Save that fails keeps the text and stops.
+//! quitting, closing a file tab and every Run go through here, so none of them can drop text or
+//! run an old file. Each open pane is checked, not only the shown one. The prompt offers Save,
+//! Discard and Cancel. A Save that fails keeps the text and stops.
 
 use std::path::PathBuf;
 
@@ -13,8 +14,8 @@ use crate::shell::MainWindow;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AfterConfirm {
     OpenMission(PathBuf),
-    /// Shows a `.py` file of the workspace, by its path under the workspace folder.
-    OpenPython(String),
+    /// Closes the file tab for this path once its text is saved or discarded.
+    CloseFile(PathBuf),
     /// Shows the new mission save panel. It runs only after the script's text is saved or
     /// discarded, so a cancel leaves no file behind.
     NewMission,
@@ -26,9 +27,15 @@ const PROMPT_SAVE: usize = 0;
 const PROMPT_DISCARD: usize = 1;
 
 impl MainWindow {
-    /// True when the script editor holds unsaved text or a save is running.
+    /// True when any open script pane holds unsaved text or has a save running.
     pub(crate) fn script_blocks_change(&self, cx: &Context<Self>) -> bool {
-        self.script_pane.read(cx).blocks_change(cx)
+        self.first_blocking_pane(cx).is_some()
+    }
+
+    /// True when the mission's script holds unsaved text or has a save running. Run saves
+    /// only this pane, so a file tab does not hold a run back.
+    pub(crate) fn mission_blocks_change(&self, cx: &Context<Self>) -> bool {
+        self.mission_pane.read(cx).blocks_change(cx)
     }
 
     /// Returns `true` when the caller may go on. Otherwise a prompt is shown, and `after`
@@ -43,13 +50,23 @@ impl MainWindow {
             self.set_notice("Answer the script prompt first.", cx);
             return false;
         }
-        if !self.script_blocks_change(cx) {
+        // The shown pane is asked about first, so Close asks about the tab the owner clicked.
+        let shown = self.script_pane.clone();
+        let blocking = if shown.read(cx).blocks_change(cx) {
+            Some(shown)
+        } else {
+            self.first_blocking_pane(cx)
+        };
+        let Some(blocking) = blocking else {
             return true;
-        }
-        if self.script_pane.read(cx).is_saving() {
+        };
+        if blocking.read(cx).is_saving() {
             self.set_notice("Wait for the script save to finish.", cx);
             return false;
         }
+        // Save and Discard act on the pane the prompt is about, so show it and remember it.
+        self.show_script_pane(blocking.clone(), cx);
+        self.script_prompt_pane = Some(blocking);
         let answers = ["Save", "Discard", "Cancel"];
         let reply = window.prompt(
             PromptLevel::Warning,
@@ -77,9 +94,11 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         self.script_prompt_open = false;
-        if let Some(choice) = choice {
-            self.script_prompt_answer(choice, after, window, cx);
-        }
+        let Some(choice) = choice else {
+            self.script_prompt_pane = None;
+            return;
+        };
+        self.script_prompt_answer(choice, after, window, cx);
     }
 
     fn script_prompt_answer(
@@ -89,14 +108,17 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let pane = self
+            .script_prompt_pane
+            .take()
+            .unwrap_or_else(|| self.script_pane.clone());
         match choice {
             PROMPT_SAVE => {
                 self.script_after_save = Some(after);
-                let pane = self.script_pane.clone();
+                self.script_after_save_pane = Some(pane.clone());
                 pane.update(cx, |pane, cx| pane.save(SaveIntent::Save, window, cx));
             }
             PROMPT_DISCARD => {
-                let pane = self.script_pane.clone();
                 let path = pane.update(cx, |pane, cx| pane.discard_edits(window, cx));
                 if let Some(path) = path {
                     self.clear_discard_and_resume(path, after, window, cx);
@@ -144,6 +166,7 @@ impl MainWindow {
     /// action only when it succeeded.
     pub(crate) fn on_script_save_finished(
         &mut self,
+        pane: &gpui_kit::Entity<crate::script_pane::ScriptPane>,
         ok: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -152,6 +175,14 @@ impl MainWindow {
             // The file changed on save, so the resource list may have changed too.
             self.resource_reload(Vec::new(), window, cx);
         }
+        if !self
+            .script_after_save_pane
+            .as_ref()
+            .is_some_and(|pending| pending.entity_id() == pane.entity_id())
+        {
+            return;
+        }
+        self.script_after_save_pane = None;
         let Some(after) = self.script_after_save.take() else {
             return;
         };
@@ -160,10 +191,19 @@ impl MainWindow {
         }
     }
 
+    /// Carries on after the prompt. Another pane with unsaved text asks again first. A close
+    /// removes the tab the prompt was about, if that tab is clean now.
     fn resume_after(&mut self, after: AfterConfirm, window: &mut Window, cx: &mut Context<Self>) {
+        if let AfterConfirm::CloseFile(path) = &after {
+            self.remove_script_file(path, cx);
+            return;
+        }
+        if !self.confirm_script_change(after.clone(), window, cx) {
+            return;
+        }
         match after {
             AfterConfirm::OpenMission(path) => self.open_mission(path, cx),
-            AfterConfirm::OpenPython(rel) => self.show_python_file(rel, cx),
+            AfterConfirm::CloseFile(_) => {}
             AfterConfirm::NewMission => self.show_new_mission_panel(window, cx),
             AfterConfirm::CloseWindow => {
                 if self.handle_window_should_close(window, cx) {
@@ -186,7 +226,7 @@ impl MainWindow {
         }
     }
 
-    /// Saves the script editor's text through the pane's own save path (`SaveIntent::Save`).
+    /// Saves the shown script pane's text through the pane's own save path (`SaveIntent::Save`).
     pub(crate) fn save_from_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.save_blocked_reason(cx).is_some() {
             return;
@@ -207,17 +247,12 @@ impl MainWindow {
         }
     }
 
-    /// True when the editor holds a `.py` file. Run does not save it: the mission runs from disk.
-    pub(crate) fn script_shows_python(&self, cx: &Context<Self>) -> bool {
-        self.script_pane.read(cx).shows_python()
-    }
-
-    /// Run from the window (Cmd+R, the Run control). Unsaved mission text, or a save in flight,
-    /// is saved first; the run starts only when that save succeeds. A `.py` file is never saved
-    /// by a run.
+    /// Run from the window (Cmd+R, the Run control). Unsaved text in the mission's script, or a
+    /// save of it in flight, is saved first; the run starts only when that save succeeds. A file
+    /// tab is never saved by a run.
     pub(crate) fn run_from_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.script_blocks_change(cx) && !self.script_shows_python(cx) {
-            let pane = self.script_pane.clone();
+        if self.mission_blocks_change(cx) {
+            let pane = self.mission_pane.clone();
             pane.update(cx, |pane, cx| pane.save(SaveIntent::SyncAndRun, window, cx));
         } else {
             self.start_run(cx);
@@ -225,9 +260,9 @@ impl MainWindow {
     }
 
     /// Run from a control that has no window handle (the toolbar). It defers to the window
-    /// when the script has unsaved text, so the save and the run share one path.
+    /// when the mission's script has unsaved text, so the save and the run share one path.
     pub(crate) fn run_from_toolbar(&mut self, cx: &mut Context<Self>) {
-        if !self.script_blocks_change(cx) || self.script_shows_python(cx) {
+        if !self.mission_blocks_change(cx) {
             self.start_run(cx);
             return;
         }

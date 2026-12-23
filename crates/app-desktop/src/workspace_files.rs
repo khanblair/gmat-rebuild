@@ -25,6 +25,10 @@ pub const PYTHON_NO_MISSION_NOTICE: &str =
 pub const PYTHON_OUTSIDE_NOTICE: &str =
     "This Python file is not inside the open mission's workspace folder, so it cannot open.";
 
+/// Message for a `.script` or `.gmf` file to edit that is outside the mission's workspace folder.
+pub const TAB_OUTSIDE_NOTICE: &str =
+    "This file is not inside the open mission's workspace folder, so it cannot open.";
+
 /// Message for a listed file that is a link. Links are not opened from the Files list.
 pub const LINK_NOTICE: &str = "This file is a link. Links cannot open from the Files list.";
 
@@ -47,6 +51,12 @@ pub fn is_python_name(name: &str) -> bool {
 /// it or is not a `.py` file. Both paths must be canonical.
 pub fn python_relative_path(workspace: &Path, file: &Path) -> Option<String> {
     relative_to_root(workspace, file).filter(|rel| is_python_name(rel))
+}
+
+/// The `/`-separated path of a `.script` or `.gmf` file inside the workspace folder. Other
+/// extensions are not checked here: the caller only passes files the Files list offers.
+pub fn script_relative_path(workspace: &Path, file: &Path) -> Option<String> {
+    relative_to_root(workspace, file)
 }
 
 /// True for a `.gmf` file. Such a mission opens, but Run is off for it.

@@ -5,7 +5,9 @@ use gpui_kit::{
     TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, h_flex, h_resizable, resizable_panel,
+        ActiveTheme as _, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        h_flex, h_resizable, resizable_panel,
         tab::{Tab, TabBar},
         v_flex,
     },
@@ -22,7 +24,8 @@ use crate::{plots::PlotWorkspace, script_pane::ScriptPane, shell::MainWindow};
 /// The views the work area tabs show. Each tab takes the one it needs.
 struct WorkBodies {
     report: Option<Entity<ReportViewer>>,
-    script: Entity<ScriptPane>,
+    /// The Script tab: the row of open files above the shown file's editor.
+    script: AnyElement,
     plots: Entity<PlotWorkspace>,
     resource: Entity<ResourcePanel>,
 }
@@ -139,7 +142,7 @@ pub fn render_work_area(
 
     let bodies = WorkBodies {
         report: view.report_viewer().cloned(),
-        script: view.script_pane.clone(),
+        script: render_script_tab_body(view, cx),
         plots: view.plot_workspace().clone(),
         resource: view.resource_book.panel.clone(),
     };
@@ -181,6 +184,76 @@ fn render_tab_row(
         .child(div().flex_1().min_w_0().child(tab_bar))
         .child(help_button("work-area-help", active_tab.help_page(), cx))
         .into_any_element()
+}
+
+/// The Script tab body: the row of open files above the shown file's editor.
+fn render_script_tab_body(view: &MainWindow, cx: &Context<MainWindow>) -> AnyElement {
+    v_flex()
+        .size_full()
+        .min_h_0()
+        .min_w_0()
+        .child(render_script_tabs(view, cx))
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .min_w_0()
+                .child(view.script_pane.clone()),
+        )
+        .into_any_element()
+}
+
+/// One tab per open file, the mission's script first. A file tab has a Close control.
+fn render_script_tabs(view: &MainWindow, cx: &Context<MainWindow>) -> AnyElement {
+    let panes = view.script_panes();
+    let shown = view.script_pane.entity_id();
+    let selected = panes
+        .iter()
+        .position(|pane| pane.entity_id() == shown)
+        .unwrap_or(0);
+    let labels: Vec<String> = panes
+        .iter()
+        .map(|pane| script_tab_label(pane, cx))
+        .collect();
+    let tabs = TabBar::new("script-file-tabs")
+        .underline()
+        .h(px(CONTROL_HEIGHT))
+        .selected_index(selected)
+        .on_click(cx.listener(|this, index: &usize, _, cx| {
+            this.show_script_tab(*index, cx);
+        }))
+        .children(
+            labels
+                .into_iter()
+                .map(|label| Tab::new().label(label.clone()).aria_label(label)),
+        );
+    let close = (!view.shown_is_mission()).then(|| {
+        Button::new("script-close-file")
+            .small()
+            .ghost()
+            .label("Close file")
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.close_script_file(window, cx);
+            }))
+            .into_any_element()
+    });
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .child(div().flex_1().min_w_0().child(tabs))
+        .children(close)
+        .into_any_element()
+}
+
+/// The tab label: the file's path in the folder, with a mark while it holds unsaved text.
+fn script_tab_label(pane: &Entity<ScriptPane>, cx: &Context<MainWindow>) -> String {
+    let pane = pane.read(cx);
+    let name = pane.open_path().unwrap_or("No mission");
+    if pane.is_dirty(cx) {
+        format!("{name} *")
+    } else {
+        name.to_owned()
+    }
 }
 
 fn render_tab_body(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl IntoElement {

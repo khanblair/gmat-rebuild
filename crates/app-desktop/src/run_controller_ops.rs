@@ -116,6 +116,7 @@ impl MainWindow {
         self.mcp_sync(cx);
         self.agent_refresh_rows(cx);
         self.script_mission_changed(cx);
+        self.restore_file_tabs(cx);
         self.resource_mission_changed(cx);
         self.workspace_refresh(cx);
         cx.notify();
@@ -277,8 +278,14 @@ impl MainWindow {
         runner.active_run = None;
         runner.clear_solver_progress();
         runner.apply_config_results(outcome.audit, outcome.engine);
+        let previous = runner.mission_file_path();
         runner.apply_mission_and_session(Some(outcome.mission), outcome.session);
+        let mission_changed = previous != runner.mission_file_path();
         self.run_status = runner.idle_status();
+        if mission_changed {
+            self.prune_clean_script_files(cx);
+            self.script_pane = self.mission_pane.clone();
+        }
         if let Some(path) = opened {
             self.record_recent_mission(path, cx);
         }
@@ -287,6 +294,9 @@ impl MainWindow {
         self.mcp_sync(cx);
         self.agent_refresh_rows(cx);
         self.script_mission_changed(cx);
+        if mission_changed {
+            self.restore_file_tabs(cx);
+        }
         self.resource_mission_changed(cx);
         self.workspace_refresh(cx);
         cx.notify();
@@ -300,7 +310,9 @@ impl MainWindow {
         let shown = self.runner.as_ref().and_then(|runner| {
             Some((runner.mission_relative_path()?, runner.mission_file_path()?))
         });
-        if !shown.is_some_and(|(path, file)| self.script_pane.read(cx).shows_mission(path, &file)) {
+        let mission_shown =
+            shown.is_some_and(|(path, file)| self.mission_pane.read(cx).shows_mission(path, &file));
+        if !mission_shown {
             self.set_notice("Wait for the mission script to load before running.", cx);
             return;
         }

@@ -1,12 +1,22 @@
 //! Small state checks shared by script loading, prompts, and runs.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::App;
 
 use super::{PaneState, ScriptPane};
 
 impl ScriptPane {
+    /// The file the pane holds, or `None` when no file is open in it.
+    pub(crate) fn open_file(&self) -> Option<PathBuf> {
+        self.source.as_ref().map(|source| source.file.clone())
+    }
+
+    /// The path the pane holds inside the workspace, shown on its tab.
+    pub(crate) fn open_path(&self) -> Option<&str> {
+        self.source.as_ref().map(|source| source.path.as_str())
+    }
+
     /// True when the editor text differs from the file text the pane holds.
     pub(crate) fn is_dirty(&self, cx: &App) -> bool {
         self.editor.read(cx).text(cx).as_ref() != self.disk_text

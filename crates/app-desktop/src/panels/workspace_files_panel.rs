@@ -8,13 +8,14 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        v_flex,
+        h_flex, v_flex,
     },
     div,
 };
 use ui::components::{escape_visible_text, panel_header};
 
 use crate::shell::MainWindow;
+use crate::workspace_files::is_python_name;
 
 /// The "Open folder" button in the Files header. Its label, tooltip and disabled state follow
 /// the same rules as the toolbar button it replaces.
@@ -31,12 +32,17 @@ fn open_folder_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button
         .on_click(cx.listener(|this, _, window, cx| this.open_folder_dialog(window, cx)))
 }
 
-/// One clickable row for a listed file. The row shows the path inside the folder.
+/// One row for a listed file. Choosing the name opens it (a `.script` or `.gmf` file becomes the
+/// mission; a `.py` file gets a tab). Edit opens a `.script` or `.gmf` file in a tab, and the
+/// mission stays as it is.
 fn file_row(rel: &str, ix: usize, cx: &mut Context<MainWindow>) -> impl IntoElement + use<> {
     let target = rel.to_owned();
+    let edit_target = rel.to_owned();
     let label = escape_visible_text(rel).text;
-    div()
+    let name = div()
         .id(("workspace-file", ix))
+        .flex_1()
+        .min_w_0()
         .px_2()
         .py_1()
         .text_sm()
@@ -45,7 +51,18 @@ fn file_row(rel: &str, ix: usize, cx: &mut Context<MainWindow>) -> impl IntoElem
         .child(label)
         .on_click(cx.listener(move |this, _, window: &mut Window, cx| {
             this.open_listed_file(target.clone(), window, cx);
-        }))
+        }));
+    let edit = (!is_python_name(rel)).then(|| {
+        Button::new(("workspace-file-edit", ix))
+            .small()
+            .ghost()
+            .label("Edit")
+            .on_click(cx.listener(move |this, _, window: &mut Window, cx| {
+                this.edit_listed_file(edit_target.clone(), window, cx);
+            }))
+            .into_any_element()
+    });
+    h_flex().w_full().min_w_0().child(name).children(edit)
 }
 
 /// Why the list is empty or short: no folder, a refused folder, a failed listing, a full list,

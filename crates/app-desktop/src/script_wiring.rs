@@ -1,6 +1,6 @@
-//! Connects the script pane to the main window: a mission that opens loads its script,
-//! and save requests from the editor go to the pane. The pane saves through the session
-//! that opened its own mission, so the window passes nothing with a save.
+//! Connects the script panes to the main window: a mission that opens loads its script into the
+//! mission's pane, and save requests from the editor go to the pane. Each pane saves through the
+//! session that opened its own file, so the window passes nothing with a save.
 
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 
@@ -11,41 +11,60 @@ use crate::script_pane::{
     SaveIntent, ScriptPane, ScriptPaneEvent, SessionHold, Source, recovery_path,
 };
 use crate::shell::MainWindow;
-use crate::workspace_files::PYTHON_NO_MISSION_NOTICE;
 
 impl MainWindow {
-    /// Creates the script pane and the subscription that routes its events to the window.
+    /// Creates a script pane and the subscription that routes its events to the window.
     pub(crate) fn build_script_pane(
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (Entity<ScriptPane>, Subscription) {
         let script_pane = cx.new(|cx| ScriptPane::new(window, cx));
-        let sub = cx.subscribe_in(&script_pane, window, |this, _, event, window, cx| {
-            this.on_script_event(*event, window, cx);
+        let sender = script_pane.clone();
+        let sub = cx.subscribe_in(&script_pane, window, move |this, _, event, window, cx| {
+            this.on_script_event_from(&sender, *event, window, cx);
         });
         (script_pane, sub)
     }
 
+    #[cfg(test)]
     pub(crate) fn on_script_event(
         &mut self,
         event: ScriptPaneEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let pane = self.script_pane.clone();
+        self.on_script_event_from(&pane, event, window, cx);
+    }
+
+    fn on_script_event_from(
+        &mut self,
+        pane: &Entity<ScriptPane>,
+        event: ScriptPaneEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match event {
-            ScriptPaneEvent::SaveRequested(intent) => self.save_script(intent, window, cx),
+            ScriptPaneEvent::SaveRequested(intent) => self.save_script(pane, intent, window, cx),
             ScriptPaneEvent::SavedForRun => self.start_run(cx),
-            ScriptPaneEvent::SaveFinished(ok) => self.on_script_save_finished(ok, window, cx),
+            ScriptPaneEvent::SaveFinished(ok) => self.on_script_save_finished(pane, ok, window, cx),
+            ScriptPaneEvent::RecoveryResolved => self.offer_next_recovery(window, cx),
         }
     }
 
-    fn save_script(&mut self, intent: SaveIntent, window: &mut Window, cx: &mut Context<Self>) {
-        // A run from a `.py` file runs the mission from disk. It does not save the `.py` file.
-        if intent == SaveIntent::SyncAndRun && self.script_shows_python(cx) {
-            self.start_run(cx);
+    fn save_script(
+        &mut self,
+        pane: &Entity<ScriptPane>,
+        intent: SaveIntent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A run from a file tab runs the mission. It saves only the mission's script, and never
+        // the file in the tab.
+        if intent == SaveIntent::SyncAndRun && pane.entity_id() != self.mission_pane.entity_id() {
+            self.run_from_window(window, cx);
             return;
         }
-        let pane = self.script_pane.clone();
         pane.update(cx, |pane, cx| pane.save(intent, window, cx));
     }
 
@@ -59,39 +78,8 @@ impl MainWindow {
         file.ancestors().nth(depth).map(Path::to_path_buf)
     }
 
-    /// Shows a `.py` file of the open mission's workspace in the Script tab. The mission and its
-    /// run do not change. The caller has already asked about unsaved text.
-    pub(crate) fn show_python_file(&mut self, rel: String, cx: &mut Context<Self>) {
-        let (Some(workspace), Some(session)) =
-            (self.mission_workspace(), self.open_mission_session())
-        else {
-            self.set_notice(PYTHON_NO_MISSION_NOTICE, cx);
-            return;
-        };
-        let file = workspace.join(&rel);
-        // Keyed by the `.py` path, so its unsaved text survives a system quit like mission text.
-        let recovery_file = self
-            .runner
-            .as_ref()
-            .and_then(|runner| runner.config.audit_path.as_ref().ok())
-            .and_then(|audit| recovery_path(audit, &file));
-        let source = Source {
-            file,
-            path: rel,
-            recovery_file,
-            session: Arc::new(SessionHold::new(session)),
-        };
-        let pane = self.script_pane.clone();
-        pane.update(cx, |pane, cx| pane.request_open(Some(source), cx));
-    }
-
-    /// Asks the pane to show the open mission's script. The pane reads it on its next
-    /// render, which has a window. Called when a mission opens or starts.
+    /// Reloads the mission's script without changing the other open files.
     pub(crate) fn script_mission_changed(&mut self, cx: &mut Context<Self>) {
-        // A `.py` file with unsaved text stays up. A mission write does not replace it.
-        if self.script_pane.read(cx).holds_python_edits(cx) {
-            return;
-        }
         let source = self.runner.as_ref().and_then(|runner| {
             let file = runner.mission_file_path()?;
             let path = runner.mission_relative_path()?.to_owned();
@@ -108,7 +96,34 @@ impl MainWindow {
                 session: Arc::new(SessionHold::new(session)),
             })
         });
-        let pane = self.script_pane.clone();
-        pane.update(cx, |pane, cx| pane.request_open(source, cx));
+        let pane = self.mission_pane.clone();
+        if let (Some(handle), Some(source)) = (self.window_handle, source.clone()) {
+            Self::defer_mission_pane_open(handle, pane, source, cx);
+        } else {
+            pane.update(cx, |pane, cx| pane.request_open(source, cx));
+        }
+        cx.notify();
+    }
+
+    fn defer_mission_pane_open(
+        handle: gpui_kit::AnyWindowHandle,
+        pane: Entity<ScriptPane>,
+        source: Source,
+        cx: &mut Context<Self>,
+    ) {
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                Self::open_mission_pane(pane, source, window, cx);
+            });
+        });
+    }
+
+    fn open_mission_pane(
+        pane: Entity<ScriptPane>,
+        source: Source,
+        window: &mut Window,
+        cx: &mut gpui_kit::App,
+    ) {
+        pane.update(cx, |pane, cx| pane.open(source, window, cx));
     }
 }

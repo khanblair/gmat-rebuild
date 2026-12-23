@@ -34,6 +34,7 @@ use feed::LoadMarks;
 use io::SaveOutcome;
 pub(crate) use io::{LoadedText, read_script};
 pub(crate) use recovery::clear as clear_recovery;
+pub(crate) use recovery::files_to_offer;
 pub(crate) use recovery::recovery_path;
 pub(crate) use recovery::save as save_recovery;
 pub(crate) use session::SessionHold;
@@ -70,6 +71,7 @@ pub(crate) enum ScriptPaneEvent {
     SavedForRun,
     /// The last save request finished. `true` means the file now holds the editor text.
     SaveFinished(bool),
+    RecoveryResolved,
 }
 
 /// The open mission: its path inside the workspace, the file on disk, and the session that

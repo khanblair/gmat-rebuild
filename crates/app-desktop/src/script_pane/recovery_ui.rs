@@ -176,6 +176,7 @@ impl ScriptPane {
         self.state = PaneState::Ready;
         self.refresh_sync(window, cx);
         self.start_watch(window, cx);
+        cx.emit(super::ScriptPaneEvent::RecoveryResolved);
         cx.notify();
     }
 }

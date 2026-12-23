@@ -17,6 +17,7 @@ use crate::mission_book::MissionBook;
 use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
+use crate::script_tabs::ScriptFileTab;
 use crate::workspace_actions::WorkspaceBook;
 use crate::{
     actions::{
@@ -62,14 +63,24 @@ pub struct MainWindow {
     pub(crate) output: OutputState,
     pub(crate) message_list: Entity<MessageList>,
     pub(crate) report_viewer: Option<Entity<ReportViewer>>,
+    /// The pane shown in the Script tab. It is the mission's pane or one of `script_files`.
     pub(crate) script_pane: Entity<ScriptPane>,
+    /// The mission's script. It is always open, and it is the first tab.
+    pub(crate) mission_pane: Entity<ScriptPane>,
+    /// The other open files, in the order they were opened.
+    pub(crate) script_files: Vec<ScriptFileTab>,
+    pub(crate) pending_recovery_files: Vec<std::path::PathBuf>,
     pub(crate) resource_book: ResourceBook,
     pub(crate) mission_book: MissionBook,
     pub(crate) workspace: WorkspaceBook,
     pub(crate) plot_workspace: Entity<PlotWorkspace>,
     /// What to do after a save the unsaved-text prompt asked for succeeds.
     pub(crate) script_after_save: Option<AfterConfirm>,
+    pub(crate) script_after_save_pane: Option<Entity<ScriptPane>>,
     pub(crate) script_prompt_open: bool,
+    /// The pane the open unsaved-text prompt is about. Its Save and Discard act on this pane,
+    /// even if the owner clicks another tab while the save runs.
+    pub(crate) script_prompt_pane: Option<Entity<ScriptPane>>,
     /// The window this shell is shown in, kept from the last render. Controls with no window
     /// argument use it to reach the window.
     pub(crate) window_handle: Option<gpui_kit::AnyWindowHandle>,
@@ -101,19 +112,24 @@ pub struct MainWindow {
 
 impl EventEmitter<AgentPanelEvent> for MainWindow {}
 
+struct InitialWindowResources {
+    output_tree: Entity<OutputTree>,
+    output: OutputState,
+    message_list: Entity<MessageList>,
+    agent_panel: Entity<AgentPanel>,
+    provider_settings: Entity<ProviderSettings>,
+    provider_wiring: Entity<ProviderSettingsWiring>,
+    agent_panel_sub: Subscription,
+    provider_settings_sub: Subscription,
+}
+
 impl MainWindow {
     /// Creates the main window state and subscribes to system appearance changes.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         ui::sync_system_theme(Some(window), cx);
         let appearance_sub = Self::watch_appearance(window, cx);
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
-        let (output_tree, output) = Self::build_output(window, cx);
-        let message_list = cx.new(|cx| MessageList::new(MessageListState::Empty, cx));
-        let agent_panel = Self::build_agent_panel(tier, window, cx);
-        let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
-        let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
-        let agent_panel_sub = Self::subscribe_agent_panel(&agent_panel, cx);
-        let provider_settings_sub = Self::subscribe_provider_close(&provider_settings, window, cx);
+        let resources = Self::initial_resources(tier, window, cx);
         let work_focus = Self::initial_work_focus(window, cx);
         let (script_pane, script_sub) = Self::build_script_pane(window, cx);
         Self {
@@ -126,28 +142,33 @@ impl MainWindow {
             last_tier: tier,
             left_focus: cx.focus_handle(),
             work_focus,
-            agent_focus: agent_panel.read(cx).panel_focus().clone(),
+            agent_focus: resources.agent_panel.read(cx).panel_focus().clone(),
             messages_focus: cx.focus_handle(),
-            output_tree,
-            output,
-            message_list,
+            output_tree: resources.output_tree,
+            output: resources.output,
+            message_list: resources.message_list,
             report_viewer: None,
+            mission_pane: script_pane.clone(),
             script_pane,
+            script_files: Vec::new(),
+            pending_recovery_files: Vec::new(),
             resource_book: ResourceBook::new(window, cx),
             mission_book: MissionBook::new(window, cx),
             workspace: WorkspaceBook::default(),
             plot_workspace: cx.new(PlotWorkspace::new),
             script_after_save: None,
+            script_after_save_pane: None,
             script_prompt_open: false,
+            script_prompt_pane: None,
             window_handle: None,
             run_status: RunStatus::idle(),
             open_focus: cx.focus_handle(),
             run_toolbar_focus: RunToolbarFocus::new(cx),
             runner: None,
             recent_missions: Vec::new(),
-            agent_panel,
-            provider_settings,
-            provider_wiring,
+            agent_panel: resources.agent_panel,
+            provider_settings: resources.provider_settings,
+            provider_wiring: resources.provider_wiring,
             provider_settings_open: false,
             help: HelpWiring::new(window, cx),
             agent: AgentChat::new(),
@@ -159,10 +180,34 @@ impl MainWindow {
             mcp: McpState::default(),
             #[cfg(test)]
             agent_entries: Vec::new(),
-            _agent_panel_sub: agent_panel_sub,
-            _provider_settings_sub: provider_settings_sub,
+            _agent_panel_sub: resources.agent_panel_sub,
+            _provider_settings_sub: resources.provider_settings_sub,
             _appearance_sub: appearance_sub,
             _script_sub: script_sub,
+        }
+    }
+
+    fn initial_resources(
+        tier: WindowTier,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> InitialWindowResources {
+        let (output_tree, output) = Self::build_output(window, cx);
+        let message_list = cx.new(|cx| MessageList::new(MessageListState::Empty, cx));
+        let agent_panel = Self::build_agent_panel(tier, window, cx);
+        let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
+        let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
+        let agent_panel_sub = Self::subscribe_agent_panel(&agent_panel, cx);
+        let provider_settings_sub = Self::subscribe_provider_close(&provider_settings, window, cx);
+        InitialWindowResources {
+            output_tree,
+            output,
+            message_list,
+            agent_panel,
+            provider_settings,
+            provider_wiring,
+            agent_panel_sub,
+            provider_settings_sub,
         }
     }
 

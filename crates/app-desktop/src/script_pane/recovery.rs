@@ -32,6 +32,76 @@ pub(crate) fn recovery_path(audit_path: &Path, mission: &Path) -> Option<PathBuf
     Some(root.join("recovery").join(format!("{digest:016x}.json")))
 }
 
+/// Finds recovery copies for files under the mission workspace. Paths are verified against
+/// their hashed recovery names and existing regular files before a pane is opened.
+pub(crate) fn files_to_offer(audit: &Path, workspace: &Path, mission: &Path) -> Vec<PathBuf> {
+    let Some(primary) = audit.parent().map(|root| root.join("recovery")) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    for folder in [
+        primary.clone(),
+        audit.parent().unwrap().join(FALLBACK_FOLDER),
+    ] {
+        if check_recovery_folder(&folder).is_err() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten().take(512) {
+            if let Some(file) = recovery_candidate(&entry.path(), audit, workspace, mission)
+                && !files.contains(&file)
+            {
+                files.push(file);
+            }
+        }
+    }
+    files.sort();
+    files.truncate(7);
+    files
+}
+
+fn recovery_candidate(
+    path: &Path,
+    audit: &Path,
+    workspace: &Path,
+    mission: &Path,
+) -> Option<PathBuf> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > 16 * 1024 * 1024 {
+        return None;
+    }
+    let mut data = String::new();
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(NO_FOLLOW)
+        .open(path)
+        .ok()?
+        .take(16 * 1024 * 1024 + 1)
+        .read_to_string(&mut data)
+        .ok()?;
+    let value: serde_json::Value = serde_json::from_str(&data).ok()?;
+    let file = fs::canonicalize(value.get("mission")?.as_str()?).ok()?;
+    if file == mission || !file.starts_with(workspace) {
+        return None;
+    }
+    let listed = file
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["py", "script", "gmf"]
+                .iter()
+                .any(|want| ext.eq_ignore_ascii_case(want))
+        });
+    if !listed || recovery_path(audit, &file)?.file_name() != path.file_name() {
+        return None;
+    }
+    let primary = audit.parent()?.join("recovery").join(path.file_name()?);
+    load(&primary, &file).ok().flatten()?;
+    Some(file)
+}
+
 fn check_recovery_folder(path: &Path) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("Recovery path is not absolute.".to_string());

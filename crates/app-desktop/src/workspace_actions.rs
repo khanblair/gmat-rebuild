@@ -7,12 +7,11 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{Context, PathPromptOptions, Task, Window};
 
 use crate::new_mission::current_home;
-use crate::script_gate::AfterConfirm;
 use crate::shell::MainWindow;
 use crate::workspace_files::{
     FileListing, LINK_NOTICE, MAX_DEPTH, PYTHON_NO_MISSION_NOTICE, PYTHON_OUTSIDE_NOTICE,
-    check_workspace_folder, is_python_name, list_workspace_files, opens_in_script_tab,
-    python_relative_path,
+    TAB_OUTSIDE_NOTICE, check_workspace_folder, is_python_name, list_workspace_files,
+    opens_in_script_tab, python_relative_path, script_relative_path,
 };
 
 /// The workspace folder the user opened, and the Files list read from it.
@@ -30,6 +29,12 @@ pub(crate) struct WorkspaceBook {
     /// Counts folder checks. Only the newest pick may set the folder.
     folder_generation: u64,
     list_task: Option<Task<()>>,
+}
+
+pub(crate) struct TabCheckContext {
+    pub(crate) workspace: PathBuf,
+    pub(crate) mission: Option<PathBuf>,
+    pub(crate) epoch: Option<u64>,
 }
 
 impl WorkspaceBook {
@@ -51,15 +56,27 @@ pub(crate) fn is_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
-/// The `/`-separated path of a `.py` file inside the workspace folder. A link is refused, and so
-/// is a file outside the folder or one that cannot be found. Runs off the interface thread.
-fn python_target(workspace: &Path, path: &Path) -> Result<String, &'static str> {
+/// The `/`-separated path of a file that opens in a Script tab, inside the workspace folder. A
+/// link is refused, and so is a file outside the folder or one that cannot be found. Runs off
+/// the interface thread.
+fn tab_target(workspace: &Path, path: &Path) -> Result<(PathBuf, String), &'static str> {
     if is_link(path) {
         return Err(LINK_NOTICE);
     }
-    let file = std::fs::canonicalize(path).map_err(|_| PYTHON_OUTSIDE_NOTICE)?;
-    let root = std::fs::canonicalize(workspace).map_err(|_| PYTHON_OUTSIDE_NOTICE)?;
-    python_relative_path(&root, &file).ok_or(PYTHON_OUTSIDE_NOTICE)
+    let is_python = is_python_name(&path.to_string_lossy());
+    let outside = if is_python {
+        PYTHON_OUTSIDE_NOTICE
+    } else {
+        TAB_OUTSIDE_NOTICE
+    };
+    let file = std::fs::canonicalize(path).map_err(|_| outside)?;
+    let root = std::fs::canonicalize(workspace).map_err(|_| outside)?;
+    let rel = if is_python {
+        python_relative_path(&root, &file)
+    } else {
+        script_relative_path(&root, &file)
+    };
+    rel.map(|rel| (file, rel)).ok_or(outside)
 }
 
 /// Checks a chosen folder off the interface thread: it must exist, and the workspace rule must
@@ -228,7 +245,7 @@ impl MainWindow {
             return;
         };
         if is_python_name(&rel) {
-            self.open_listed_python(folder.join(rel), window, cx);
+            self.open_listed_tab(folder.join(rel), window, cx);
             return;
         }
         if !opens_in_script_tab(&rel) {
@@ -247,38 +264,75 @@ impl MainWindow {
 
     /// A `.py` file chosen in the Files list. It must sit inside the open mission's workspace
     /// folder, which is checked off the interface thread. With no mission open, the window says so.
-    fn open_listed_python(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_listed_tab(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let Some(workspace) = self.mission_workspace() else {
             self.set_notice(PYTHON_NO_MISSION_NOTICE, cx);
             return;
         };
+        let check = TabCheckContext {
+            workspace: workspace.clone(),
+            mission: self
+                .runner
+                .as_ref()
+                .and_then(|runner| runner.mission_file_path()),
+            epoch: self.runner.as_ref().map(|runner| runner.generation),
+        };
+        let checked_workspace = workspace.clone();
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
             let checked = bg
-                .spawn(async move { python_target(&workspace, &path) })
+                .spawn(async move { tab_target(&checked_workspace, &path) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.finish_python_check(checked, window, cx)
+                this.finish_tab_check(&check, checked, window, cx)
             });
         })
         .detach();
     }
 
-    /// Asks about unsaved text, then shows the checked `.py` file.
-    fn finish_python_check(
+    /// Opens the checked `.py` file in its own tab. No text is dropped, so no prompt is needed.
+    pub(crate) fn finish_tab_check(
         &mut self,
-        checked: Result<String, &'static str>,
+        check: &TabCheckContext,
+        checked: Result<(PathBuf, String), &'static str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.mission_workspace().as_deref() != Some(check.workspace.as_path())
+            || self
+                .runner
+                .as_ref()
+                .and_then(|runner| runner.mission_file_path())
+                .as_deref()
+                != check.mission.as_deref()
+            || self.runner.as_ref().map(|runner| runner.generation) != check.epoch
+        {
+            return;
+        }
         match checked {
-            Ok(rel) => {
-                if self.confirm_script_change(AfterConfirm::OpenPython(rel.clone()), window, cx) {
-                    self.show_python_file(rel, cx);
-                }
+            Ok((file, rel)) if check.workspace.join(&rel) == file => {
+                self.open_script_file(rel, window, cx);
             }
+            Ok(_) => {}
             Err(message) => self.set_notice(message, cx),
         }
+    }
+
+    /// The Edit control on a listed file. It opens the file in its own Script tab and leaves the
+    /// open mission as it is. A `.py` file opens the same way when it is chosen.
+    pub(crate) fn edit_listed_file(
+        &mut self,
+        rel: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !is_python_name(&rel) && !opens_in_script_tab(&rel) {
+            return;
+        }
+        let Some(folder) = self.files_folder() else {
+            return;
+        };
+        self.open_listed_tab(folder.join(rel), window, cx);
     }
 
     fn open_checked_file(

@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use gpui_kit::{App, Context};
+use gpui_kit::Context;
 use ui::components::CompletionSource;
 
 use super::ScriptPane;
@@ -23,11 +23,6 @@ impl ScriptPane {
         self.source
             .as_ref()
             .is_some_and(|source| is_python_path(&source.path))
-    }
-
-    /// True when the pane holds a `.py` file with unsaved text. A mission write must not replace it.
-    pub(crate) fn holds_python_edits(&self, cx: &App) -> bool {
-        self.shows_python() && self.blocks_change(cx)
     }
 
     /// Gives the editor the open mission's completion names. A `.py` file gets none.
