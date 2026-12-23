@@ -26,6 +26,8 @@ use crate::{
         question_card::QuestionCard,
         question_model::QuestionRequest,
         safe_text::{EscapedText, escape_visible_text, wrap_text_columns},
+        thinking_menu::ThinkingMenu,
+        thinking_row::ThinkingRow,
         tool_call_row::ToolCallRow,
     },
     tokens::{
@@ -55,6 +57,7 @@ pub(crate) type CloseCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub(crate) struct AgentHeaderProps<'a> {
     pub mode_menu: &'a Entity<ModeMenu>,
+    pub thinking_menu: &'a Entity<ThinkingMenu>,
     pub settings_focus: &'a gpui_kit::FocusHandle,
     pub overlay: bool,
     pub on_open_settings: Option<CloseCallback>,
@@ -72,6 +75,7 @@ pub(crate) fn render_agent_header(props: AgentHeaderProps<'_>, cx: &App) -> gpui
         .items_center()
         .gap(px(SPACE_1))
         .child(props.mode_menu.clone())
+        .child(props.thinking_menu.clone())
         .children(settings_btn)
         .children(close_btn)
         .into_any_element();
@@ -158,6 +162,8 @@ pub enum AgentConversationRow {
         escaped: EscapedText,
         wrapped_lines: Vec<String>,
     },
+    /// Streamed reasoning. The row toggles its own text.
+    Thinking(Entity<ThinkingRow>),
     ToolCall(Entity<ToolCallRow>),
     Approval(Entity<ApprovalCard>),
     /// The card is built on the first render after the rows change, since it needs a window.
@@ -439,6 +445,7 @@ pub(crate) fn render_conversation_row(
             wrapped_lines,
             ..
         } => render_agent_text_row(id, escaped, wrapped_lines, theme).into_any_element(),
+        AgentConversationRow::Thinking(entity) => entity.clone().into_any_element(),
         AgentConversationRow::ToolCall(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Approval(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Question {

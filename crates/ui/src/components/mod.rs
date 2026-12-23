@@ -3,6 +3,7 @@
 mod agent_conversation_model;
 mod agent_model;
 mod agent_panel;
+mod agent_panel_items;
 mod agent_panel_question;
 mod agent_panel_rows;
 mod approval_card;
@@ -61,6 +62,9 @@ mod script_editor;
 mod script_editor_model;
 #[cfg(test)]
 mod script_editor_model_tests;
+mod thinking_effort;
+mod thinking_menu;
+mod thinking_row;
 mod tool_call_row;
 
 pub use agent_conversation_model::{
@@ -157,4 +161,7 @@ pub use script_editor_model::{
     CompletionSource, DiagnosticList, DiagnosticSeverity, ScriptDiagnostic, ScriptSyncState,
     TextEdit, change_indent, find_next, line_offset, line_start, replace_all, toggle_comment,
 };
+pub use thinking_effort::ThinkingEffort;
+pub use thinking_menu::{ThinkingMenu, ThinkingMenuEvent};
+pub use thinking_row::{MAX_THINKING_CHARS, ThinkingRow, ThinkingRowEvent, push_thinking_text};
 pub use tool_call_row::ToolCallRow;

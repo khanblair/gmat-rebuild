@@ -20,22 +20,19 @@ use gpui_kit::{
 use crate::{
     components::{
         agent_conversation_model::{
-            AgentConversationState, AgentTurnState, ConversationItem, ModeMenuEvent, PermissionMode,
+            AgentConversationState, AgentTurnState, ModeMenuEvent, PermissionMode,
         },
-        agent_model::{
-            AgentEntry, AgentPanelEvent, AgentPanelState, ApprovalCardEvent, ToolCallRowEvent,
-        },
+        agent_model::{AgentPanelEvent, AgentPanelState},
         agent_panel_question::{fill_question_cards, question_cards_in},
         agent_panel_rows::{
             AgentConversationRow, AgentEntryView, AgentHeaderProps, CloseCallback,
-            agent_close_tooltip, escape_and_wrap, prepare_agent_text, prepare_end_line,
-            prepare_user_message, render_agent_header, render_composer_frame,
+            agent_close_tooltip, escape_and_wrap, render_agent_header, render_composer_frame,
             render_conversation_row, render_empty_state, render_turn_state_bar,
         },
-        approval_card::ApprovalCard,
         mode_menu::ModeMenu,
         question_card::QuestionCard,
-        tool_call_row::ToolCallRow,
+        thinking_effort::ThinkingEffort,
+        thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
     },
     tokens::TYPE_DENSE_SIZE,
 };
@@ -43,10 +40,11 @@ use crate::{
 /// Conversation view with virtualized tail-following list, header `ModeMenu`, and composer.
 pub struct AgentPanel {
     mode_menu: Entity<ModeMenu>,
+    thinking_menu: Entity<ThinkingMenu>,
     turn_state: AgentTurnState,
-    rows: Vec<AgentConversationRow>,
-    entry_views: Vec<AgentEntryView>,
-    scroller_state: Entity<MessageScrollerState>,
+    pub(super) rows: Vec<AgentConversationRow>,
+    pub(super) entry_views: Vec<AgentEntryView>,
+    pub(super) scroller_state: Entity<MessageScrollerState>,
     input_state: Entity<TextareaState>,
     panel_focus: FocusHandle,
     send_focus: FocusHandle,
@@ -58,7 +56,7 @@ pub struct AgentPanel {
     on_close: Option<CloseCallback>,
     on_open_settings: Option<CloseCallback>,
     _subs: Vec<Subscription>,
-    row_subs: Vec<Subscription>,
+    pub(super) row_subs: Vec<Subscription>,
 }
 
 impl EventEmitter<AgentPanelEvent> for AgentPanel {}
@@ -66,6 +64,7 @@ impl EventEmitter<AgentPanelEvent> for AgentPanel {}
 impl AgentPanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mode_menu = cx.new(|cx| ModeMenu::new(PermissionMode::default(), cx));
+        let thinking_menu = cx.new(|cx| ThinkingMenu::new(ThinkingEffort::default(), cx));
         let scroller_state = cx.new(|cx| MessageScrollerState::new(0, cx));
         let input_state = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -77,6 +76,10 @@ impl AgentPanel {
         let mode_sub = cx.subscribe(&mode_menu, |_, _, event, cx| {
             let ModeMenuEvent::Changed(mode) = *event;
             cx.emit(AgentPanelEvent::ModeChanged { mode });
+        });
+        let thinking_sub = cx.subscribe(&thinking_menu, |_, _, event, cx| {
+            let ThinkingMenuEvent::Changed(effort) = *event;
+            cx.emit(AgentPanelEvent::ThinkingEffortChanged { effort });
         });
         let input_sub =
             cx.subscribe_in(
@@ -93,6 +96,7 @@ impl AgentPanel {
 
         Self {
             mode_menu,
+            thinking_menu,
             turn_state: AgentTurnState::Idle,
             rows: Vec::new(),
             entry_views: Vec::new(),
@@ -107,7 +111,7 @@ impl AgentPanel {
             overlay: false,
             on_close: None,
             on_open_settings: None,
-            _subs: vec![mode_sub, input_sub],
+            _subs: vec![mode_sub, thinking_sub, input_sub],
             row_subs: Vec::new(),
         }
     }
@@ -155,6 +159,21 @@ impl AgentPanel {
 
     pub fn mode(&self, cx: &App) -> PermissionMode {
         self.mode_menu.read(cx).mode()
+    }
+
+    pub fn thinking_menu(&self) -> &Entity<ThinkingMenu> {
+        &self.thinking_menu
+    }
+
+    /// Shows the saved thinking effort and the model's note in the menu, without emitting a change.
+    pub fn set_thinking_effort(
+        &mut self,
+        effort: ThinkingEffort,
+        note: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.thinking_menu
+            .update(cx, |menu, cx| menu.set_state(effort, note, cx));
     }
 
     pub fn turn_state(&self) -> AgentTurnState {
@@ -307,75 +326,6 @@ impl AgentPanel {
         cx.notify();
     }
 
-    fn push_entry(&mut self, entry: AgentEntry, cx: &mut Context<Self>) {
-        match entry {
-            AgentEntry::ToolCall(item) => {
-                self.push_conversation_item(ConversationItem::ToolCall(item), cx)
-            }
-            AgentEntry::Approval(request) => {
-                self.push_conversation_item(ConversationItem::Approval(request), cx)
-            }
-        }
-    }
-
-    fn push_tool_call(
-        &mut self,
-        item: crate::components::agent_model::ToolCallItem,
-        cx: &mut Context<Self>,
-    ) {
-        let row_ix = self.rows.len();
-        let row = cx.new(|cx| ToolCallRow::new(item, cx));
-        let scroller = self.scroller_state.clone();
-        let sub = cx.subscribe(&row, move |_, _, event, cx| {
-            let ToolCallRowEvent::ToggleExpanded { id } = event;
-            scroller.update(cx, |s, cx| s.remeasure_items(row_ix..row_ix + 1, cx));
-            cx.emit(AgentPanelEvent::ToggleToolCall { id: id.clone() });
-        });
-        self.rows.push(AgentConversationRow::ToolCall(row.clone()));
-        self.entry_views.push(AgentEntryView::ToolCall(row));
-        self.row_subs.push(sub);
-    }
-
-    fn push_approval(
-        &mut self,
-        request: crate::components::agent_model::ApprovalRequest,
-        cx: &mut Context<Self>,
-    ) {
-        let card = cx.new(|cx| ApprovalCard::new(request, cx));
-        let sub = cx.subscribe(&card, |_, _, event, cx| {
-            let ApprovalCardEvent::Decision { id, decision } = event;
-            cx.emit(AgentPanelEvent::ApprovalAction {
-                id: id.clone(),
-                decision: *decision,
-            });
-        });
-        self.rows.push(AgentConversationRow::Approval(card.clone()));
-        self.entry_views.push(AgentEntryView::Approval(card));
-        self.row_subs.push(sub);
-    }
-
-    fn push_conversation_item(&mut self, item: ConversationItem, cx: &mut Context<Self>) {
-        match item {
-            ConversationItem::UserMessage { id, text } => {
-                self.rows.push(prepare_user_message(id, text));
-            }
-            ConversationItem::AgentText { id, text } => {
-                self.rows.push(prepare_agent_text(id, text));
-            }
-            ConversationItem::ToolCall(item) => self.push_tool_call(item, cx),
-            ConversationItem::Approval(request) => self.push_approval(request, cx),
-            ConversationItem::Question(request) => {
-                self.rows.push(AgentConversationRow::Question {
-                    request,
-                    card: None,
-                });
-            }
-            ConversationItem::EndLine { kind, detail } => {
-                self.rows.push(prepare_end_line(kind, detail));
-            }
-        }
-    }
-
     fn render_body(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         if self.rows.is_empty() {
             return render_empty_state(cx).into_any_element();
@@ -460,6 +410,7 @@ impl Render for AgentPanel {
         let header = render_agent_header(
             AgentHeaderProps {
                 mode_menu: &self.mode_menu,
+                thinking_menu: &self.thinking_menu,
                 settings_focus: &self.settings_focus,
                 overlay: self.overlay,
                 on_open_settings: self.on_open_settings.clone(),

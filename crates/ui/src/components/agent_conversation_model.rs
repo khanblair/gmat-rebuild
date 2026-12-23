@@ -181,6 +181,11 @@ pub enum ConversationItem {
         id: String,
         text: String,
     },
+    /// Reasoning the model streamed, shown as a collapsed "Thinking" row.
+    Thinking {
+        id: String,
+        text: String,
+    },
     ToolCall(ToolCallItem),
     Approval(ApprovalRequest),
     /// A question card. Its status says whether it still takes answers.

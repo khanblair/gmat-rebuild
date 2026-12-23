@@ -340,6 +340,10 @@ pub enum AgentPanelEvent {
     ModeChanged {
         mode: PermissionMode,
     },
+    /// The user picked a thinking effort. It applies from the next turn.
+    ThinkingEffortChanged {
+        effort: crate::components::thinking_effort::ThinkingEffort,
+    },
 }
 
 #[cfg(test)]
