@@ -46,7 +46,8 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-08 | Haiku, lead | Done | `tests/parity/tolerances.json`, measured from the baseline, with a reason per type and per sensitive sample; reviewed twice |
-| P7-01 | Haiku, lead | Partly done | Our build against stock over all 162 samples: all match within tolerance except 5 that need Python and 3 whose unstored files were compared by hand (`tests/parity/baseline/README.md`). Open: Python, x86_64 pass of our build |
+| P5-03 | Haiku, lead | Partly done | The build includes the Python and external force model plugins for an installed Python; the Python samples match stock. Open: the app does not yet name a missing Python |
+| P7-01 | Haiku, lead | Partly done | Our arm64 build matches stock on all 162 samples within tolerance; 15 noisy ones are not judged on numbers, 3 checked by hand (`tests/parity/baseline/README.md`). Open: x86_64 pass of our build |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
 | P0-13 | agy (Gemini), lead | Partly done | Tool loop passes on all five against mock servers; live calls are the owner's (spend) |
@@ -65,7 +66,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-12 | Codex, lead | Done | `app-cli run` works under the sandbox; tests and a live run of two missions pass |
 | P1-13 | Haiku, lead | Done | Our four OpenFrames types load, run, save and reload; reviewed and fixed; 57 of 76 and 79 of 98 samples load, the rest need plugins not in this build |
 | P2-01, P2-03 | Haiku, Codex, lead | Partly done | XY and 3D views show in the window and follow a run; bodies are drawn as textured spheres. Open: the owner checks the screen |
-| P2-05 | Haiku | Partly done | Agent tools `view_open`, `view_arrange` and `view_snapshot` exist. Open: the window does not answer them yet |
+| P2-05 | Haiku | Done | The agent opens a plot and reads its real values through `view_open`, `view_arrange` and `view_snapshot`, proven by a window test. Open: the owner checks the screen |
 | P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. The host streams ground track and data display plots and the window shows them, proven live; satellites are numbered, not named. Open: the owner checks the screen, match against stock GMAT |
 | P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Open: the engine sends no default values, so unset fields show empty; the owner checks the screen |
 | P3-04 | Haiku | Partly done | `help.search` and a help panel over GMAT's own help pages; opens from the toolbar, F1, and resource and command panels. Open: other panels have no help button; the owner checks the screen |
@@ -96,6 +97,7 @@ Given by the owner on 2026-12-22:
 
 - P0-12: look at the 3D view spike (`cargo run --release` in `spikes/gpui-view`). Drag to rotate, scroll to zoom. Throwaway code: only smoothness and feel matter.
 - P1-04, P1-05, P1-06: the main window (`cargo run -p app-desktop -- <mission.script>`, with `GMAT_HOST` and `GMAT_ENGINE` set): look, light and dark, resizing and keyboard use; open, edit, save and run a mission; open a report from Output; the Messages panel, agent panel, mode menu and provider settings. Other panels hold placeholders. Also: the agent question card, solver progress above Messages, ground track and data display plots.
+- P2-05, P3-04: help (toolbar, F1, the panel Help buttons), and ask the agent to open a plot and describe it: panels must not jump or take focus from what you type.
 
 ## Open questions
 
@@ -103,7 +105,6 @@ Given by the owner on 2026-12-22:
 | --- | --- | --- | --- | --- |
 | Q1 | Product name (`gmat-rebuild` is a working name) | Owner | 2026-12-22 | Open |
 | Q3 | Provider layer: `genai` or separate clients | Maintainer | 2026-12-22 | Open, spike D |
-| Q5 | Stock plugins with no public source (OpenFrames, proprietary ones): which scripts need them, and do OrbitView scripts load without them | Maintainer | 2026-12-22 | Answered in [gmat-parity.md](scope/gmat-parity.md): OpenFrames scripts need our own resources (Q16); OrbitView scripts load |
 | Q7 | Must G3 pass on every provider, or only the default model (proposed) | Owner | 2026-12-22 | Open |
 | Q8 | What the phone may do (assumed list in [mobile.md](mobile.md)) | Owner | 2026-12-22 | Open, v2 |
 | Q9 | Does the agent get a shell tool in v1 (planned as `external`, always asks) | Owner | 2026-12-22 | Open |
@@ -145,6 +146,5 @@ Answered questions: [archive/questions.md](archive/questions.md).
 
 ## Notes for later
 
-- Checked on 2026-12-22 (`codex` 0.179.0, `agy` 1.6.1): both read `AGENTS.md` and refuse writes outside the work folder. Codex's sandbox has no network. `agy` with an allowed shell command does reach the network. `cargo build` works in both for a crate with no dependencies.
 - Yukon gave a worse lunar flyby answer than NASA's printed VF13ad one (-0.1446 against -0.0915 km/s). Its own step 5 reached -0.0878 under one more limit, so test starting guesses and tighter settings, then IPOPT, before building the stand-ins (P5-04).
 - GMAT-Qt and GMAT-mcp cover parts of this idea; read their code before P1.

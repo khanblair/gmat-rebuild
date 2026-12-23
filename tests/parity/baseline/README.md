@@ -31,17 +31,15 @@ GitHub `macos-26` runner. Sample files and GMAT are NASA's, under Apache 2.0.
 ## Our build against the record
 
 Measured on 2026-12-23, arm64 against `arm64-1`, with `--strip-openframes` and
-the tolerances, over all 162 samples. Every sample matches except these eight:
+the tolerances, over all 162 samples. Every sample matches, except three that
+differ only in the checksum of a file whose numbers the record does not keep.
+Compared with the stock files by hand: `Ex_TLE_Propagation` and
+`Ex_SGP4ToHighFidelity` agree to a relative difference of 7e-12, and
+`Ex_Simulate_And_Estimate_OEMPropagator` differs only in creation dates.
 
-- Five need Python, which our build does not include yet: both external force
-  model samples, `Ex_IOD`, `Ex_PythonInterface` and
-  `Ex_DynamicDisplay_QuaternionPropagation`.
-- Three differ only in the checksum of a file whose numbers the record does not
-  keep. Compared with the stock files by hand: `Ex_TLE_Propagation` and
-  `Ex_SGP4ToHighFidelity` agree to a relative difference of 7e-12, and
-  `Ex_Simulate_And_Estimate_OEMPropagator` differs only in creation dates.
-
-The fifteen noisy samples are not judged on numbers.
+The fifteen noisy samples are not judged on numbers. The five samples that need
+Python match since the build includes it (Homebrew Python 3.14); two of them end
+in a run error, as they do in stock.
 
 ## Tolerances
 

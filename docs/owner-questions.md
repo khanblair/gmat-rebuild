@@ -20,6 +20,7 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | A5 | Please confirm that GMAT's Apache 2.0 licence also covers the data files shipped with it. | The notices file lists them under it. |
 | A6 | Command categories in the mission tree filter are grouped by us (Propagation, Maneuver, Targeting, Control, Assignment, Output, Other). Should they follow GMAT's own menu groups instead? | Our grouping stays. |
 | A7 | "Allow edits for this session" covers everything one caller (the agent, or an outside MCP client) edits, and the list shows one row per caller. Should allowing be per action instead? | Per caller stays, as it was built. |
+| A8 | May we install NumPy for the Homebrew Python (`python3.13 -m pip install numpy`, or `brew install numpy`)? The `Ex_IOD` sample needs it (it ends in a run error in the stock record too). | That sample stays failing; the other Python samples do not need it. |
 
 ## Things only you can do
 
