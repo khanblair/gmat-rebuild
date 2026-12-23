@@ -197,11 +197,19 @@ pub fn run_save(storage: &ProviderStorage, request: SaveRequest) -> ProviderOutc
     {
         return failed(storage, provider, err.to_string());
     }
+    // Saving the form keeps the thinking effort the user already chose.
+    let thinking_effort = doc
+        .providers
+        .iter()
+        .find(|item| item.id == id)
+        .map(|item| item.thinking_effort)
+        .unwrap_or_default();
     let saved = SavedProvider {
         id: id.to_owned(),
         kind: api_kind(provider),
         base_url: request.base_url.clone(),
         default_model: request.model.clone(),
+        thinking_effort,
     };
     match doc.providers.iter_mut().find(|item| item.id == id) {
         Some(slot) => *slot = saved,
@@ -299,4 +307,48 @@ pub fn run_test(
         },
         Err(err) => failed(storage, provider, err.cause),
     }
+}
+
+/// The thinking effort saved for the selected provider, and why the model takes none (if so).
+/// `Default` and no note when nothing is saved. Blocking: call it off the interface thread.
+pub fn load_thinking_effort(
+    storage: &ProviderStorage,
+) -> (providers::ThinkingEffort, Option<&'static str>) {
+    let Ok(doc) = storage.settings.load() else {
+        return (providers::ThinkingEffort::Default, None);
+    };
+    let Some(saved) = doc
+        .selected
+        .as_ref()
+        .and_then(|selected| doc.providers.iter().find(|item| &item.id == selected))
+    else {
+        return (providers::ThinkingEffort::Default, None);
+    };
+    let note = match providers::effort_support(saved.kind, &saved.default_model) {
+        providers::EffortSupport::Supported => None,
+        providers::EffortSupport::NoControl(reason) => Some(reason),
+    };
+    (saved.thinking_effort, note)
+}
+
+/// Saves the thinking effort on the selected provider. The key and the other fields are kept.
+/// Blocking: call it off the interface thread.
+pub fn save_thinking_effort(
+    storage: &ProviderStorage,
+    effort: providers::ThinkingEffort,
+) -> Result<(), String> {
+    let mut doc = storage.settings.load().map_err(|err| not_loaded(&err))?;
+    let Some(selected) = doc.selected.clone() else {
+        return Err(
+            "No provider is selected. Open Settings, choose a provider and save it.".into(),
+        );
+    };
+    let Some(saved) = doc.providers.iter_mut().find(|item| item.id == selected) else {
+        return Err("The selected provider is not saved. Open Settings and save it again.".into());
+    };
+    saved.thinking_effort = effort;
+    storage
+        .settings
+        .save(&doc)
+        .map_err(|err| format!("The thinking effort could not be saved: {err}."))
 }

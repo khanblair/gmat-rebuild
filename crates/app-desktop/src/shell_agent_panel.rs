@@ -11,6 +11,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<AgentPanel> {
+        Self::schedule_thinking_load(cx);
         let agent_panel = cx.new(|cx| AgentPanel::new(window, cx));
         let shell_weak = cx.entity().downgrade();
         let settings_weak = cx.entity().downgrade();

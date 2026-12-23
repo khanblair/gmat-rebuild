@@ -23,6 +23,7 @@ use ui::components::{
 };
 
 mod question;
+mod thinking;
 
 use crate::{
     agent_chat::{PendingApproval, core_mode},
@@ -82,6 +83,9 @@ impl MainWindow {
             AgentPanelEvent::SendMessage { text } => self.agent_send(text.clone(), cx),
             AgentPanelEvent::StopTurn => self.agent_stop(cx),
             AgentPanelEvent::ModeChanged { mode } => self.agent_set_mode(*mode, cx),
+            AgentPanelEvent::ThinkingEffortChanged { effort } => {
+                self.agent_set_thinking_effort(*effort, cx);
+            }
             AgentPanelEvent::ApprovalAction { id, decision } => {
                 self.agent_answer(id, *decision, cx);
             }
@@ -123,6 +127,7 @@ impl MainWindow {
         }
         self.agent.begin_turn(&text);
         self.agent_render(cx);
+        self.agent_load_thinking_effort(cx);
 
         let mut messages = self.agent.history.clone();
         if messages.is_empty() {

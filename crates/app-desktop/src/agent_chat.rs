@@ -15,7 +15,8 @@ use providers::Message;
 use ui::components::{
     AgentConversationState, AgentTurnState, ApprovalDecision, ApprovalRequest, ApprovalState,
     ConversationItem, DiffContent, PermissionMode, QuestionAnswer, QuestionOption, QuestionRequest,
-    QuestionStatus, RiskClass, ToolCallItem, ToolCallState, TurnEnd,
+    QuestionStatus, RiskClass, ThinkingEffort, ToolCallItem, ToolCallState, TurnEnd,
+    push_thinking_text,
 };
 
 /// Lines shown from a pre-run check finding, so the card stays short.
@@ -119,6 +120,7 @@ impl AgentChat {
         match event {
             SessionEvent::StateChanged(state) => self.set_state(state),
             SessionEvent::TextDelta(delta) => self.push_text(&delta),
+            SessionEvent::ReasoningDelta(delta) => self.push_thinking(&delta),
             SessionEvent::ToolStarted {
                 id,
                 name,
@@ -272,6 +274,19 @@ impl AgentChat {
         });
     }
 
+    /// Adds streamed reasoning to the trailing thinking row. It is display only: it is not
+    /// added to the history, so it is never sent back to a provider.
+    fn push_thinking(&mut self, delta: &str) {
+        if let Some(ConversationItem::Thinking { text, .. }) = self.items.last_mut() {
+            push_thinking_text(text, delta);
+            return;
+        }
+        let id = self.fresh_id("thinking");
+        let mut text = String::new();
+        push_thinking_text(&mut text, delta);
+        self.items.push(ConversationItem::Thinking { id, text });
+    }
+
     fn finish_tool(&mut self, id: &str, is_error: bool, content: String) {
         let state = if is_error {
             ToolCallState::Failed
@@ -329,6 +344,26 @@ pub fn panel_risk(risk: AppRisk) -> RiskClass {
         AppRisk::Edit => RiskClass::Edit,
         AppRisk::External => RiskClass::External,
         AppRisk::Forbidden => RiskClass::Forbidden,
+    }
+}
+
+/// Maps the panel's thinking choice to the provider's choice.
+pub fn core_thinking(effort: ThinkingEffort) -> providers::ThinkingEffort {
+    match effort {
+        ThinkingEffort::Default => providers::ThinkingEffort::Default,
+        ThinkingEffort::Low => providers::ThinkingEffort::Low,
+        ThinkingEffort::Medium => providers::ThinkingEffort::Medium,
+        ThinkingEffort::High => providers::ThinkingEffort::High,
+    }
+}
+
+/// Maps the provider's thinking choice to the panel's choice.
+pub fn panel_thinking(effort: providers::ThinkingEffort) -> ThinkingEffort {
+    match effort {
+        providers::ThinkingEffort::Default => ThinkingEffort::Default,
+        providers::ThinkingEffort::Low => ThinkingEffort::Low,
+        providers::ThinkingEffort::Medium => ThinkingEffort::Medium,
+        providers::ThinkingEffort::High => ThinkingEffort::High,
     }
 }
 

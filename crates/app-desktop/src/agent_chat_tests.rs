@@ -247,3 +247,39 @@ fn ending_the_turn_expires_an_open_question() {
     };
     assert!(!chat.answer_question("q3", &answer));
 }
+
+fn thinking_texts(chat: &AgentChat) -> Vec<String> {
+    chat.items
+        .iter()
+        .filter_map(|item| match item {
+            ConversationItem::Thinking { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn reasoning_streams_into_one_row_and_stays_out_of_history() {
+    let mut chat = AgentChat::new();
+    chat.begin_turn("plan a transfer");
+    chat.apply(SessionEvent::ReasoningDelta("Check ".into()));
+    chat.apply(SessionEvent::ReasoningDelta("Hohmann.".into()));
+    chat.apply(SessionEvent::TextDelta("Done.".into()));
+
+    assert_eq!(thinking_texts(&chat), vec!["Check Hohmann.".to_owned()]);
+    // Only the user's message is in the history. Reasoning is never sent back.
+    assert!(chat.history.is_empty());
+}
+
+#[test]
+fn reasoning_text_is_bounded_in_the_row() {
+    let mut chat = AgentChat::new();
+    chat.begin_turn("long");
+    let long = "x".repeat(ui::components::MAX_THINKING_CHARS + 500);
+    chat.apply(SessionEvent::ReasoningDelta(long));
+    chat.apply(SessionEvent::ReasoningDelta("more".into()));
+    let texts = thinking_texts(&chat);
+    assert_eq!(texts.len(), 1);
+    assert!(texts[0].chars().count() <= ui::components::MAX_THINKING_CHARS + 40);
+    assert!(texts[0].ends_with("[more reasoning not shown]"));
+}
