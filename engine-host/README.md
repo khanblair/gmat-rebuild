@@ -15,7 +15,7 @@ sh scripts/test-engine-host build/engine
 The executable is `build/engine-host/engine-host`. Its command line is:
 
 ```text
-engine-host <engine-folder> <script-path> <socket-fd> <output-folder> [gmat-data-folder]
+engine-host <engine-folder> <script-path> <socket-fd> <output-folder> [gmat-data-folder] [gmat-samples-folder]
 ```
 
 The output folder receives GMAT's log and any mission output. The host's
@@ -28,6 +28,15 @@ R2026a install. When it is given, the startup file points `DATA_PATH` and
 `FILE_UPDATE_PATH` at it. Without it, the engine folder's own data is used
 (development). The app's run sandbox lets the host read this folder and never
 write it. The folder must exist, or the host refuses to start.
+
+GMAT also opens some files as `../data/...` and `../samples/...` from its
+working folder. So with a data folder, the host works from `.engine-paths/bin`
+in the output folder, where `data` and `samples` link to the install. The
+optional `gmat-samples-folder` is the install's `samples` folder.
+
+On macOS, GMAT cuts a path at its last `.app`. An engine inside an app bundle
+is therefore reached through the link `.engine-paths/engine` in the output
+folder, or GmatFunction files are not found.
 
 The measured stop delay belongs to GMAT's polling behavior. In the included
 fixtures, each still active after 5 seconds without stop, it was 13.6 ms in

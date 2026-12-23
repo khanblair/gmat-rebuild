@@ -72,11 +72,13 @@ EngineHost::EngineHost(const std::string& engine_directory,
                        const std::string& script_path,
                        const std::string& output_directory,
                        Channel& channel,
-                       const std::string& data_directory)
+                       const std::string& data_directory,
+                       const std::string& samples_directory)
    : engine_directory_(engine_directory),
      script_path_(script_path),
      output_directory_(output_directory),
      data_directory_(data_directory),
+     samples_directory_(samples_directory),
      channel_(channel),
      receiver_(output_directory_, [this](const std::string& message) {
         channel_.send(FrameType::Log, "{" + json_string("text", message) + "}");
@@ -98,7 +100,7 @@ EngineHost::~EngineHost()
 
 bool EngineHost::write_startup_file(const std::string& path)
 {
-   std::ifstream input(engine_directory_ + "/bin/gmat_startup_file.txt");
+   std::ifstream input(engine_root_ + "/bin/gmat_startup_file.txt");
    std::ofstream output(path);
    if (!input || !output)
       return false;
@@ -117,10 +119,10 @@ std::string EngineHost::startup_line(const std::string& line) const
    if (key.find("PLUGIN") == 0 && equals != std::string::npos) {
       const auto start = line.find_first_not_of(" \t", equals + 1);
       if (start != std::string::npos)
-         return "PLUGIN = " + (std::filesystem::path(engine_directory_ + "/bin") /
+         return "PLUGIN = " + (std::filesystem::path(engine_root_ + "/bin") /
                 line.substr(start)).lexically_normal().string();
    } else if (key.find("ROOT_PATH") == 0) {
-      return "ROOT_PATH = " + engine_directory_ + "/";
+      return "ROOT_PATH = " + engine_root_ + "/";
    } else if (key.find("OUTPUT_PATH") == 0) {
       return "OUTPUT_PATH = " + output_directory_ + "/";
    } else if (key.find("LOG_FILE") == 0) {
@@ -133,8 +135,45 @@ std::string EngineHost::startup_line(const std::string& line) const
    return line;
 }
 
+std::string EngineHost::link_in_output(const char* name, const std::string& target) const
+{
+   const std::filesystem::path links =
+      std::filesystem::path(output_directory_) / ".engine-paths";
+   std::error_code ignored;   // A missing link shows up as a failed chdir or a failed load.
+   std::filesystem::create_directories(links, ignored);
+   std::filesystem::create_directory_symlink(target, links / name, ignored);
+   return (links / name).string();
+}
+
+// On macOS, GMAT cuts a path at its last ".app", so an engine inside the app bundle loses its
+// GmatFunction files. A link in the run folder gives GMAT a path without one.
+std::string EngineHost::engine_path_for_gmat() const
+{
+   if (engine_directory_.find(".app/") == std::string::npos)
+      return engine_directory_;
+   return link_in_output("engine", engine_directory_);
+}
+
+// GMAT opens some files as "../data/..." and "../samples/..." from its working folder, past the
+// startup file. With the user's install, the host works from a folder in the run folder where
+// those two names link to the install. Without one, it works from the engine's own bin folder.
+std::string EngineHost::working_directory() const
+{
+   if (data_directory_.empty())
+      return engine_root_ + "/bin";
+   link_in_output("data", data_directory_);
+   if (!samples_directory_.empty())
+      link_in_output("samples", samples_directory_);
+   const std::filesystem::path bin =
+      std::filesystem::path(output_directory_) / ".engine-paths" / "bin";
+   std::error_code ignored;
+   std::filesystem::create_directories(bin, ignored);
+   return bin.string();
+}
+
 bool EngineHost::initialize()
 {
+   engine_root_ = engine_path_for_gmat();
    const std::string startup_file = output_directory_ + "/gmat_startup_file.txt";
    if (!write_startup_file(startup_file))
       return false;
@@ -145,8 +184,7 @@ bool EngineHost::initialize()
    if (stdout_fd != STDOUT_FILENO)
       ::close(stdout_fd);
 
-   const std::string engine_bin = engine_directory_ + "/bin";
-   if (::chdir(engine_bin.c_str()) != 0)
+   if (::chdir(working_directory().c_str()) != 0)
       return false;
 
    MessageInterface::SetMessageReceiver(&receiver_);

@@ -42,7 +42,8 @@ pub const SANDBOX_PROFILE: &str = "\
 (allow process-exec* (literal (param \"HOST\")))
 (deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\"))
 (allow file-read-data (subpath (param \"ENGINE\")) (subpath (param \"MISSION\")) (subpath (param \"RUN\")) (subpath (param \"HOSTDIR\")))
-(allow file-read-data (subpath (param \"DATA\")))";
+(allow file-read-data (subpath (param \"DATA\")))
+(allow file-read-data (subpath (param \"SAMPLES\")))";
 
 /// Settings required to launch a run host process.
 #[derive(Debug, Clone)]
@@ -141,6 +142,7 @@ pub(crate) struct ResolvedPaths {
     pub(crate) mission_dir: PathBuf,
     pub(crate) run_dir: PathBuf,
     pub(crate) data_dir: Option<PathBuf>,
+    pub(crate) samples_dir: Option<PathBuf>,
 }
 
 /// Builds the host command line without spawning it or touching output logs.
@@ -176,6 +178,12 @@ pub(crate) fn resolve_paths(config: &LaunchConfig) -> Result<ResolvedPaths, Clie
         .as_deref()
         .map(checked_data_dir)
         .transpose()?;
+    let samples_dir = config
+        .data_dir
+        .as_deref()
+        .map(checked_samples_dir)
+        .transpose()?
+        .flatten();
     Ok(ResolvedPaths {
         host_binary,
         host_dir,
@@ -184,6 +192,7 @@ pub(crate) fn resolve_paths(config: &LaunchConfig) -> Result<ResolvedPaths, Clie
         mission_dir,
         run_dir,
         data_dir,
+        samples_dir,
     })
 }
 
@@ -202,6 +211,9 @@ pub(crate) fn command_for_paths(paths: &ResolvedPaths, sandbox: bool) -> Command
     if let Some(data_dir) = &paths.data_dir {
         command.arg(data_dir);
     }
+    if let Some(samples_dir) = &paths.samples_dir {
+        command.arg(samples_dir);
+    }
     command
         .current_dir(&paths.mission_dir)
         .env_clear()
@@ -212,6 +224,7 @@ pub(crate) fn command_for_paths(paths: &ResolvedPaths, sandbox: bool) -> Command
 fn sandbox_command(paths: &ResolvedPaths) -> Command {
     // Without a GMAT install the DATA rule names the engine folder, which is already readable.
     let data = paths.data_dir.as_ref().unwrap_or(&paths.engine_dir);
+    let samples = paths.samples_dir.as_ref().unwrap_or(data);
     let mut command = Command::new(SANDBOX_EXEC_PATH);
     command
         .arg("-p")
@@ -228,8 +241,40 @@ fn sandbox_command(paths: &ResolvedPaths) -> Command {
         .arg(define_param("HOSTDIR", &paths.host_dir))
         .arg("-D")
         .arg(define_param("DATA", data))
+        .arg("-D")
+        .arg(define_param("SAMPLES", samples))
         .arg(&paths.host_binary);
     command
+}
+
+/// The install's `samples` folder, next to its data folder. GMAT opens some files there by
+/// relative paths. None when the install has none. The same broad folders are refused.
+fn checked_samples_dir(data: &Path) -> Result<Option<PathBuf>, ClientError> {
+    let Some(given) = data.parent().map(|install| install.join("samples")) else {
+        return Ok(None);
+    };
+    if !given.is_dir() {
+        return Ok(None);
+    }
+    let samples = canonicalize(&given)?;
+    match broad_folder_refusal(&samples, home_folder().as_deref()) {
+        Some(reason) => Err(refused(&given, reason)),
+        None => Ok(Some(samples)),
+    }
+}
+
+fn home_folder() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .and_then(|home| fs::canonicalize(home).ok())
+}
+
+fn refused(path: &Path, reason: &'static str) -> ClientError {
+    ClientError::CanonicalizePath {
+        path: path.to_path_buf(),
+        source: io::Error::new(io::ErrorKind::InvalidInput, reason),
+    }
 }
 
 /// Resolves the GMAT data folder and refuses folders the sandbox must not open: system roots,
@@ -237,35 +282,36 @@ fn sandbox_command(paths: &ResolvedPaths) -> Command {
 /// engine's ephemeris and gravity data.
 fn checked_data_dir(given: &Path) -> Result<PathBuf, ClientError> {
     let data = canonicalize(given)?;
-    let home = std::env::var_os("HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .and_then(|home| fs::canonicalize(home).ok());
-    match data_dir_refusal(&data, home.as_deref()) {
-        Some(reason) => Err(ClientError::CanonicalizePath {
-            path: given.to_path_buf(),
-            source: io::Error::new(io::ErrorKind::InvalidInput, reason),
-        }),
+    match data_dir_refusal(&data, home_folder().as_deref()) {
+        Some(reason) => Err(refused(given, reason)),
         None => Ok(data),
     }
 }
 
 /// The reason a resolved data folder is refused, or None when it may be read.
 pub(crate) fn data_dir_refusal(data: &Path, home: Option<&Path>) -> Option<&'static str> {
-    if data.to_string_lossy().chars().any(char::is_control) {
+    if let Some(reason) = broad_folder_refusal(data, home) {
+        return Some(reason);
+    }
+    if !data.join("planetary_ephem").is_dir() || !data.join("gravity").is_dir() {
+        return Some("the GMAT data folder needs planetary_ephem and gravity inside it");
+    }
+    None
+}
+
+/// Why a resolved folder of the install is too broad to open to the host.
+fn broad_folder_refusal(folder: &Path, home: Option<&Path>) -> Option<&'static str> {
+    if folder.to_string_lossy().chars().any(char::is_control) {
         return Some("the GMAT data folder name contains a control character");
     }
     if ["/", "/Users", "/Volumes"]
         .iter()
-        .any(|root| data == Path::new(root))
+        .any(|root| folder == Path::new(root))
     {
         return Some("the GMAT data folder cannot be a system folder");
     }
-    if home.is_some_and(|home| home.ancestors().any(|folder| folder == data)) {
+    if home.is_some_and(|home| home.ancestors().any(|parent| parent == folder)) {
         return Some("the GMAT data folder cannot be the home folder or one of its parents");
-    }
-    if !data.join("planetary_ephem").is_dir() || !data.join("gravity").is_dir() {
-        return Some("the GMAT data folder needs planetary_ephem and gravity inside it");
     }
     None
 }

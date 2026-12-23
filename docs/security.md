@@ -127,6 +127,7 @@ The app starts every run host under a macOS sandbox profile, applied with `sandb
 (deny file-read-data (subpath "/Users") (subpath "/Volumes"))
 (allow file-read-data (subpath (param "ENGINE")) (subpath (param "MISSION")) (subpath (param "RUN")) (subpath (param "HOSTDIR")))
 (allow file-read-data (subpath (param "DATA")))
+(allow file-read-data (subpath (param "SAMPLES")))
 ```
 
 Rules for the host:
@@ -135,6 +136,9 @@ Rules for the host:
 - Point `OUTPUT_PATH` and the log file into the run folder.
 - `HOSTDIR` is the folder of the host binary, which may be outside the engine folder. Runs started by `engine-client` complete with this profile.
 - `DATA` is the data folder of the user's own GMAT install, read only. It is refused when it is `/`, `/Users`, `/Volumes`, the home folder or a parent of it, when it has no `planetary_ephem` and `gravity` folders, or when its path holds a control character. Without an install it is the engine folder.
+- `SAMPLES` is the `samples` folder of the same install, read only, because GMAT opens some files there by relative paths. The same broad folders are refused. Without one it is `DATA`.
+- With an install, the host works from `.engine-paths/bin` inside the run folder, where `data` and `samples` link to the install. The links are read only for the host: writes are allowed under `RUN` only, and the sandbox checks the link's target.
+- An engine inside an app bundle is reached through `.engine-paths/engine` in the run folder, because GMAT cuts a path at its last `.app`.
 - A mission that needs a file outside its folder gets that folder added only after the pre-run check lists it and the user agrees.
 - GMAT only warns when an `#Include` file cannot be read ("include file ... was not found"), then runs without it and reports success. Treat that warning as a load failure.
 

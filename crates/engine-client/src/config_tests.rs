@@ -162,6 +162,35 @@ fn sandbox_defines_data_as_the_engine_folder_without_an_install() {
 }
 
 #[test]
+fn the_install_samples_folder_is_passed_to_the_host_and_may_be_read() {
+    let fx = fixture("samples");
+    let data = make_data(&fx.root, "data");
+    let samples = fx.root.join("samples");
+    fs::create_dir_all(&samples).expect("samples folder");
+    let samples = fs::canonicalize(&samples).expect("samples folder");
+
+    let plain = build_command(&config(&fx, false).with_data_dir(data.clone())).expect("command");
+    let args = arg_strings(&plain);
+    assert_eq!(args.len(), 6, "args: {args:?}");
+    assert_eq!(args[5], samples.to_string_lossy());
+
+    let sandboxed = build_command(&config(&fx, true).with_data_dir(data)).expect("command");
+    let wanted = format!("SAMPLES={}", samples.display());
+    assert!(
+        arg_strings(&sandboxed).contains(&wanted),
+        "missing {wanted}"
+    );
+}
+
+#[test]
+fn a_samples_link_to_a_system_folder_is_refused() {
+    let fx = fixture("samples-root");
+    let data = make_data(&fx.root, "data");
+    std::os::unix::fs::symlink("/", fx.root.join("samples")).expect("samples link");
+    assert!(build_command(&config(&fx, false).with_data_dir(data)).is_err());
+}
+
+#[test]
 fn sandbox_profile_lets_the_host_read_data_and_never_write_it() {
     let rules: Vec<&str> = SANDBOX_PROFILE
         .lines()

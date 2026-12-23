@@ -19,11 +19,13 @@ class EngineHost {
 public:
    // data_directory is the GMAT data folder of the user's install (`<gmat>/data`). When it is
    // empty, the startup file keeps the engine folder's own data (development).
+   // samples_directory is the install's samples folder, or empty.
    EngineHost(const std::string& engine_directory,
               const std::string& script_path,
               const std::string& output_directory,
               Channel& channel,
-              const std::string& data_directory = std::string());
+              const std::string& data_directory = std::string(),
+              const std::string& samples_directory = std::string());
    ~EngineHost();
 
    bool initialize();
@@ -50,12 +52,17 @@ private:
    void request_resume();
    bool write_startup_file(const std::string& path);
    std::string startup_line(const std::string& line) const;
+   std::string engine_path_for_gmat() const;
+   std::string working_directory() const;
+   std::string link_in_output(const char* name, const std::string& target) const;
    static std::vector<int> line_numbers(const std::string& text);
 
    std::string engine_directory_;
+   std::string engine_root_;   // engine_directory_, or a link to it. GMAT gets this one.
    std::string script_path_;
    std::string output_directory_;
    std::string data_directory_;
+   std::string samples_directory_;
    Channel& channel_;
    HostMessageReceiver receiver_;
    HostPlotReceiver plot_receiver_;

@@ -18,7 +18,7 @@ namespace {
 void usage(const char* program)
 {
    std::cerr << "usage: " << program
-             << " <engine-folder> <script-path> <socket-fd> <output-folder> [gmat-data-folder]\n";
+             << " <engine-folder> <script-path> <socket-fd> <output-folder> [gmat-data-folder] [gmat-samples-folder]\n";
 }
 
 // A control character in a path would add lines to the GMAT startup file.
@@ -75,7 +75,7 @@ void send_init_failure(Channel& channel, const std::string& message)
 
 int main(int argc, char** argv)
 {
-   if (argc != 5 && argc != 6) {
+   if (argc < 5 || argc > 7) {
       usage(argv[0]);
       return 2;
    }
@@ -99,7 +99,7 @@ int main(int argc, char** argv)
       const std::string output_folder = std::filesystem::absolute(argv[4]).string();
       std::filesystem::create_directories(output_folder);
       std::string data_folder;
-      if (argc == 6) {
+      if (argc >= 6) {
          data_folder = std::filesystem::absolute(argv[5]).string();
          if (has_control_character(data_folder)) {
             send_init_failure(channel, "GMAT data folder name contains a control character");
@@ -111,7 +111,11 @@ int main(int argc, char** argv)
          }
       }
 
-      EngineHost host(engine_folder, script_path, output_folder, channel, data_folder);
+      const std::string samples_folder =
+         argc == 7 ? std::filesystem::absolute(argv[6]).string() : std::string();
+
+      EngineHost host(engine_folder, script_path, output_folder, channel, data_folder,
+                      samples_folder);
       if (!host.initialize()) {
          send_init_failure(channel, {});
          return 1;
