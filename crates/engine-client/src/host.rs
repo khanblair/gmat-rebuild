@@ -104,8 +104,28 @@ pub struct RunHost {
 }
 
 impl RunHost {
-    /// Launches a run host and returns its control handle and event stream.
+    /// Launches a sandboxed run host and returns its control handle and event stream.
+    ///
+    /// Refuses with [`ClientError::SandboxDisabled`] when `config.sandbox` is false.
     pub fn spawn(config: &LaunchConfig) -> Result<(Self, Receiver<RunEvent>), ClientError> {
+        if !config.sandbox {
+            return Err(ClientError::SandboxDisabled);
+        }
+        Self::spawn_launch(config)
+    }
+
+    /// Launches a run host without the sandbox, for tests that drive a fake host.
+    ///
+    /// Never call this from application code. The sandbox is what blocks an
+    /// untrusted script, so production launches must use [`RunHost::spawn`].
+    #[doc(hidden)]
+    pub fn spawn_unsandboxed_for_tests(
+        config: &LaunchConfig,
+    ) -> Result<(Self, Receiver<RunEvent>), ClientError> {
+        Self::spawn_launch(config)
+    }
+
+    fn spawn_launch(config: &LaunchConfig) -> Result<(Self, Receiver<RunEvent>), ClientError> {
         fs::create_dir_all(&config.run_dir).map_err(|source| ClientError::RunDir {
             path: config.run_dir.clone(),
             source,

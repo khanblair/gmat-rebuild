@@ -46,6 +46,9 @@ pub enum ClientError {
     #[error("failed to start host process: {0}")]
     Spawn(#[source] io::Error),
 
+    #[error("run host needs the sandbox, but the launch config turns it off")]
+    SandboxDisabled,
+
     #[error("host has already ended")]
     HostEnded,
 

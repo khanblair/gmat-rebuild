@@ -259,7 +259,7 @@ fn killing_real_sleep_child_emits_run_error_with_signal() {
     write_script(&wrapper, "#!/bin/sh\nexec /bin/sleep 30\n");
 
     let config = LaunchConfig::new(wrapper, engine_dir, script, run_dir, false);
-    let (host, rx) = RunHost::spawn(&config).unwrap();
+    let (host, rx) = RunHost::spawn_unsandboxed_for_tests(&config).unwrap();
     let pid = host.pid().expect("child pid should exist");
 
     let kill_status = Command::new("/bin/kill")
@@ -287,7 +287,7 @@ fn stop_timeout_kills_unresponsive_child() {
 
     let config = LaunchConfig::new(wrapper, engine_dir, script, run_dir, false)
         .with_stop_timeout(Duration::from_millis(150));
-    let (host, rx) = RunHost::spawn(&config).unwrap();
+    let (host, rx) = RunHost::spawn_unsandboxed_for_tests(&config).unwrap();
 
     host.stop().unwrap();
     let events = collect_events(rx);
@@ -309,7 +309,7 @@ fn non_reading_host_times_out_send_and_stop_still_arms_watchdog() {
     let config = LaunchConfig::new(wrapper, engine_dir, script, run_dir, false)
         .with_write_timeout(Duration::from_millis(50))
         .with_stop_timeout(Duration::from_millis(120));
-    let (host, rx) = RunHost::spawn(&config).unwrap();
+    let (host, rx) = RunHost::spawn_unsandboxed_for_tests(&config).unwrap();
     let pid = host.pid().expect("child pid should exist");
 
     // Fill the socket send buffer until write_timeout triggers SendFailed.
@@ -351,7 +351,7 @@ fn output_log_replaces_planted_symlink_without_touching_target() {
     write_script(&wrapper, "#!/bin/sh\n/usr/bin/env\necho stderr-line >&2\n");
 
     let config = LaunchConfig::new(wrapper, engine_dir, script, run_dir.clone(), false);
-    let (_host, rx) = RunHost::spawn(&config).unwrap();
+    let (_host, rx) = RunHost::spawn_unsandboxed_for_tests(&config).unwrap();
     let events = collect_events(rx);
     assert!(matches!(events.last(), Some(RunEvent::Ended(_))));
 
@@ -383,7 +383,7 @@ fn drop_shuts_connection_flushes_output_and_reaps_without_blocking() {
 
     let config = LaunchConfig::new(wrapper, engine_dir, script, run_dir.clone(), false)
         .with_exit_grace_period(Duration::from_secs(2));
-    let (host, rx) = RunHost::spawn(&config).unwrap();
+    let (host, rx) = RunHost::spawn_unsandboxed_for_tests(&config).unwrap();
     let pid = host.pid().expect("child pid should exist");
 
     let start = Instant::now();
@@ -407,7 +407,7 @@ fn drop_reaps_unresponsive_child_after_grace_period() {
 
     let config = LaunchConfig::new(wrapper, engine_dir, script, run_dir, false)
         .with_exit_grace_period(Duration::from_millis(120));
-    let (host, rx) = RunHost::spawn(&config).unwrap();
+    let (host, rx) = RunHost::spawn_unsandboxed_for_tests(&config).unwrap();
     let pid = host.pid().expect("child pid should exist");
 
     let start = Instant::now();
@@ -421,4 +421,67 @@ fn drop_reaps_unresponsive_child_after_grace_period() {
         RunEvent::Ended(end) if end.status == EndStatus::RunError
     ));
     assert!(wait_until_pid_gone(pid, Duration::from_secs(2)));
+}
+
+#[test]
+fn spawn_refuses_sandbox_off_before_any_launch() {
+    let tmp = TempDir::new("spawn-refuse");
+    let (engine_dir, script, run_dir) = make_layout(tmp.path());
+    let config = LaunchConfig::new(
+        tmp.path().join("no-such-host"),
+        engine_dir,
+        script,
+        run_dir.clone(),
+        false,
+    );
+
+    let err = RunHost::spawn(&config)
+        .err()
+        .expect("spawn must refuse a launch with the sandbox off");
+    assert!(matches!(err, ClientError::SandboxDisabled));
+    assert!(!run_dir.join("host-output.log").exists());
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_rs_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn unsandboxed_entry_point_is_never_called_from_crate_source() {
+    const NAME: &str = "spawn_unsandboxed_for_tests";
+    let crates_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    for entry in fs::read_dir(&crates_dir).unwrap() {
+        let src = entry.unwrap().path().join("src");
+        if src.is_dir() {
+            collect_rs_files(&src, &mut files);
+        }
+    }
+    assert!(!files.is_empty(), "no crate source found");
+
+    let mut offenders = Vec::new();
+    for file in &files {
+        let text = fs::read_to_string(file).unwrap();
+        for (index, line) in text.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if !line.contains(NAME)
+                || trimmed.starts_with("//")
+                || trimmed.starts_with("pub fn spawn_unsandboxed_for_tests(")
+            {
+                continue;
+            }
+            offenders.push(format!("{}:{}", file.display(), index + 1));
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "only tests may call {NAME}; found calls in: {offenders:?}"
+    );
 }
