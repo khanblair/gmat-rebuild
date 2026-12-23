@@ -2,6 +2,7 @@
 
 mod add_list;
 mod agent_conversation_model;
+mod agent_markdown;
 mod agent_model;
 #[cfg(test)]
 mod agent_model_tests;
@@ -14,6 +15,7 @@ mod approval_parts;
 mod command_form_model;
 mod command_panel;
 mod command_summary_view;
+mod composer;
 mod diff_view;
 mod field_row;
 mod help_model;
@@ -35,6 +37,7 @@ mod mission_tree_model;
 mod mission_tree_model_tests;
 mod mission_tree_rows;
 mod mode_menu;
+mod model_menu;
 mod output_model;
 mod output_rows;
 mod output_time;
@@ -128,6 +131,7 @@ pub use mission_tree_model::{
     flatten_mission_rows,
 };
 pub use mode_menu::ModeMenu;
+pub use model_menu::ModelMenu;
 pub use output_model::{
     OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutcome, RunOutputFile,
     RunOutputFileKind, RunRecord, flatten_output_rows, flatten_output_rows_matching,
