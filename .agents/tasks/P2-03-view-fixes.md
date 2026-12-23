@@ -38,5 +38,6 @@ For 3, keep the resolved distance and fall back to the automatic fit when there 
 ## Commands you may run
 
 `cargo test -p viz -p engine-protocol`, `cargo clippy -p viz -p engine-protocol --all-targets --offline -- -D warnings`,
-`cargo fmt -p viz -p engine-protocol`, `rg`, `ls`, `cat`, `wc -l`. The lead builds the engine host: leave
-`build/` alone.
+`cargo fmt -p viz -p engine-protocol`,
+`cargo check -p engine-client -p app-core -p app-desktop --tests --offline` (a new protocol field breaks
+struct literals there), `rg`, `ls`, `cat`, `wc -l`. The lead builds the engine host: leave `build/` alone.

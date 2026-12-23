@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -124,6 +125,10 @@ private:
       std::string central_body;
       // Orbit view: switches and camera from SetGl3dDrawingOption and SetGl3dViewOption.
       OrbitViewSettings view;
+      SolarSystem* solar = nullptr;
+      CoordinateSystem* internal_cs = nullptr;
+      CoordinateSystem* view_cs = nullptr;
+      std::unique_ptr<CoordinateSystem> ecliptic_cs;
       // Ground track satellites or data display cells that were not sent. Counted
       // apart from `dropped`, which counts points, and reported in plot-end.
       std::size_t dropped_detail = 0;
@@ -139,6 +144,7 @@ private:
    static std::string number(double value);
    static std::string strings(const std::vector<std::string>& values);
    static std::string values(const Rvector& vector);
+   static std::string orbit_reference(Plot& plot, Real time);
    static std::string color(UnsignedInt color_value);
    static std::string cell(std::size_t row, std::size_t col, const DDD& item,
                            bool& text_truncated);

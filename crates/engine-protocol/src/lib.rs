@@ -34,7 +34,7 @@ pub use types::{
     FRAME_TYPE_DESCRIBE, FRAME_TYPE_END, FRAME_TYPE_LOAD_ERROR, FRAME_TYPE_LOG,
     FRAME_TYPE_PLOT_END, FRAME_TYPE_PLOT_OPEN, FRAME_TYPE_PLOT_POINTS, FRAME_TYPE_READY,
     FRAME_TYPE_RUN_STATE, FRAME_TYPE_SOLVER_PROGRESS, FRAME_TYPE_SOLVER_RESULT, FRAME_TYPE_SUMMARY,
-    HostFrame, LoadErrorFrame, LogFrame, MAX_FRAME_LEN, OrbitPoint, PlotEndFrame, PlotKind,
-    PlotOpenFrame, PlotPointsFrame, ReadyFrame, RunState, RunStateFrame, SolverResultFrame,
-    SolverSource, SolverStatus, XyPoint,
+    HostFrame, LoadErrorFrame, LogFrame, MAX_FRAME_LEN, OrbitPoint, OrbitReference, PlotEndFrame,
+    PlotKind, PlotOpenFrame, PlotPointsFrame, ReadyFrame, RunState, RunStateFrame,
+    SolverResultFrame, SolverSource, SolverStatus, XyPoint,
 };

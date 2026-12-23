@@ -322,6 +322,18 @@ pub struct OrbitPoint {
         serialize_with = "serialize_plot_f64_vec3"
     )]
     pub velocity: [f64; 3],
+    /// GMAT reference geometry at this epoch, included on at most one spacecraft row per update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<OrbitReference>,
+}
+
+/// Small reference sample in the view frame. Each vector has three finite components.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct OrbitReference {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sun: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ecliptic_normal: Option<[f64; 3]>,
 }
 
 pub(crate) fn deserialize_plot_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>

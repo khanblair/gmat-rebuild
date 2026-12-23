@@ -205,6 +205,7 @@ fn orbit_points_are_kept_with_their_object_name() {
                 object: "Sat".to_string(),
                 position: [7000.0, 0.0, f64::NAN],
                 velocity: [0.0, 7.5, 0.0],
+                reference: None,
             }],
         }),
     );

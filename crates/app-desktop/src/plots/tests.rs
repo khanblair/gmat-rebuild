@@ -58,6 +58,7 @@ fn orbit_point(number: u64) -> PlotPoint {
             object: "Sat".to_owned(),
             position: [number as f64, 0.0, 0.0],
             velocity: [0.0, 1.0, 0.0],
+            reference: None,
         }),
     }
 }

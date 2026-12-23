@@ -56,6 +56,8 @@ Host frames use JSON payloads unless noted otherwise:
 
 `view` (orbit-view plot-open only, optional): the switches and camera the script sets. `axes`, `xy_plane`, `ecliptic_plane`, `grid`, `sun_line` and `use_initial_view` are booleans, all false when a key is missing. `camera` is optional and has `eye`, `target` and `up`, each three numbers in the plot's frame. The host sends `camera` only when the view point reference, the view point vector, the view direction and the up axis all resolve to a fixed point: a vector, or the body at the origin of the plot's frame. Otherwise it is absent. Readers must accept a plot-open without `view`.
 
+An OrbitView point may carry `reference`, with `sun` and `ecliptic_normal` as optional three-number vectors in the view frame. The host attaches it to at most the first spacecraft point of each update, at that point's A1ModJulian epoch. `sun` is the Sun position converted from GMAT's internal MJ2000Eq frame. `ecliptic_normal` is the rotated MJ2000Ec Z axis computed by GMAT's coordinate converter at the same epoch. The fields are sent only when their switches are on and the conversion succeeds. Older points without `reference` remain valid. This adds at most six numbers to one point per callback.
+
 A plot number that is not finite is sent as `null`. The host batches up to 32 points in a `plot-points` frame. XY `y` values are in
 curve order. OrbitView emits one point per object in each callback, with the
 position and velocity supplied by GMAT. Plot frames use JSON escaping. The

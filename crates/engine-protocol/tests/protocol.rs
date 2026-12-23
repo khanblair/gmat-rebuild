@@ -161,6 +161,10 @@ fn sample_plot_and_end_frames() -> Vec<HostFrame> {
                 object: "Sat".to_owned(),
                 position: [7000.0, 0.0, 0.0],
                 velocity: [0.0, 7.5, 0.0],
+                reference: Some(engine_protocol::OrbitReference {
+                    sun: Some([1.0, 2.0, 3.0]),
+                    ecliptic_normal: Some([0.0, 0.4, 0.9]),
+                }),
             }],
         }),
         HostFrame::PlotEnd(PlotEndFrame {
@@ -467,6 +471,7 @@ fn decode_null_orbit_plot_numbers_as_nan() {
     assert!(points[0].velocity[0].is_nan());
     assert_eq!(points[0].velocity[1], 7.5);
     assert!(points[0].velocity[2].is_nan());
+    assert_eq!(points[0].reference, None);
 }
 
 #[test]

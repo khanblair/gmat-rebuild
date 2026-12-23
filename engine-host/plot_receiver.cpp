@@ -1,4 +1,5 @@
 #include "plot_receiver.hpp"
+#include "plot_receiver_reference.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -194,8 +195,9 @@ bool HostPlotReceiver::CreateGlPlotWindow(const std::string& name,
    return true;
 }
 
-void HostPlotReceiver::SetGlSolarSystem(const std::string&, SolarSystem*)
+void HostPlotReceiver::SetGlSolarSystem(const std::string& name, SolarSystem* solar)
 {
+   plot(name, "orbit-view").solar = solar;
 }
 
 void HostPlotReceiver::SetGlObject(const std::string& name, const StringArray& names,
@@ -204,12 +206,16 @@ void HostPlotReceiver::SetGlObject(const std::string& name, const StringArray& n
    plot(name, "orbit-view").objects = names;
 }
 
-void HostPlotReceiver::SetGlCoordSystem(const std::string& name, CoordinateSystem*,
+void HostPlotReceiver::SetGlCoordSystem(const std::string& name, CoordinateSystem* internal,
                                         CoordinateSystem* view, CoordinateSystem*)
 {
    // The points are sent in the view coordinate system, so its origin is the body they
    // are centred on. Set on every call, so a rerun cannot keep an older body.
-   plot(name, "orbit-view").central_body = celestial_body_name(view);
+   Plot& item = plot(name, "orbit-view");
+   item.central_body = celestial_body_name(view);
+   item.internal_cs = internal;
+   item.view_cs = view;
+   item.ecliptic_cs.reset();
 }
 
 void HostPlotReceiver::SetGl2dDrawingOption(const std::string&, const std::string&,
@@ -296,6 +302,7 @@ bool HostPlotReceiver::UpdateGlPlot(const std::string& name, const std::string& 
       item.objects = names;
    const std::size_t count = std::min({names.size(), pos_x.size(), pos_y.size(), pos_z.size(),
                                        vel_x.size(), vel_y.size(), vel_z.size()});
+   const std::string reference = count > 0 ? orbit_reference(item, time) : "";
    bool result = true;
    for (std::size_t index = 0; index < count; ++index) {
       const std::string point = "{" + json_value("object", names[index]) +
@@ -303,7 +310,8 @@ bool HostPlotReceiver::UpdateGlPlot(const std::string& name, const std::string& 
                                 ",\"position\":[" + number(pos_x[index]) + "," +
                                 number(pos_y[index]) + "," + number(pos_z[index]) +
                                 "],\"velocity\":[" + number(vel_x[index]) + "," +
-                                number(vel_y[index]) + "," + number(vel_z[index]) + "]}";
+                                number(vel_y[index]) + "," + number(vel_z[index]) + "]" +
+                                (index == 0 ? reference : "") + "}";
       result = append(item, point) && result;
    }
    return result;

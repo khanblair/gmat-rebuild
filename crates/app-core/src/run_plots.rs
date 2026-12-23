@@ -23,12 +23,12 @@ pub const MAX_PLOTS: usize = 64;
 pub const MAX_PLOT_POINTS: usize = 100_000;
 /// Most curve values kept for one run, over all its plots together. An XY
 /// point counts its x value and each of its y values. An orbit point counts
-/// its epoch and its three position and three velocity values.
+/// its epoch, position, velocity and optional reference vectors.
 pub const MAX_PLOT_VALUES: usize = 1_000_000;
 /// Most curve or object names kept for one plot. Later names are counted.
 pub const MAX_PLOT_NAMES: usize = 64;
 
-/// Values in one orbit point: epoch, three position values, three velocity values.
+/// Values in one orbit point before optional reference vectors.
 const ORBIT_POINT_VALUES: usize = 7;
 
 /// One kept sample of a plot.
@@ -194,19 +194,27 @@ impl RunPlots {
                     self.push(index, PlotSample::Xy(point.clone()), values);
                 }
             }
-            PlotPointsFrame::OrbitView { points, .. } => {
-                for point in points {
-                    let sample = PlotSample::Orbit(OrbitPoint {
-                        epoch: point.epoch,
-                        object: truncate_chars(&point.object, MAX_NAME_CHARS),
-                        position: point.position,
-                        velocity: point.velocity,
-                    });
-                    self.push(index, sample, ORBIT_POINT_VALUES);
-                }
-            }
+            PlotPointsFrame::OrbitView { points, .. } => self.orbit_points(index, points),
             PlotPointsFrame::GroundTrack { points, .. } => self.ground_points(index, points),
             PlotPointsFrame::DataDisplay { points, .. } => self.display_points(index, points),
+        }
+    }
+
+    /// Keeps the orbit points of a frame, counting their reference numbers toward the run limit.
+    fn orbit_points(&mut self, index: usize, points: &[OrbitPoint]) {
+        for point in points {
+            let reference_values = point.reference.map_or(0, |reference| {
+                3 * usize::from(reference.sun.is_some())
+                    + 3 * usize::from(reference.ecliptic_normal.is_some())
+            });
+            let sample = PlotSample::Orbit(OrbitPoint {
+                epoch: point.epoch,
+                object: truncate_chars(&point.object, MAX_NAME_CHARS),
+                position: point.position,
+                velocity: point.velocity,
+                reference: point.reference,
+            });
+            self.push(index, sample, ORBIT_POINT_VALUES + reference_values);
         }
     }
 
