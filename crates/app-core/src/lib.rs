@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+mod action_bounded;
+mod action_catalog;
 mod action_dispatch;
 mod action_fs;
 mod action_pending;
@@ -15,6 +17,9 @@ mod action_run;
 mod action_run_types;
 mod action_schemas;
 mod action_search;
+mod action_sequence;
+mod action_sequence_types;
+mod action_table;
 mod action_types;
 mod action_user_write;
 pub mod actions;
@@ -40,5 +45,7 @@ pub mod script_facts;
 mod script_lex;
 mod script_resource_edit;
 mod script_resources;
+mod script_sequence;
+mod script_sequence_edit;
 pub mod undo;
 mod workspace_guard;

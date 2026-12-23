@@ -1,13 +1,13 @@
 //! Internal dispatch, validation and approval helpers for actions.
 
 use std::collections::BTreeMap;
-use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+pub(crate) use crate::action_bounded::bounded_json_bytes;
 use crate::action_fs::{
     PlannedWrite, prepare_mission_new, prepare_script_edit, run_mission_open, run_script_read,
     validate_mission_path,
@@ -326,7 +326,11 @@ pub(crate) fn handle_allow(
         | ParsedArgs::ResourceAdd(_)
         | ParsedArgs::ResourceSet(_)
         | ParsedArgs::ResourceRename(_)
-        | ParsedArgs::ResourceRemove(_) => match prepare_write(&workspace, parsed) {
+        | ParsedArgs::ResourceRemove(_)
+        | ParsedArgs::SequenceInsert(_)
+        | ParsedArgs::SequenceSet(_)
+        | ParsedArgs::SequenceMove(_)
+        | ParsedArgs::SequenceRemove(_) => match prepare_write(&workspace, parsed) {
             Ok(planned) => state.apply_audited_write(ctx, &planned),
             Err(err) => {
                 state.record_audit(ctx, Decision::Allow, AuditResult::Failed)?;
@@ -343,7 +347,7 @@ pub(crate) fn handle_allow(
             run_audited_read(state, ctx, || run_script_search(&workspace, &a))
         }
         ParsedArgs::RunStatus(a) => run_audited_read(state, ctx, || run_status(runs, &a.run_id)),
-        ParsedArgs::ResourceList(_) | ParsedArgs::ResourceGet(_) => {
+        ParsedArgs::ResourceList(_) | ParsedArgs::ResourceGet(_) | ParsedArgs::SequenceList(_) => {
             run_audited_read(state, ctx, || run_resource_read(&workspace, parsed))
         }
         // The caller sends run start and stop through `run_direct`, which
@@ -429,37 +433,6 @@ pub(crate) fn digest_json(value: &Value) -> ArgumentDigest {
 /// `MAX_AUDIT_NAME_CHARS` characters, so a long unknown name cannot fill the log.
 pub(crate) fn audit_action_name(name: &str) -> String {
     name.chars().take(MAX_AUDIT_NAME_CHARS).collect()
-}
-
-/// Serializes `value` to JSON bytes, or returns `None` once the output would
-/// pass `limit` bytes. Memory use is bounded by `limit`.
-pub(crate) fn bounded_json_bytes(value: &serde_json::Value, limit: usize) -> Option<Vec<u8>> {
-    let mut sink = BoundedBuf {
-        bytes: Vec::new(),
-        limit,
-    };
-    serde_json::to_writer(&mut sink, value)
-        .ok()
-        .map(|()| sink.bytes)
-}
-
-struct BoundedBuf {
-    bytes: Vec<u8>,
-    limit: usize,
-}
-
-impl io::Write for BoundedBuf {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.bytes.len() + buf.len() > self.limit {
-            return Err(io::Error::other("argument limit exceeded"));
-        }
-        self.bytes.extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
 }
 
 pub(crate) fn mode_label(mode: PermissionMode) -> &'static str {

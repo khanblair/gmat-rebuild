@@ -145,3 +145,90 @@ pub(crate) fn resource_remove_schema() -> Value {
         "additionalProperties": false
     })
 }
+
+fn line_property(description: &str) -> Value {
+    json!({ "type": "integer", "minimum": 1, "description": description })
+}
+
+fn after_line_property() -> Value {
+    json!({
+        "type": ["integer", "null"],
+        "minimum": 1,
+        "description": "Line of the command to go after, or null for the top of the sequence."
+    })
+}
+
+fn digest_property() -> Value {
+    json!({
+        "type": "string",
+        "description": "The digest that sequence.list returned for this file. A changed file is refused."
+    })
+}
+
+pub(crate) fn sequence_list_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": { "path": path_property() },
+        "required": ["path"],
+        "additionalProperties": false
+    })
+}
+
+pub(crate) fn sequence_insert_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": path_property(),
+            "digest": digest_property(),
+            "after_line": after_line_property(),
+            "text": name_property("One or more whole commands, each ending with ';' on its own line.")
+        },
+        "required": ["path", "digest", "text"],
+        "additionalProperties": false
+    })
+}
+
+pub(crate) fn sequence_set_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": path_property(),
+            "digest": digest_property(),
+            "line": line_property("Line where the command starts."),
+            "text": name_property("One command of the same kind as the old one, ending with ';'.")
+        },
+        "required": ["path", "digest", "line", "text"],
+        "additionalProperties": false
+    })
+}
+
+pub(crate) fn sequence_move_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": path_property(),
+            "digest": digest_property(),
+            "line": line_property("Line where the command to move starts."),
+            "after_line": {
+                "type": ["integer", "null"],
+                "minimum": 1,
+                "description": "Line of the command to go after. Leave it out or set it to null to move the command to the top of the sequence."
+            }
+        },
+        "required": ["path", "digest", "line"],
+        "additionalProperties": false
+    })
+}
+
+pub(crate) fn sequence_remove_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "path": path_property(),
+            "digest": digest_property(),
+            "line": line_property("Line where the command to remove starts.")
+        },
+        "required": ["path", "digest", "line"],
+        "additionalProperties": false
+    })
+}
