@@ -64,9 +64,9 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-13 | Haiku, lead | Done | Our four OpenFrames types load, run, save and reload; reviewed and fixed; 57 of 76 and 79 of 98 samples load, the rest need plugins not in this build |
 | P2-01, P2-03 | Haiku, Codex, lead | Partly done | XY and 3D views show in the window and follow a run; bodies are drawn as textured spheres. Open: the owner checks the screen |
 | P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. The host streams ground track and data display plots and the window shows them, proven live; satellites are numbered, not named. Open: the owner checks the screen, match against stock GMAT |
-| P3-01, P3-02 | Haiku, lead | Partly done | `app-core` keeps the engine field lists; `ui` has the generic form and designed sections for 8 types. Open: feeding it, writing edits to the script |
-| P3-03 | Haiku, lead | Partly done | `ui` has the resource tree with add, clone, rename and delete events; `app-core` has the `resource.*` actions on the script, with undo, checked against all 191 sample scripts; review findings on them are being fixed. Open: connecting the tree and panels (P3-03c) |
-| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | Sequence, command summaries and solver progress reach `app-core`; `ui` has the views and command panels. A solver progress panel shows iterations above the messages; values carry no units, the engine sends none. Open: feeding the views, editing the script; a Propagate with several spacecraft shows only the first |
+| P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Open: the engine sends no default values, so unset fields show empty; the owner checks the screen |
+| P3-03 | Haiku, lead | Partly done | The resource tree and panel write through the audited `resource.*` actions with undo, checked against all 191 sample scripts; reviewed and fixed. Open: clone; the owner checks the screen |
+| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | `sequence.*` actions list, insert, set, move and remove mission commands (138 of 140 samples read; reviewed and fixed). Solver progress shows above the messages; values carry no units, the engine sends none. Open: feeding the mission tree and command panels (P4-02b); a Propagate with several spacecraft shows only the first |
 
 ## Decisions log
 
@@ -98,9 +98,7 @@ Given by the owner on 2026-12-22:
 | # | Question | Owner | Date | Status |
 | --- | --- | --- | --- | --- |
 | Q1 | Product name (`gmat-rebuild` is a working name) | Owner | 2026-12-22 | Open |
-| Q2 | Project licence | Owner | 2026-12-22 | Answered: Apache 2.0 |
 | Q3 | Provider layer: `genai` or separate clients | Maintainer | 2026-12-22 | Open, spike D |
-| Q4 | How to draw 3D inside GPUI | Maintainer | 2026-12-22 | Answered: CPU image buffer first; GPU texture later, with its own spike |
 | Q5 | Stock plugins with no public source (OpenFrames, proprietary ones): which scripts need them, and do OrbitView scripts load without them | Maintainer | 2026-12-22 | Answered in [gmat-parity.md](scope/gmat-parity.md): OpenFrames scripts need our own resources (Q16); OrbitView scripts load |
 | Q6 | Numeric tolerances per value type | Maintainer | 2026-12-22 | Open, P0-08 |
 | Q7 | Must G3 pass on every provider, or only the default model (proposed) | Owner | 2026-12-22 | Open |
@@ -109,11 +107,11 @@ Given by the owner on 2026-12-22:
 | Q10 | Security contact address | Owner | 2026-12-22 | Open |
 | Q11 | Minimum macOS version (14.5 proposed) | Maintainer | 2026-12-22 | Open |
 | Q12 | Phone alerts when the app is closed need push services | Owner | 2026-12-22 | Open, v2 |
-| Q13 | Is NASA's R2026a Mac package Intel only | Maintainer | 2026-12-22 | Answered: universal, x86_64 and arm64 |
-| Q14 | How much GMAT's save reformats a script | Maintainer | 2026-12-22 | Answered: heavily; form edits change the text instead |
 | Q15 | Does optimal control block v1.0 if it is not proven when the rest passes | Owner | 2026-12-22 | Open |
 | Q16 | Scope addition P1-13: our own OpenFrames resources so 98 samples load (proposed, planned unless you say otherwise) | Owner | 2026-12-22 | Open |
 | Q17 | Install `tree-sitter-cli` 0.27 from crates.io (build tool only) for editor highlighting | Owner | 2026-12-22 | Open |
+
+Answered questions: [archive/questions.md](archive/questions.md).
 
 ## Security findings
 
@@ -122,12 +120,13 @@ Given by the owner on 2026-12-22:
 | 2026-12-22 | `agy` shell commands can reach the network and read files outside the work folder (both confirmed) | Medium | Accepted by owner; keys never given to workers |
 | 2026-12-22 | Mission scripts can run external code, write anywhere and read private files into their log | High | `engine-client` applies the sandbox (P1-01); every run action must turn it on. A mission changed between approval and load still runs and is only marked `unverified` after |
 | 2026-12-22 | P1-03 review: a folder swapped for a link mid-operation can send undo, run records or search outside the workspace; it needs another program running as the user. `RunStore::save` also takes any record, and refused oversize arguments share one audit digest | Medium (reviewer said High for the link swaps) | Fixed and reviewed 2026-12-22; a folder moved between check and write stays a known limit, see security.md |
+| 2026-12-23 | `security.md` checklist audit: a tag could publish without CI (fixed); `RunHost::spawn` does not itself refuse an unsandboxed start, though every caller turns it on; keys are redacted only in provider errors, with no panic hook or full-session log test; signing is not built (P7-05) | Medium | Open for P7-06 |
 
 ## Session log
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-23 | AI agent with owner | On `feat/p1-actions-agent-run-wiring`: editor safety, plots in the window, textures, command panels, solver progress, evaluation harness (harness findings fixed and reviewed again), ask tool, progress panel, ground track and data display; all checks pass, pushed, not committed. P1-01 and P1-03 are on `main` | Thinking effort, thinking effort, permission additions, wire the trees |
+| 2026-12-23 | AI agent, owner away | On `feat/p1-actions-agent-run-wiring`, committed and pushed: ask tool, thinking effort, progress panel, ground track and data display, resource actions and panel, sequence actions, licence notices, a CI gate before releases | Mission tree wiring, permission additions (P1-16, P1-17), help panel; questions in [owner-questions.md](owner-questions.md) |
 
 ## File changes log
 
