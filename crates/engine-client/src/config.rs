@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -40,7 +41,8 @@ pub const SANDBOX_PROFILE: &str = "\
 (deny process-exec*)
 (allow process-exec* (literal (param \"HOST\")))
 (deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\"))
-(allow file-read-data (subpath (param \"ENGINE\")) (subpath (param \"MISSION\")) (subpath (param \"RUN\")) (subpath (param \"HOSTDIR\")))";
+(allow file-read-data (subpath (param \"ENGINE\")) (subpath (param \"MISSION\")) (subpath (param \"RUN\")) (subpath (param \"HOSTDIR\")))
+(allow file-read-data (subpath (param \"DATA\")))";
 
 /// Settings required to launch a run host process.
 #[derive(Debug, Clone)]
@@ -57,6 +59,9 @@ pub struct LaunchConfig {
     /// When set, the host and its socket stay open after `end` for command summaries,
     /// closing after this much idle time. None (the default) closes them at `end`.
     pub keep_alive_after_end: Option<Duration>,
+    /// The GMAT data folder of the user's install (`<gmat>/data`). The sandbox lets the host
+    /// read it and never write it. None keeps the engine folder's own data (development).
+    pub data_dir: Option<PathBuf>,
 }
 
 impl LaunchConfig {
@@ -80,6 +85,7 @@ impl LaunchConfig {
             write_timeout: DEFAULT_WRITE_TIMEOUT,
             event_capacity: DEFAULT_EVENT_CAPACITY,
             keep_alive_after_end: None,
+            data_dir: None,
         }
     }
 
@@ -88,6 +94,13 @@ impl LaunchConfig {
     #[must_use]
     pub const fn with_keep_alive_after_end(mut self, idle: Duration) -> Self {
         self.keep_alive_after_end = Some(idle);
+        self
+    }
+
+    /// Uses the GMAT data folder of the user's install for the host. The folder must exist.
+    #[must_use]
+    pub fn with_data_dir(mut self, data_dir: PathBuf) -> Self {
+        self.data_dir = Some(data_dir);
         self
     }
 
@@ -127,6 +140,7 @@ pub(crate) struct ResolvedPaths {
     pub(crate) mission_script: PathBuf,
     pub(crate) mission_dir: PathBuf,
     pub(crate) run_dir: PathBuf,
+    pub(crate) data_dir: Option<PathBuf>,
 }
 
 /// Builds the host command line without spawning it or touching output logs.
@@ -157,6 +171,11 @@ pub(crate) fn resolve_paths(config: &LaunchConfig) -> Result<ResolvedPaths, Clie
     }
 
     let host_dir = parent_dir(&host_binary)?;
+    let data_dir = config
+        .data_dir
+        .as_deref()
+        .map(checked_data_dir)
+        .transpose()?;
     Ok(ResolvedPaths {
         host_binary,
         host_dir,
@@ -164,6 +183,7 @@ pub(crate) fn resolve_paths(config: &LaunchConfig) -> Result<ResolvedPaths, Clie
         mission_script,
         mission_dir,
         run_dir,
+        data_dir,
     })
 }
 
@@ -178,7 +198,11 @@ pub(crate) fn command_for_paths(paths: &ResolvedPaths, sandbox: bool) -> Command
         .arg(&paths.engine_dir)
         .arg(&paths.mission_script)
         .arg("0")
-        .arg(&paths.run_dir)
+        .arg(&paths.run_dir);
+    if let Some(data_dir) = &paths.data_dir {
+        command.arg(data_dir);
+    }
+    command
         .current_dir(&paths.mission_dir)
         .env_clear()
         .env("TMPDIR", &paths.run_dir);
@@ -186,6 +210,8 @@ pub(crate) fn command_for_paths(paths: &ResolvedPaths, sandbox: bool) -> Command
 }
 
 fn sandbox_command(paths: &ResolvedPaths) -> Command {
+    // Without a GMAT install the DATA rule names the engine folder, which is already readable.
+    let data = paths.data_dir.as_ref().unwrap_or(&paths.engine_dir);
     let mut command = Command::new(SANDBOX_EXEC_PATH);
     command
         .arg("-p")
@@ -200,8 +226,48 @@ fn sandbox_command(paths: &ResolvedPaths) -> Command {
         .arg(define_param("HOST", &paths.host_binary))
         .arg("-D")
         .arg(define_param("HOSTDIR", &paths.host_dir))
+        .arg("-D")
+        .arg(define_param("DATA", data))
         .arg(&paths.host_binary);
     command
+}
+
+/// Resolves the GMAT data folder and refuses folders the sandbox must not open: system roots,
+/// the home folder and its parents, names with control characters, and folders that lack the
+/// engine's ephemeris and gravity data.
+fn checked_data_dir(given: &Path) -> Result<PathBuf, ClientError> {
+    let data = canonicalize(given)?;
+    let home = std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .and_then(|home| fs::canonicalize(home).ok());
+    match data_dir_refusal(&data, home.as_deref()) {
+        Some(reason) => Err(ClientError::CanonicalizePath {
+            path: given.to_path_buf(),
+            source: io::Error::new(io::ErrorKind::InvalidInput, reason),
+        }),
+        None => Ok(data),
+    }
+}
+
+/// The reason a resolved data folder is refused, or None when it may be read.
+pub(crate) fn data_dir_refusal(data: &Path, home: Option<&Path>) -> Option<&'static str> {
+    if data.to_string_lossy().chars().any(char::is_control) {
+        return Some("the GMAT data folder name contains a control character");
+    }
+    if ["/", "/Users", "/Volumes"]
+        .iter()
+        .any(|root| data == Path::new(root))
+    {
+        return Some("the GMAT data folder cannot be a system folder");
+    }
+    if home.is_some_and(|home| home.ancestors().any(|folder| folder == data)) {
+        return Some("the GMAT data folder cannot be the home folder or one of its parents");
+    }
+    if !data.join("planetary_ephem").is_dir() || !data.join("gravity").is_dir() {
+        return Some("the GMAT data folder needs planetary_ephem and gravity inside it");
+    }
+    None
 }
 
 fn canonicalize(path: &Path) -> Result<PathBuf, ClientError> {
@@ -231,3 +297,7 @@ fn define_param(name: &str, value: &Path) -> OsString {
     arg.push(value.as_os_str());
     arg
 }
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cerrno>
 #include <climits>
 #include <cstdlib>
@@ -17,7 +18,16 @@ namespace {
 void usage(const char* program)
 {
    std::cerr << "usage: " << program
-             << " <engine-folder> <script-path> <socket-fd> <output-folder>\n";
+             << " <engine-folder> <script-path> <socket-fd> <output-folder> [gmat-data-folder]\n";
+}
+
+// A control character in a path would add lines to the GMAT startup file.
+bool has_control_character(const std::string& text)
+{
+   return std::any_of(text.begin(), text.end(), [](char c) {
+      const auto byte = static_cast<unsigned char>(c);
+      return byte < 0x20 || byte == 0x7f;
+   });
 }
 
 bool parse_fd(const char* text, int& fd)
@@ -65,7 +75,7 @@ void send_init_failure(Channel& channel, const std::string& message)
 
 int main(int argc, char** argv)
 {
-   if (argc != 5) {
+   if (argc != 5 && argc != 6) {
       usage(argv[0]);
       return 2;
    }
@@ -88,8 +98,20 @@ int main(int argc, char** argv)
       const std::string script_path = std::filesystem::absolute(argv[2]).string();
       const std::string output_folder = std::filesystem::absolute(argv[4]).string();
       std::filesystem::create_directories(output_folder);
+      std::string data_folder;
+      if (argc == 6) {
+         data_folder = std::filesystem::absolute(argv[5]).string();
+         if (has_control_character(data_folder)) {
+            send_init_failure(channel, "GMAT data folder name contains a control character");
+            return 1;
+         }
+         if (!std::filesystem::is_directory(data_folder)) {
+            send_init_failure(channel, "GMAT data folder cannot be read: " + data_folder);
+            return 1;
+         }
+      }
 
-      EngineHost host(engine_folder, script_path, output_folder, channel);
+      EngineHost host(engine_folder, script_path, output_folder, channel, data_folder);
       if (!host.initialize()) {
          send_init_failure(channel, {});
          return 1;

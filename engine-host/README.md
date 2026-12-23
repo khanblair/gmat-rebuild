@@ -15,13 +15,19 @@ sh scripts/test-engine-host build/engine
 The executable is `build/engine-host/engine-host`. Its command line is:
 
 ```text
-engine-host <engine-folder> <script-path> <socket-fd> <output-folder>
+engine-host <engine-folder> <script-path> <socket-fd> <output-folder> [gmat-data-folder]
 ```
 
 The output folder receives GMAT's log and any mission output. The host's
 standard output is redirected to `engine-stdout.log` there, so it cannot mix
 with the protocol. See [PROTOCOL.md](PROTOCOL.md) for the frame format and
 message types.
+
+The optional `gmat-data-folder` is the `data` folder of the user's own GMAT
+R2026a install. When it is given, the startup file points `DATA_PATH` and
+`FILE_UPDATE_PATH` at it. Without it, the engine folder's own data is used
+(development). The app's run sandbox lets the host read this folder and never
+write it. The folder must exist, or the host refuses to start.
 
 The measured stop delay belongs to GMAT's polling behavior. In the included
 fixtures, each still active after 5 seconds without stop, it was 13.6 ms in

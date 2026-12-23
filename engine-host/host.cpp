@@ -71,10 +71,12 @@ void append_line_matches(const std::string& text, const std::regex& pattern,
 EngineHost::EngineHost(const std::string& engine_directory,
                        const std::string& script_path,
                        const std::string& output_directory,
-                       Channel& channel)
+                       Channel& channel,
+                       const std::string& data_directory)
    : engine_directory_(engine_directory),
      script_path_(script_path),
      output_directory_(output_directory),
+     data_directory_(data_directory),
      channel_(channel),
      receiver_(output_directory_, [this](const std::string& message) {
         channel_.send(FrameType::Log, "{" + json_string("text", message) + "}");
@@ -102,23 +104,33 @@ bool EngineHost::write_startup_file(const std::string& path)
       return false;
    std::string line;
    while (std::getline(input, line)) {
-      const auto equals = line.find('=');
-      const std::string key = line.substr(0, equals);
-      if (key.find("PLUGIN") == 0 && equals != std::string::npos) {
-         const auto start = line.find_first_not_of(" \t", equals + 1);
-         if (start != std::string::npos)
-            line = "PLUGIN = " + (std::filesystem::path(engine_directory_ + "/bin") /
-                   line.substr(start)).lexically_normal().string();
-      } else if (key.find("ROOT_PATH") == 0) {
-         line = "ROOT_PATH = " + engine_directory_ + "/";
-      } else if (key.find("OUTPUT_PATH") == 0) {
-         line = "OUTPUT_PATH = " + output_directory_ + "/";
-      } else if (key.find("LOG_FILE") == 0) {
-         line = "LOG_FILE = OUTPUT_PATH/GmatLog.txt";
-      }
+      line = startup_line(line);
       output << line << '\n';
    }
    return output.good();
+}
+
+std::string EngineHost::startup_line(const std::string& line) const
+{
+   const auto equals = line.find('=');
+   const std::string key = line.substr(0, equals);
+   if (key.find("PLUGIN") == 0 && equals != std::string::npos) {
+      const auto start = line.find_first_not_of(" \t", equals + 1);
+      if (start != std::string::npos)
+         return "PLUGIN = " + (std::filesystem::path(engine_directory_ + "/bin") /
+                line.substr(start)).lexically_normal().string();
+   } else if (key.find("ROOT_PATH") == 0) {
+      return "ROOT_PATH = " + engine_directory_ + "/";
+   } else if (key.find("OUTPUT_PATH") == 0) {
+      return "OUTPUT_PATH = " + output_directory_ + "/";
+   } else if (key.find("LOG_FILE") == 0) {
+      return "LOG_FILE = OUTPUT_PATH/GmatLog.txt";
+   } else if (!data_directory_.empty() &&
+              (key.find("DATA_PATH") == 0 || key.find("FILE_UPDATE_PATH") == 0)) {
+      // The user's install supplies the data. The sandbox allows reads from it, never writes.
+      return key.substr(0, key.find_last_not_of(" \t") + 1) + " = " + data_directory_ + "/";
+   }
+   return line;
 }
 
 bool EngineHost::initialize()

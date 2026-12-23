@@ -32,7 +32,8 @@ const EXPECTED_SECURITY_PROFILE: &str = "\
 (deny process-exec*)
 (allow process-exec* (literal (param \"HOST\")))
 (deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\"))
-(allow file-read-data (subpath (param \"ENGINE\")) (subpath (param \"MISSION\")) (subpath (param \"RUN\")) (subpath (param \"HOSTDIR\")))";
+(allow file-read-data (subpath (param \"ENGINE\")) (subpath (param \"MISSION\")) (subpath (param \"RUN\")) (subpath (param \"HOSTDIR\")))
+(allow file-read-data (subpath (param \"DATA\")))";
 
 struct TempDir(PathBuf);
 
@@ -182,6 +183,8 @@ fn sandbox_command_line_resolves_symlinks_and_matches_strict_profile() {
             OsStr::new(&format!("HOST={}", fx.host.display())),
             OsStr::new("-D"),
             OsStr::new(&format!("HOSTDIR={}", host_dir.display())),
+            OsStr::new("-D"),
+            OsStr::new(&format!("DATA={}", fx.engine.display())),
             fx.host.as_os_str(),
             fx.engine.as_os_str(),
             fx.script.as_os_str(),

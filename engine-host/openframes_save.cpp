@@ -4,6 +4,7 @@
 //
 // usage: openframes-save <engine-folder> <script-path> <saved-script-path> <output-folder>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -20,30 +21,49 @@
 
 namespace {
 
-bool write_startup(const std::string& engine, const std::string& output, const std::string& path)
+// A control character in a path would add lines to the GMAT startup file.
+bool has_control_character(const std::string& text)
+{
+   return std::any_of(text.begin(), text.end(), [](char c) {
+      const auto byte = static_cast<unsigned char>(c);
+      return byte < 0x20 || byte == 0x7f;
+   });
+}
+
+// Same rules as EngineHost::write_startup_file. An empty data folder keeps the engine's data.
+std::string startup_line(const std::string& line, const std::string& engine,
+                         const std::string& output, const std::string& data)
+{
+   const auto equals = line.find('=');
+   const std::string key = line.substr(0, equals);
+   if (key.find("PLUGIN") == 0 && equals != std::string::npos) {
+      const auto start = line.find_first_not_of(" \t", equals + 1);
+      if (start != std::string::npos)
+         return "PLUGIN = " + (std::filesystem::path(engine + "/bin") /
+                line.substr(start)).lexically_normal().string();
+   } else if (key.find("ROOT_PATH") == 0) {
+      return "ROOT_PATH = " + engine + "/";
+   } else if (key.find("OUTPUT_PATH") == 0) {
+      return "OUTPUT_PATH = " + output + "/";
+   } else if (key.find("LOG_FILE") == 0) {
+      return "LOG_FILE = OUTPUT_PATH/GmatLog.txt";
+   } else if (!data.empty() &&
+              (key.find("DATA_PATH") == 0 || key.find("FILE_UPDATE_PATH") == 0)) {
+      return key.substr(0, key.find_last_not_of(" \t") + 1) + " = " + data + "/";
+   }
+   return line;
+}
+
+bool write_startup(const std::string& engine, const std::string& output,
+                   const std::string& data, const std::string& path)
 {
    std::ifstream input(engine + "/bin/gmat_startup_file.txt");
    std::ofstream out(path);
    if (!input || !out)
       return false;
    std::string line;
-   while (std::getline(input, line)) {
-      const auto equals = line.find('=');
-      const std::string key = line.substr(0, equals);
-      if (key.find("PLUGIN") == 0 && equals != std::string::npos) {
-         const auto start = line.find_first_not_of(" \t", equals + 1);
-         if (start != std::string::npos)
-            line = "PLUGIN = " + (std::filesystem::path(engine + "/bin") /
-                   line.substr(start)).lexically_normal().string();
-      } else if (key.find("ROOT_PATH") == 0) {
-         line = "ROOT_PATH = " + engine + "/";
-      } else if (key.find("OUTPUT_PATH") == 0) {
-         line = "OUTPUT_PATH = " + output + "/";
-      } else if (key.find("LOG_FILE") == 0) {
-         line = "LOG_FILE = OUTPUT_PATH/GmatLog.txt";
-      }
-      out << line << '\n';
-   }
+   while (std::getline(input, line))
+      out << startup_line(line, engine, output, data) << '\n';
    return out.good();
 }
 
@@ -51,19 +71,25 @@ bool write_startup(const std::string& engine, const std::string& output, const s
 
 int main(int argc, char** argv)
 {
-   if (argc != 5) {
+   if (argc != 5 && argc != 6) {
       std::cerr << "usage: " << argv[0]
-                << " <engine-folder> <script-path> <saved-script-path> <output-folder>\n";
+                << " <engine-folder> <script-path> <saved-script-path> <output-folder>"
+                << " [gmat-data-folder]\n";
       return 2;
    }
    const std::string engine = std::filesystem::absolute(argv[1]).string();
    const std::string script = std::filesystem::absolute(argv[2]).string();
    const std::string saved = std::filesystem::absolute(argv[3]).string();
    const std::string output = std::filesystem::absolute(argv[4]).string();
+   const std::string data = argc == 6 ? std::filesystem::absolute(argv[5]).string() : "";
+   if (has_control_character(data)) {
+      std::cerr << "GMAT data folder name contains a control character\n";
+      return 2;
+   }
    std::filesystem::create_directories(output);
 
    const std::string startup = output + "/gmat_startup_file.txt";
-   if (!write_startup(engine, output, startup)) {
+   if (!write_startup(engine, output, data, startup)) {
       std::cerr << "could not write the startup file\n";
       return 1;
    }
