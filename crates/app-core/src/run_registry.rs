@@ -73,6 +73,12 @@ pub enum RunRegistryError {
         #[source]
         source: RunLaunchError,
     },
+    #[error("could not change run {id}: {source}")]
+    Control {
+        id: String,
+        #[source]
+        source: RunLaunchError,
+    },
     #[error("run {id} is still running; ask for its command summary after it ends")]
     SummaryNotReady { id: String },
     #[error(
@@ -423,6 +429,37 @@ where
             })?;
         }
         Ok(())
+    }
+
+    /// Asks the host of a live run to pause. The host applies it at its next plot frame or check.
+    pub fn pause(&self, id: &str) -> Result<(), RunRegistryError> {
+        self.host_control(id, |control| control.pause())
+    }
+
+    /// Asks the host of a paused run to resume.
+    pub fn resume(&self, id: &str) -> Result<(), RunRegistryError> {
+        self.host_control(id, |control| control.resume())
+    }
+
+    /// Sends one host control to a live run, outside the registry locks. A run whose host
+    /// is not up yet has no control to send to, so it is not live for this purpose.
+    fn host_control(
+        &self,
+        id: &str,
+        send: impl FnOnce(&dyn RunControl) -> Result<(), RunLaunchError>,
+    ) -> Result<(), RunRegistryError> {
+        let inner = self.inner();
+        let live = lock(&inner.live)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| RunRegistryError::NotLive { id: id.to_string() })?;
+        let control = lock(&live.control)
+            .clone()
+            .ok_or_else(|| RunRegistryError::NotLive { id: id.to_string() })?;
+        send(control.as_ref()).map_err(|source| RunRegistryError::Control {
+            id: id.to_string(),
+            source,
+        })
     }
 
     fn fail_launch(

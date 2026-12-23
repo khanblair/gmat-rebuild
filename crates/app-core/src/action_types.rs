@@ -17,7 +17,7 @@ use crate::action_results_types::{
     ResultsListArgs, ResultsListOutput, ResultsProgressArgs, ResultsProgressOutput,
     ResultsReadArgs, ResultsReadOutput, RunListArgs, RunListOutput,
 };
-use crate::action_run_types::{RunStartArgs, RunStatusArgs, RunStopArgs};
+use crate::action_run_types::{RunControlArgs, RunStartArgs, RunStatusArgs, RunStopArgs};
 use crate::action_sequence::SEQUENCE_ACTIONS;
 use crate::action_sequence_types::{
     SequenceInsertArgs, SequenceListArgs, SequenceListOutput, SequenceMoveArgs, SequenceRemoveArgs,
@@ -25,6 +25,7 @@ use crate::action_sequence_types::{
 };
 use crate::action_summary_types::{CommandSummaryArgs, CommandSummaryOutput};
 use crate::action_table::ACTIONS;
+use crate::actions::undo_action::EditUndoArgs;
 use crate::audit::AuditError;
 use crate::help_library::HelpError;
 use crate::permissions::{Decision, PermissionError, RiskClass};
@@ -66,6 +67,8 @@ pub enum ActionKind {
     ScriptSearch,
     RunStart,
     RunStop,
+    RunPause,
+    RunResume,
     RunStatus,
     RunList,
     ResultsList,
@@ -73,6 +76,7 @@ pub enum ActionKind {
     ResultsProgress,
     ResultsCommandSummary,
     HelpSearch,
+    EditUndo,
     ResourceList,
     ResourceGet,
     ResourceAdd,
@@ -183,6 +187,8 @@ pub(crate) enum ParsedArgs {
     ScriptSearch(ScriptSearchArgs),
     RunStart(RunStartArgs),
     RunStop(RunStopArgs),
+    RunPause(RunControlArgs),
+    RunResume(RunControlArgs),
     RunStatus(RunStatusArgs),
     RunList(RunListArgs),
     ResultsList(ResultsListArgs),
@@ -190,6 +196,7 @@ pub(crate) enum ParsedArgs {
     ResultsProgress(ResultsProgressArgs),
     ResultsCommandSummary(CommandSummaryArgs),
     HelpSearch(HelpSearchArgs),
+    EditUndo(EditUndoArgs),
     ResourceList(ResourceListArgs),
     ResourceGet(ResourceGetArgs),
     ResourceAdd(ResourceAddArgs),
@@ -219,6 +226,7 @@ impl ParsedArgs {
             Self::ResourceSet(a) => Some(&a.path),
             Self::ResourceRename(a) => Some(&a.path),
             Self::ResourceRemove(a) => Some(&a.path),
+            Self::EditUndo(a) => Some(&a.path),
             Self::SequenceList(a) => Some(&a.path),
             Self::SequenceInsert(a) => Some(&a.path),
             Self::SequenceSet(a) => Some(&a.path),
@@ -226,6 +234,8 @@ impl ParsedArgs {
             Self::SequenceRemove(a) => Some(&a.path),
             Self::ScriptSearch(_)
             | Self::RunStop(_)
+            | Self::RunPause(_)
+            | Self::RunResume(_)
             | Self::RunStatus(_)
             | Self::RunList(_)
             | Self::ResultsList(_)
@@ -288,6 +298,16 @@ pub enum ActionOutput {
     },
     RunStop {
         run_id: String,
+    },
+    RunPause {
+        run_id: String,
+    },
+    RunResume {
+        run_id: String,
+    },
+    /// The workspace path of the edit that was undone.
+    EditUndo {
+        path: String,
     },
     RunStatus {
         record: Box<RunRecord>,
@@ -390,6 +410,18 @@ pub enum ActionError {
     ApprovalArgumentMismatch { id: String },
     #[error("approval for pending request {id} was not granted ({decision:?})")]
     ApprovalNotAllowed { id: String, decision: Decision },
+    #[error(
+        "only the newest edit can be undone, and {path} is not it or changed since it was made"
+    )]
+    UndoNotNewest { path: String },
+    #[error(
+        "the newest edit was made by someone else, so the agent or an MCP client cannot undo it"
+    )]
+    UndoOfOtherCaller,
+    #[error(
+        "{path} was restored, but its audit line could not be written ({cause}); do not repeat the undo"
+    )]
+    RestoredNotRecorded { path: String, cause: String },
     #[error("file changed after the approval preview was shown: {path}")]
     FileChanged { path: String },
     #[error("workspace folder is too broad (the home folder, a parent of it, or /): {path}")]

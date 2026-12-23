@@ -1,22 +1,22 @@
 //! Action session (app door) and restricted action handle (agent/MCP door).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde_json::Value;
 
 use crate::action_dispatch::{
-    AskCall, AuditCtx, SessionState, StoredRequest, args_digest, authorize_approval,
-    bounded_json_bytes, digest_json, handle_allow, handle_ask, validate_call,
+    AuditCtx, SessionState, StoredRequest, args_digest, authorize_approval, bounded_json_bytes,
+    digest_json,
 };
 use crate::action_fs::{run_mission_open, run_script_read, validate_mission_path};
 use crate::action_help::help_search_audited;
-use crate::action_permissions::{decide_call, set_mode_locked};
+use crate::action_permissions::set_mode_locked;
 use crate::action_resource::run_user_resource;
-use crate::action_results::{read_action, read_action_audited};
+use crate::action_results::read_action;
 pub use crate::action_run::StartedRun;
-use crate::action_run::{RunHandles, RunWork, check_start, run_direct, run_status, run_work};
+use crate::action_run::{RunHandles, RunWork, run_direct, run_work};
 use crate::action_search::run_script_search;
 pub use crate::action_types::{
     ActionError, ActionOutput, ActionSpec, CallOutcome, MAX_ARG_BYTES, MAX_FILE_BYTES,
@@ -30,10 +30,9 @@ use crate::action_user_write::{
     approve_write, parse_user_args, run_user_mission_new, run_user_script_edit, user_write_failed,
 };
 use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, AuditResult};
-use crate::help_library::HelpLibrary;
 use crate::permission_rules::PermissionRules;
 use crate::permissions::{Decision, PermissionMode, RiskClass, SessionAllowances};
-use crate::run_check::{CheckedStart, EngineRunChecker, RunChecker};
+use crate::run_check::{EngineRunChecker, RunChecker};
 use crate::run_log::RunMessages;
 use crate::run_registry::{EngineRunLauncher, RunLauncher, RunRegistry, RunRegistryError};
 use crate::run_store::RunStore;
@@ -42,7 +41,9 @@ pub use crate::undo::{MAX_UNDO_BYTES, MAX_UNDO_STEPS};
 pub use crate::workspace_guard::check_workspace_root;
 use crate::workspace_guard::home_folder;
 
-mod undo_action;
+mod handle;
+pub(crate) mod undo_action;
+use self::undo_action::undo_named;
 
 /// App-owned session that controls permission mode, approvals, undo and user actions.
 ///
@@ -276,47 +277,67 @@ impl ActionSession {
             name: name_or_tool.to_string(),
         })?;
         let arg_digest = digest_json(&args);
-        let mut state = self.lock()?;
+        let state = self.lock()?;
         let parsed = parse_user_args(&state, def, &arg_digest, args)?;
         let workspace = state.undo.workspace_root().to_path_buf();
+        Self::check_user_path(&state, def.name, &arg_digest, &parsed, &workspace)?;
+        let ctx = AuditCtx {
+            actor: Actor::User,
+            action: def.name,
+            arg_digest: &arg_digest,
+        };
+        self.run_user_parsed(state, &ctx, workspace, parsed)
+    }
+
+    /// Refuses a mission or script path that leaves the workspace. The refusal is audited.
+    fn check_user_path(
+        state: &SessionState,
+        action: &str,
+        arg_digest: &ArgumentDigest,
+        parsed: &ParsedArgs,
+        workspace: &Path,
+    ) -> Result<(), ActionError> {
         let refused = parsed
             .path()
-            .and_then(|path| validate_mission_path(&workspace, path).err());
-        if let Some(err) = refused {
-            return Err(user_write_failed(
-                &state,
-                def.name,
-                &arg_digest,
+            .and_then(|path| validate_mission_path(workspace, path).err());
+        match refused {
+            None => Ok(()),
+            Some(err) => Err(user_write_failed(
+                state,
+                action,
+                arg_digest,
                 (Decision::Refuse, AuditResult::Refused),
                 err,
-            ));
+            )),
         }
+    }
+
+    /// Runs a parsed user action under the state lock. Read actions release the lock first.
+    fn run_user_parsed(
+        &self,
+        mut state: MutexGuard<'_, SessionState>,
+        ctx: &AuditCtx<'_>,
+        workspace: PathBuf,
+        parsed: ParsedArgs,
+    ) -> Result<ActionOutput, ActionError> {
+        let (action, arg_digest) = (ctx.action, ctx.arg_digest);
         match parsed {
             ParsedArgs::MissionNew(a) => {
-                run_user_mission_new(&mut state, &workspace, def.name, &arg_digest, &a)
+                run_user_mission_new(&mut state, &workspace, action, arg_digest, &a)
             }
             ParsedArgs::MissionOpen(a) => run_mission_open(&workspace, &a),
             ParsedArgs::ScriptRead(a) => run_script_read(&workspace, &a),
             ParsedArgs::ScriptEdit(a) => {
-                run_user_script_edit(&mut state, &workspace, def.name, &arg_digest, &a)
+                run_user_script_edit(&mut state, &workspace, action, arg_digest, &a)
             }
             ParsedArgs::ScriptSearch(a) => run_script_search(&workspace, &a),
-            ParsedArgs::HelpSearch(a) => {
-                let ctx = AuditCtx {
-                    actor: Actor::User,
-                    action: def.name,
-                    arg_digest: &arg_digest,
-                };
-                help_search_audited(state, self.help_library(), &a, &ctx)
-            }
-            ParsedArgs::RunStart(_) | ParsedArgs::RunStop(_) | ParsedArgs::RunStatus(_) => {
-                let ctx = AuditCtx {
-                    actor: Actor::User,
-                    action: def.name,
-                    arg_digest: &arg_digest,
-                };
-                run_direct(state, &self.runs, parsed, &ctx, None)
-            }
+            ParsedArgs::HelpSearch(a) => help_search_audited(state, self.help_library(), &a, ctx),
+            ParsedArgs::RunStart(_)
+            | ParsedArgs::RunStop(_)
+            | ParsedArgs::RunPause(_)
+            | ParsedArgs::RunResume(_)
+            | ParsedArgs::RunStatus(_) => run_direct(state, &self.runs, parsed, ctx, None),
+            ParsedArgs::EditUndo(a) => undo_named(&mut state, ctx, &a),
             ParsedArgs::RunList(_)
             | ParsedArgs::ResultsList(_)
             | ParsedArgs::ResultsRead(_)
@@ -325,7 +346,7 @@ impl ActionSession {
                 drop(state);
                 read_action(&self.runs, parsed)
             }
-            other => run_user_resource(&mut state, &workspace, def.name, &arg_digest, other),
+            other => run_user_resource(&mut state, &workspace, action, arg_digest, other),
         }
     }
 
@@ -371,6 +392,13 @@ impl ActionSession {
             StoredRequest::RunStop { run_id } => {
                 run_work(state, &self.runs, &ctx, RunWork::Stop { run_id })
             }
+            StoredRequest::RunPause { run_id } => {
+                run_work(state, &self.runs, &ctx, RunWork::Pause { run_id })
+            }
+            StoredRequest::RunResume { run_id } => {
+                run_work(state, &self.runs, &ctx, RunWork::Resume { run_id })
+            }
+            StoredRequest::EditUndo { args, .. } => undo_named(&mut state, &ctx, &args),
         }
     }
 
@@ -379,113 +407,4 @@ impl ActionSession {
     }
 }
 
-/// Restricted handle handed to the AI agent or an MCP client.
-///
-/// It can only list actions and call one. It cannot approve requests, change
-/// the permission mode, grant session allowances, undo or clear the audit log.
-pub struct ActionHandle {
-    pub(crate) state: Arc<Mutex<SessionState>>,
-    pub(crate) actor: Actor,
-    runs: RunHandles,
-}
-
-impl ActionHandle {
-    pub fn list_actions(&self) -> Vec<ActionSpec> {
-        list_actions()
-    }
-
-    /// Reads a run the way `run.status` does, but writes no audit line and
-    /// takes no session lock. Only for polling a run to see whether it has
-    /// ended; a caller that reports the answer calls `run.status` once.
-    pub fn run_status_quiet(&self, run_id: &str) -> Result<ActionOutput, ActionError> {
-        run_status(&self.runs, run_id)
-    }
-
-    /// The help pages of the engine folder, or None when no engine paths are set.
-    fn help_library(&self) -> Option<HelpLibrary> {
-        self.runs
-            .engine()
-            .map(|(_, engine_dir)| HelpLibrary::from_engine_dir(&engine_dir))
-    }
-
-    /// Checks a run start with the session lock released, then takes the lock
-    /// back. A failed check is audited as an ask that failed.
-    fn checked_start<'a>(
-        &'a self,
-        state: MutexGuard<'a, SessionState>,
-        ctx: &AuditCtx<'_>,
-        path: &str,
-    ) -> Result<(MutexGuard<'a, SessionState>, CheckedStart), ActionError> {
-        let workspace = state.undo.workspace_root().to_path_buf();
-        drop(state);
-        let outcome = check_start(&self.runs, &workspace, path);
-        let state = self.state.lock().map_err(|_| ActionError::LockPoisoned)?;
-        match outcome {
-            Ok(checked) => Ok((state, checked)),
-            Err(err) => {
-                state.record_audit(ctx, Decision::Ask, AuditResult::Failed)?;
-                Err(err)
-            }
-        }
-    }
-
-    pub fn call(&self, name_or_tool: &str, args: Value) -> Result<CallOutcome, ActionError> {
-        let mut state = self.state.lock().map_err(|_| ActionError::LockPoisoned)?;
-        let arg_digest = args_digest(&state, self.actor, name_or_tool, &args)?;
-        let (def, parsed) = validate_call(&state, self.actor, name_or_tool, args, &arg_digest)?;
-        let ctx = AuditCtx {
-            actor: self.actor,
-            action: def.name,
-            arg_digest: &arg_digest,
-        };
-        // A start is checked outside the session lock. Its risk class decides it.
-        let checked = match &parsed {
-            ParsedArgs::RunStart(a) if !state.mode.changes_nothing() => {
-                let (relocked, checked) = self.checked_start(state, &ctx, &a.path)?;
-                state = relocked;
-                Some(checked)
-            }
-            _ => None,
-        };
-        let risk = checked.as_ref().map_or(def.risk, |checked| checked.risk);
-        let decision = decide_call(&state, &ctx, state.mode, risk, None)?;
-        match decision {
-            Decision::Refuse => {
-                state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;
-                Err(ActionError::PermissionRefused {
-                    action: def.name.to_string(),
-                })
-            }
-            Decision::Ask => {
-                let call = AskCall {
-                    actor: self.actor,
-                    def,
-                    arg_digest,
-                    checked,
-                };
-                handle_ask(&mut state, &self.runs, call, parsed)
-            }
-            Decision::Allow => match parsed {
-                // Start and stop release the session lock before the registry call.
-                ParsedArgs::RunStart(_) | ParsedArgs::RunStop(_) => {
-                    let output = run_direct(state, &self.runs, parsed, &ctx, checked)?;
-                    Ok(CallOutcome::Completed { output })
-                }
-                // Reads run without the session lock, so a slow read does not block other actions.
-                ParsedArgs::RunList(_)
-                | ParsedArgs::ResultsList(_)
-                | ParsedArgs::ResultsRead(_)
-                | ParsedArgs::ResultsProgress(_)
-                | ParsedArgs::ResultsCommandSummary(_) => {
-                    let output = read_action_audited(state, &self.runs, parsed, &ctx)?;
-                    Ok(CallOutcome::Completed { output })
-                }
-                ParsedArgs::HelpSearch(a) => {
-                    let output = help_search_audited(state, self.help_library(), &a, &ctx)?;
-                    Ok(CallOutcome::Completed { output })
-                }
-                other => handle_allow(&mut state, &ctx, other, &self.runs),
-            },
-        }
-    }
-}
+pub use self::handle::ActionHandle;

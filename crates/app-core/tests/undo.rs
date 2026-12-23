@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use app_core::audit::Actor;
 use app_core::undo::{BeforeState, UndoError, UndoStack};
 
 static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -190,7 +191,7 @@ fn apply_pending_write_conflicts_when_file_changes_before_rename() {
     fs::write(&mission, b"concurrent-edit\n").expect("concurrent write");
 
     let err = stack
-        .apply_pending_write(pending, b"stale-write\n")
+        .apply_pending_write(Actor::User, pending, b"stale-write\n")
         .expect_err("must report conflict");
     assert!(matches!(err, UndoError::Conflict { .. }));
     assert_eq!(fs::read(&mission).unwrap(), b"concurrent-edit\n");
@@ -203,7 +204,7 @@ fn apply_pending_write_conflicts_when_file_changes_before_rename() {
         .expect("record absent");
     fs::write(ws.0.join("raced.script"), b"created-elsewhere\n").expect("create raced");
     let err = stack
-        .apply_pending_write(pending_new, b"our-create\n")
+        .apply_pending_write(Actor::User, pending_new, b"our-create\n")
         .expect_err("must report conflict on raced create");
     assert!(matches!(err, UndoError::Conflict { .. }));
     assert_eq!(

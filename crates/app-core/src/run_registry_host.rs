@@ -25,6 +25,20 @@ pub trait RunControl: Send + Sync {
     fn start(&self) -> Result<(), RunLaunchError>;
     fn stop(&self) -> Result<(), RunLaunchError>;
 
+    /// Asks the host to pause the run. The default refuses, so a control without pause needs no change.
+    fn pause(&self) -> Result<(), RunLaunchError> {
+        Err(RunLaunchError::Message(
+            "this run host does not support pause".to_owned(),
+        ))
+    }
+
+    /// Asks the host to resume a paused run. The default refuses, as `pause` does.
+    fn resume(&self) -> Result<(), RunLaunchError> {
+        Err(RunLaunchError::Message(
+            "this run host does not support resume".to_owned(),
+        ))
+    }
+
     /// Asks the host for the command summaries of its finished run. Only a host kept open
     /// after `end` answers; the default refuses, so a control without one needs no change.
     fn command_summaries(
@@ -62,6 +76,14 @@ impl RunControl for EngineRunControl {
 
     fn stop(&self) -> Result<(), RunLaunchError> {
         self.0.stop().map_err(RunLaunchError::from)
+    }
+
+    fn pause(&self) -> Result<(), RunLaunchError> {
+        self.0.pause().map_err(RunLaunchError::from)
+    }
+
+    fn resume(&self) -> Result<(), RunLaunchError> {
+        self.0.resume().map_err(RunLaunchError::from)
     }
 
     fn command_summaries(

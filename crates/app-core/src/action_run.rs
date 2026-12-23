@@ -127,6 +127,8 @@ fn lock_config(config: &Mutex<RunConfig>) -> MutexGuard<'_, RunConfig> {
 pub(crate) enum RunWork {
     Start { inspection: RunInspection },
     Stop { run_id: String },
+    Pause { run_id: String },
+    Resume { run_id: String },
 }
 
 impl RunLauncher for Arc<dyn RunLauncher> {
@@ -216,6 +218,46 @@ pub(crate) fn run_work(
             stop_run(&audit, &registry, ctx, &run_id)?;
             Ok(ActionOutput::RunStop { run_id })
         }
+        RunWork::Pause { run_id } => {
+            reserve_stop(&state, &registry, ctx, &run_id)?;
+            drop(state);
+            host_control(&audit, &registry, ctx, &run_id, RegistryControl::Pause)?;
+            Ok(ActionOutput::RunPause { run_id })
+        }
+        RunWork::Resume { run_id } => {
+            reserve_stop(&state, &registry, ctx, &run_id)?;
+            drop(state);
+            host_control(&audit, &registry, ctx, &run_id, RegistryControl::Resume)?;
+            Ok(ActionOutput::RunResume { run_id })
+        }
+    }
+}
+
+/// Which host control a pause or resume request sends.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum RegistryControl {
+    Pause,
+    Resume,
+}
+
+/// Outside the lock: pauses or resumes a live run. A failure writes a `Failed` audit line.
+fn host_control(
+    audit: &AuditLog,
+    registry: &SessionRegistry,
+    ctx: &AuditCtx<'_>,
+    run_id: &str,
+    control: RegistryControl,
+) -> Result<(), ActionError> {
+    let outcome = match control {
+        RegistryControl::Pause => registry.pause(run_id),
+        RegistryControl::Resume => registry.resume(run_id),
+    };
+    match outcome {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            record(audit, ctx, Decision::Allow, AuditResult::Failed)?;
+            Err(err.into())
+        }
     }
 }
 
@@ -246,6 +288,10 @@ pub(crate) fn run_direct(
             run_work(state, runs, ctx, RunWork::Start { inspection })
         }
         ParsedArgs::RunStop(a) => run_work(state, runs, ctx, RunWork::Stop { run_id: a.run_id }),
+        ParsedArgs::RunPause(a) => run_work(state, runs, ctx, RunWork::Pause { run_id: a.run_id }),
+        ParsedArgs::RunResume(a) => {
+            run_work(state, runs, ctx, RunWork::Resume { run_id: a.run_id })
+        }
         ParsedArgs::RunStatus(a) => {
             drop(state);
             run_status(runs, &a.run_id)

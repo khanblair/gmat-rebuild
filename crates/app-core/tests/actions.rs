@@ -89,7 +89,7 @@ fn registry_names_and_tool_names_are_unique_and_lookup_both() {
     let agent = session.agent_handle();
 
     let actions = list_actions();
-    assert_eq!(actions.len(), 25);
+    assert_eq!(actions.len(), 28);
     assert_eq!(agent.list_actions(), actions);
 
     let mut names = std::collections::HashSet::new();
@@ -117,7 +117,8 @@ fn action_risk_classes_match_policy() {
             "mission.new" | "script.edit" => RiskClass::Edit,
             "mission.open" | "script.read" | "script.search" => RiskClass::Read,
             "run.start" => RiskClass::External,
-            "run.stop" => RiskClass::Edit,
+            "run.stop" | "run.pause" | "run.resume" => RiskClass::Edit,
+            "edit.undo" => RiskClass::Edit,
             "run.status"
             | "run.list"
             | "results.list"

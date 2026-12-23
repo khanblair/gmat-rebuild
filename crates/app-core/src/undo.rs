@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
 use crate::atomic_write::FileModePolicy;
-use crate::audit::sha256_hex;
+use crate::audit::{Actor, sha256_hex};
 use crate::dir_handle::{HandleError, Root, Staged, normal_parts};
 
 const MAX_SYMLINK_DEPTH: usize = 40;
@@ -56,6 +56,7 @@ pub struct UndoStep {
     path: PathBuf,
     before: BeforeState,
     after_digest: Option<String>,
+    actor: Actor,
 }
 
 impl UndoStep {
@@ -69,6 +70,11 @@ impl UndoStep {
 
     pub fn after_digest(&self) -> Option<&str> {
         self.after_digest.as_deref()
+    }
+
+    /// Who made the change this step undoes.
+    pub fn actor(&self) -> Actor {
+        self.actor
     }
 }
 
@@ -155,7 +161,13 @@ impl UndoStack {
         })
     }
 
+    /// Current bytes of a file inside the workspace, `None` when it is absent.
+    pub fn current_bytes(&self, path: &Path) -> Result<Option<Vec<u8>>, UndoError> {
+        read_file(&self.workspace_root, path)
+    }
+
     /// Finalizes a previously recorded change after the file has been modified.
+    /// The step is recorded as the user's change.
     pub fn commit_change(&mut self, pending: PendingChange) -> Result<UndoStep, UndoError> {
         verify_same_path(&self.workspace_root, &pending.path, pending.before.digest())?;
         let after_digest = read_digest_or_none(&self.workspace_root, &pending.path)?;
@@ -163,23 +175,26 @@ impl UndoStack {
             path: pending.path,
             before: pending.before,
             after_digest,
+            actor: Actor::User,
         };
         self.push_step(step.clone());
         Ok(step)
     }
 
-    /// Records the previous state, writes `contents` atomically, and pushes an undo step.
+    /// Records the previous state, writes `contents` atomically as the user, and pushes an undo step.
     pub fn apply_write(&mut self, path: &Path, contents: &[u8]) -> Result<UndoStep, UndoError> {
         let pending = self.record_before(path)?;
-        self.apply_pending_write(pending, contents)
+        self.apply_pending_write(Actor::User, pending, contents)
     }
 
-    /// Writes `contents` atomically for a recorded `PendingChange`.
+    /// Writes `contents` atomically for a recorded `PendingChange`. The new step records `actor`
+    /// as the one who made the change.
     ///
     /// Re-checks the resolved path and file digest right before the rename so a
     /// concurrent edit returns `UndoError::Conflict` instead of being overwritten.
     pub fn apply_pending_write(
         &mut self,
+        actor: Actor,
         pending: PendingChange,
         contents: &[u8],
     ) -> Result<UndoStep, UndoError> {
@@ -200,6 +215,7 @@ impl UndoStack {
             path: pending.path,
             before: pending.before,
             after_digest: Some(sha256_hex(contents)),
+            actor,
         };
         self.push_step(step.clone());
         Ok(step)

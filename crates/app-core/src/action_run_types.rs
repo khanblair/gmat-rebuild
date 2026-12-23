@@ -17,6 +17,24 @@ pub struct RunStopArgs {
     pub run_id: String,
 }
 
+/// Arguments of `run.pause` and `run.resume`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunControlArgs {
+    pub run_id: String,
+}
+
+pub(crate) fn run_control_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "run_id": { "type": "string", "description": "Id of a live run, as returned by run.start." }
+        },
+        "required": ["run_id"],
+        "additionalProperties": false
+    })
+}
+
 /// Arguments of `run.status`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

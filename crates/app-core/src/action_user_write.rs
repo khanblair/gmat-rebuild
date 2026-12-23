@@ -72,6 +72,7 @@ pub(crate) fn is_user_write(action: &str) -> bool {
             | "resource.set"
             | "resource.rename"
             | "resource.remove"
+            | "edit.undo"
     )
 }
 

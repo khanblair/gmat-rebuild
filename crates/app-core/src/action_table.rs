@@ -4,13 +4,16 @@ use crate::action_help::help_search_schema;
 use crate::action_results_types::{
     results_list_schema, results_progress_schema, results_read_schema, run_list_schema,
 };
-use crate::action_run_types::{run_start_schema, run_status_schema, run_stop_schema};
+use crate::action_run_types::{
+    run_control_schema, run_start_schema, run_status_schema, run_stop_schema,
+};
 use crate::action_schemas::{
     mission_new_schema, mission_open_schema, script_edit_schema, script_read_schema,
     script_search_schema,
 };
 use crate::action_summary_types::command_summary_schema;
 use crate::action_types::{ActionDef, ActionKind};
+use crate::actions::undo_action::edit_undo_schema;
 use crate::permissions::RiskClass;
 
 /// Single source of truth for every registered action.
@@ -72,6 +75,22 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
         schema_fn: run_stop_schema,
     },
     ActionDef {
+        kind: ActionKind::RunPause,
+        name: "run.pause",
+        tool_name: "run_pause",
+        description: "Pause a live run by its run id. The run pauses at its next plot frame or check.",
+        risk: RiskClass::Edit,
+        schema_fn: run_control_schema,
+    },
+    ActionDef {
+        kind: ActionKind::RunResume,
+        name: "run.resume",
+        tool_name: "run_resume",
+        description: "Resume a paused run by its run id.",
+        risk: RiskClass::Edit,
+        schema_fn: run_control_schema,
+    },
+    ActionDef {
         kind: ActionKind::RunStatus,
         name: "run.status",
         tool_name: "run_status",
@@ -126,5 +145,13 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
         description: "Search GMAT's help pages for words (up to 20 hits), or read one help page by its file name (up to 2000 lines).",
         risk: RiskClass::Read,
         schema_fn: help_search_schema,
+    },
+    ActionDef {
+        kind: ActionKind::EditUndo,
+        name: "edit.undo",
+        tool_name: "edit_undo",
+        description: "Undo the newest file edit, named by its path and after-digest. Refused when a newer edit exists or the file changed since.",
+        risk: RiskClass::Edit,
+        schema_fn: edit_undo_schema,
     },
 ];

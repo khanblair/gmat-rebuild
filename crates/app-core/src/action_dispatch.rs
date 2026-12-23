@@ -22,6 +22,7 @@ use crate::action_types::{
     MAX_AUDIT_NAME_CHARS, MAX_PENDING_REQUESTS, ParsedArgs, PendingRequest, PendingSummary,
     find_action,
 };
+use crate::actions::undo_action::{blocks_caller, undo_named, undo_preview};
 use crate::arg_digest::streamed_json_digest;
 use crate::audit::{Actor, ArgumentDigest, AuditEvent, AuditLog, AuditResult};
 use crate::permission_rules::PermissionRules;
@@ -96,6 +97,7 @@ impl SessionState {
 
     pub(crate) fn apply_planned_write(
         &mut self,
+        actor: Actor,
         planned: &PlannedWrite,
     ) -> Result<UndoStep, ActionError> {
         let pending = self.undo.record_before(&planned.path.resolved)?;
@@ -106,7 +108,7 @@ impl SessionState {
         }
         let step = self
             .undo
-            .apply_pending_write(pending, planned.after_text.as_bytes())?;
+            .apply_pending_write(actor, pending, planned.after_text.as_bytes())?;
         Ok(step)
     }
 
@@ -116,7 +118,7 @@ impl SessionState {
         planned: &PlannedWrite,
     ) -> Result<ActionOutput, ActionError> {
         self.audit.ensure_writable()?;
-        if let Err(err) = self.apply_planned_write(planned) {
+        if let Err(err) = self.apply_planned_write(ctx.actor, planned) {
             // A write that did not happen is still audited: a changed file is a refusal.
             let (decision, result) = match err {
                 ActionError::FileChanged { .. } => (Decision::Refuse, AuditResult::Refused),
@@ -195,6 +197,13 @@ pub(crate) fn validate_call(
     {
         state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;
         return Err(err);
+    }
+    // The agent and MCP cannot undo the user's newest edit, in any mode.
+    if let ParsedArgs::EditUndo(_) = &parsed
+        && blocks_caller(&state.undo, actor)
+    {
+        state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;
+        return Err(ActionError::UndoOfOtherCaller);
     }
     Ok((def, parsed))
 }
@@ -281,7 +290,7 @@ pub(crate) fn handle_ask(
                 },
             )
         }
-        None => match prepare_request(&workspace, runs, parsed) {
+        None => match prepare_request(&workspace, runs, parsed, &state.undo) {
             Ok(request) => (def.risk, request),
             Err(err) => {
                 state.record_audit(&ctx, Decision::Ask, AuditResult::Failed)?;
@@ -344,8 +353,11 @@ pub(crate) fn handle_allow(
         }
         // The caller sends run start and stop through `run_direct`, which
         // releases the session lock before the registry call.
+        ParsedArgs::EditUndo(a) => undo_named(state, ctx, &a),
         ParsedArgs::RunStart(_)
         | ParsedArgs::RunStop(_)
+        | ParsedArgs::RunPause(_)
+        | ParsedArgs::RunResume(_)
         | ParsedArgs::RunList(_)
         | ParsedArgs::ResultsList(_)
         | ParsedArgs::ResultsRead(_)
@@ -364,6 +376,7 @@ fn prepare_request(
     workspace: &Path,
     runs: &RunHandles,
     parsed: ParsedArgs,
+    undo: &UndoStack,
 ) -> Result<StoredRequest, ActionError> {
     match parsed {
         ParsedArgs::RunStart(a) => {
@@ -385,6 +398,18 @@ fn prepare_request(
         ParsedArgs::RunStop(a) => {
             prepare_stop(runs, &a.run_id)?;
             Ok(StoredRequest::RunStop { run_id: a.run_id })
+        }
+        ParsedArgs::RunPause(a) => {
+            prepare_stop(runs, &a.run_id)?;
+            Ok(StoredRequest::RunPause { run_id: a.run_id })
+        }
+        ParsedArgs::RunResume(a) => {
+            prepare_stop(runs, &a.run_id)?;
+            Ok(StoredRequest::RunResume { run_id: a.run_id })
+        }
+        ParsedArgs::EditUndo(a) => {
+            let preview = undo_preview(undo, &a)?;
+            Ok(StoredRequest::EditUndo { args: a, preview })
         }
         other => prepare_write(workspace, other).map(StoredRequest::Write),
     }
@@ -410,6 +435,9 @@ pub(crate) fn parse_args(def: &'static ActionDef, args: Value) -> Result<ParsedA
         ActionKind::ScriptSearch => decode_args(def.name, args).map(ParsedArgs::ScriptSearch),
         ActionKind::RunStart => decode_args(def.name, args).map(ParsedArgs::RunStart),
         ActionKind::RunStop => decode_args(def.name, args).map(ParsedArgs::RunStop),
+        ActionKind::RunPause => decode_args(def.name, args).map(ParsedArgs::RunPause),
+        ActionKind::RunResume => decode_args(def.name, args).map(ParsedArgs::RunResume),
+        ActionKind::EditUndo => decode_args(def.name, args).map(ParsedArgs::EditUndo),
         ActionKind::RunStatus => decode_args(def.name, args).map(ParsedArgs::RunStatus),
         ActionKind::RunList => decode_args(def.name, args).map(ParsedArgs::RunList),
         ActionKind::ResultsList => decode_args(def.name, args).map(ParsedArgs::ResultsList),
