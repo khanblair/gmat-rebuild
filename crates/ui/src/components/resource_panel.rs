@@ -77,6 +77,8 @@ pub struct ResourcePanel {
     fields_truncated: bool,
     /// The engine's message when the last read failed. The page shows it and no fields.
     load_error: Option<String>,
+    /// Messages of field writes that failed before a read failed. Shown under the read error.
+    load_notes: Vec<String>,
 }
 
 impl EventEmitter<ResourcePanelEvent> for ResourcePanel {}
@@ -101,6 +103,7 @@ impl ResourcePanel {
             cut_values: HashSet::new(),
             fields_truncated: false,
             load_error: None,
+            load_notes: Vec::new(),
         }
     }
 
@@ -118,6 +121,7 @@ impl ResourcePanel {
         self.cut_values.clear();
         self.fields_truncated = false;
         self.load_error = None;
+        self.load_notes.clear();
         self.search
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();

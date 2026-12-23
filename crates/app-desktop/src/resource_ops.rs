@@ -187,7 +187,8 @@ pub(crate) fn group_for_type(type_name: &str) -> ResourceGroup {
         "GroundStation" => ResourceGroup::GroundStation,
         "ChemicalTank" | "ChemicalThruster" | "Thruster" | "ElectricTank" | "ElectricThruster"
         | "SolarPowerSystem" | "NuclearPowerSystem" | "Plate" | "Imager" | "FieldOfView"
-        | "Antenna" | "Receiver" | "Transmitter" | "Transponder" => ResourceGroup::Hardware,
+        | "ConicalFOV" | "RectangularFOV" | "CustomFOV" | "Antenna" | "Receiver"
+        | "Transmitter" | "Transponder" => ResourceGroup::Hardware,
         "ImpulsiveBurn" | "FiniteBurn" => ResourceGroup::Burns,
         "Propagator" | "ForceModel" => ResourceGroup::Propagators,
         "SolarSystem"
@@ -231,7 +232,13 @@ pub(crate) fn addable_types() -> Vec<(ResourceGroup, Vec<String>)> {
         (ResourceGroup::GroundStation, &["GroundStation"]),
         (
             ResourceGroup::Hardware,
-            &["ChemicalTank", "ChemicalThruster"],
+            &[
+                "ChemicalTank",
+                "ChemicalThruster",
+                "ConicalFOV",
+                "RectangularFOV",
+                "CustomFOV",
+            ],
         ),
         (ResourceGroup::Burns, &["ImpulsiveBurn", "FiniteBurn"]),
         (ResourceGroup::Propagators, &["Propagator", "ForceModel"]),

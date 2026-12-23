@@ -25,11 +25,16 @@ use crate::script_completion::{completion_names, engine_type_name};
 /// Longest time the probe load may take, host start-up included.
 const LOAD_TIME_LIMIT: Duration = Duration::from_secs(120);
 
-/// The probe mission, and how many offered fields it could not set.
+/// The probe mission, how many offered fields it set, and how many it could not set.
 struct Probe {
     text: String,
+    set: usize,
     left_out: usize,
 }
+
+/// The lowest number of fields the probe must set. Fewer means the probe is nearly empty and the
+/// check would pass without testing the names.
+const MIN_FIELDS_SET: usize = 100;
 
 /// The type names completion offers after `Create`.
 fn types_offered(state: &CatalogState) -> Vec<String> {
@@ -64,16 +69,22 @@ fn build_probe(state: &CatalogState, catalog: &Catalog) -> Probe {
     let source = completion_names(state, &records);
     let mut probe = Probe {
         text: String::new(),
+        set: 0,
         left_out: 0,
     };
     for record in &records {
-        probe
-            .text
-            .push_str(&format!("Create {} {};\n", record.type_name, record.name));
+        // An Array needs a size before it loads, so the probe gives it one.
+        let header = if record.type_name == "Array" {
+            format!("Create Array {}[1,1];\n", record.name)
+        } else {
+            format!("Create {} {};\n", record.type_name, record.name)
+        };
+        probe.text.push_str(&header);
         let engine_type = engine_type_name(&record.type_name);
         for field in source.items_for(&format!("{}.", record.name)) {
             match default_for(catalog, engine_type, &field) {
                 Some(default) => {
+                    probe.set += 1;
                     probe
                         .text
                         .push_str(&format!("{}.{field} = {default};\n", record.name));
@@ -121,9 +132,15 @@ fn live_completion_names_are_not_unknown_to_the_engine() {
     let _ = fs::remove_dir_all(&root);
 
     println!(
-        "probed {} types; {} offered fields left out (read-only or no default)",
+        "probed {} types; set {} fields; {} offered fields left out (read-only or no default)",
         types_offered(&state).len(),
+        probe.set,
         probe.left_out
+    );
+    assert!(
+        probe.set > MIN_FIELDS_SET,
+        "the probe set only {} fields, so the check would not test the names",
+        probe.set
     );
     match result {
         Ok(_) => {}

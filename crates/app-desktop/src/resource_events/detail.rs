@@ -101,7 +101,14 @@ impl MainWindow {
             }
             Err(message) => {
                 self.resource_book.notice = Some(message.clone());
-                panel.update(cx, |panel, cx| panel.set_load_error(message, window, cx));
+                // Failed field writes keep their messages, listed under the read error.
+                let notes: Vec<String> = errors
+                    .iter()
+                    .map(|(field, text)| format!("{field}: {text}"))
+                    .collect();
+                panel.update(cx, |panel, cx| {
+                    panel.set_load_error(message, notes, window, cx)
+                });
                 cx.notify();
             }
         }

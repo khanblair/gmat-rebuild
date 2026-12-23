@@ -272,7 +272,7 @@ fn failed_read_shows_its_message_and_no_fields(cx: &mut TestAppContext) {
     let (panel, cx) = open_panel(cx, sample_form());
     cx.update(|window, app| {
         panel.update(app, |p, cx| {
-            p.set_load_error(LOAD_FAILURE.to_owned(), window, cx);
+            p.set_load_error(LOAD_FAILURE.to_owned(), Vec::new(), window, cx);
         });
     });
     settle(cx);
@@ -288,4 +288,30 @@ fn failed_read_shows_its_message_and_no_fields(cx: &mut TestAppContext) {
             .map(str::to_owned)
     });
     assert_eq!(shown.as_deref(), Some(LOAD_FAILURE), "the message is shown");
+}
+
+const WRITE_FAILURE: &str = "SMA must be positive";
+
+#[gpui_kit::test]
+fn failed_write_messages_are_listed_under_the_read_error(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let note = format!("SMA: {WRITE_FAILURE}");
+    let notes = vec![note.clone()];
+    cx.update(|window, app| {
+        panel.update(app, |p, cx| {
+            p.set_load_error(LOAD_FAILURE.to_owned(), notes, window, cx);
+        });
+    });
+    settle(cx);
+    let shown = cx.update(|window, _| {
+        window
+            .find("resource-load-note-0")
+            .label()
+            .map(str::to_owned)
+    });
+    assert_eq!(
+        shown.as_deref(),
+        Some(note.as_str()),
+        "the write message is kept"
+    );
 }

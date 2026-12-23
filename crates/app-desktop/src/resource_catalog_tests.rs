@@ -233,6 +233,51 @@ fn add_menu_omits_math_parameters_and_noncreatable_parity_types() {
 }
 
 #[test]
+fn concrete_field_of_view_types_are_addable_hardware() {
+    let mut report = spacecraft_report();
+    for name in ["ConicalFOV", "RectangularFOV", "CustomFOV"] {
+        report.resource_types.push(ResourceTypeFrame {
+            name: name.to_owned(),
+            fields: Vec::new(),
+            fields_truncated: false,
+            skipped_fields: 0,
+        });
+    }
+    let catalog = EngineCatalog::new(
+        Some(config()),
+        Arc::new(FakeSource {
+            report,
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        }),
+    );
+    let state = CatalogState::from_answer(catalog.catalog());
+
+    let groups = addable_types_for(&state);
+    let hardware = groups
+        .iter()
+        .find(|(group, _)| *group == ui::components::ResourceGroup::Hardware)
+        .map(|(_, types)| types.clone())
+        .unwrap_or_default();
+    assert_eq!(hardware, ["ConicalFOV", "RectangularFOV", "CustomFOV"]);
+}
+
+#[test]
+fn built_in_hardware_offers_the_concrete_field_of_view_types() {
+    let groups = crate::resource_ops::addable_types();
+    let hardware = groups
+        .iter()
+        .find(|(group, _)| *group == ui::components::ResourceGroup::Hardware)
+        .map(|(_, types)| types.clone())
+        .unwrap_or_default();
+    for name in ["ConicalFOV", "RectangularFOV", "CustomFOV"] {
+        assert!(
+            hardware.iter().any(|offered| offered == name),
+            "{name} is offered"
+        );
+    }
+}
+
+#[test]
 fn propagator_uses_prop_setup_fields_and_is_offered_by_its_script_name() {
     let mut report = spacecraft_report();
     report.resource_types.push(ResourceTypeFrame {

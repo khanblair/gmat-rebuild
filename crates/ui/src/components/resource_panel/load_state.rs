@@ -2,10 +2,10 @@
 //! shows a spinner; when the read fails it shows the engine's message. Neither view shows fields.
 
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Role,
+    AnyElement, Context, ElementId, InteractiveElement, IntoElement, ParentElement, Role,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
-    component::{Icon, Sizable as _, Theme, h_flex, spinner::Spinner},
+    component::{Icon, Sizable as _, Theme, h_flex, spinner::Spinner, v_flex},
     div, px,
 };
 
@@ -17,8 +17,15 @@ use crate::{
 
 impl ResourcePanel {
     /// Shows a failed read in place of the fields. The resource's name and type stay in the
-    /// header, and the fields of the page before are dropped.
-    pub fn set_load_error(&mut self, message: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// header, and the fields of the page before are dropped. `notes` are messages of field
+    /// writes that failed earlier; they are listed under the read error.
+    pub fn set_load_error(
+        &mut self,
+        message: String,
+        notes: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let resource = self.form.resource().to_owned();
         let type_name = self.form.type_name().to_owned();
         self.set_form(
@@ -27,6 +34,7 @@ impl ResourcePanel {
             cx,
         );
         self.load_error = Some(message);
+        self.load_notes = notes;
         cx.notify();
     }
 
@@ -51,9 +59,10 @@ impl ResourcePanel {
             .into_any_element()
     }
 
-    /// The page after a failed read: a danger icon and the engine's message, in words.
+    /// The page after a failed read: a danger icon and the engine's message, in words, then the
+    /// messages of field writes that failed before the read.
     pub(super) fn render_load_error(&self, message: &str, theme: &Theme) -> AnyElement {
-        h_flex()
+        let error_row = h_flex()
             .id("resource-load-error")
             .test_support()
             .role(Role::Alert)
@@ -62,7 +71,6 @@ impl ResourcePanel {
             .min_w_0()
             .items_start()
             .gap(px(SPACE_2))
-            .p(px(SPACE_4))
             .child(
                 div().pt(px(SPACE_1)).flex_shrink_0().child(
                     Icon::new(LucideIcon::CircleX)
@@ -78,7 +86,28 @@ impl ResourcePanel {
                     .text_size(px(TYPE_BODY_SIZE))
                     .text_color(theme.foreground)
                     .child(message.to_owned()),
-            )
+            );
+        let notes = self.load_notes.iter().enumerate().map(|(position, note)| {
+            div()
+                .id(ElementId::Name(
+                    format!("resource-load-note-{position}").into(),
+                ))
+                .test_support()
+                .aria_label(note.clone())
+                .w_full()
+                .min_w_0()
+                .whitespace_normal()
+                .text_size(px(TYPE_BODY_SIZE))
+                .text_color(theme.foreground)
+                .child(note.clone())
+        });
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(SPACE_2))
+            .p(px(SPACE_4))
+            .child(error_row)
+            .children(notes)
             .into_any_element()
     }
 }
