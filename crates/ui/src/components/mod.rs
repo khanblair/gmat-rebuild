@@ -119,7 +119,7 @@ pub use mission_tree_actions::{
     CommandAction, CommandAppend, CommandDelete, CommandInsertAfter, CommandInsertBefore,
     CommandMoveDown, CommandMoveUp, CommandRename, CommandSummary,
 };
-pub use mission_tree_menu::mission_append_button;
+pub use mission_tree_menu::{mission_append_button, mission_filter_button};
 pub use mission_tree_model::{
     AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTreeEvent, check_command_name,
     flatten_mission_rows,
@@ -127,7 +127,8 @@ pub use mission_tree_model::{
 pub use mode_menu::ModeMenu;
 pub use output_model::{
     OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutcome, RunOutputFile,
-    RunOutputFileKind, RunRecord, flatten_output_rows, sorted_runs_newest_first,
+    RunOutputFileKind, RunRecord, flatten_output_rows, flatten_output_rows_matching,
+    sorted_runs_newest_first,
 };
 pub use output_tree::OutputTree;
 pub use panel_header::panel_header;

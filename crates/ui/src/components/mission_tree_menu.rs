@@ -41,6 +41,69 @@ pub fn mission_append_button(tree: &Entity<MissionTree>, cx: &App) -> impl IntoE
         .dropdown_menu(move |menu, _, cx| header_menu(menu, &weak, cx))
 }
 
+/// The filter button on the Mission sequence header. Its menu lists All and each category, with
+/// the current choice checked. While a category filter is set, the button is filled, so the
+/// filter is visible even when the menu is closed.
+pub fn mission_filter_button(tree: &Entity<MissionTree>, cx: &App) -> impl IntoElement + use<> {
+    let weak = tree.downgrade();
+    let current = tree.read(cx).filter().map(str::to_owned);
+    let label = match &current {
+        Some(category) => format!("Filter commands: {category}"),
+        None => "Filter commands by category".to_owned(),
+    };
+    let button = Button::new("mission-tree-header-filter")
+        .small()
+        .icon(LucideIcon::Funnel)
+        .tooltip(label.clone())
+        .accessibility_label(label);
+    let button = if current.is_some() {
+        button.primary()
+    } else {
+        button.ghost()
+    };
+    button.dropdown_menu(move |menu, _, cx| filter_menu(menu, &weak, cx))
+}
+
+/// The filter menu: All, then each category. The current choice is checked.
+fn filter_menu(
+    menu: PopupMenu,
+    weak: &WeakEntity<MissionTree>,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some(tree) = weak.upgrade() else {
+        return menu;
+    };
+    let (current, categories) = {
+        let tree = tree.read(cx);
+        (tree.filter().map(str::to_owned), tree.categories().to_vec())
+    };
+    let mut menu = menu.item(filter_item(weak, None, "All", current.is_none()));
+    for category in categories {
+        let checked = current.as_deref() == Some(category.as_str());
+        menu = menu.item(filter_item(
+            weak,
+            Some(category.clone()),
+            &category,
+            checked,
+        ));
+    }
+    menu
+}
+
+fn filter_item(
+    weak: &WeakEntity<MissionTree>,
+    choice: Option<String>,
+    label: &str,
+    checked: bool,
+) -> PopupMenuItem {
+    let weak = weak.clone();
+    PopupMenuItem::new(label.to_owned())
+        .checked(checked)
+        .on_click(move |_, _, cx| {
+            let _ = weak.update(cx, |tree, cx| tree.set_filter(choice.as_deref(), cx));
+        })
+}
+
 /// The header menu: one titled block per category, with a separator between blocks.
 fn header_menu(
     menu: PopupMenu,

@@ -51,6 +51,8 @@ pub struct ResourceTree {
     pub(super) collapsed: BTreeSet<ResourceGroup>,
     pub(super) rows: Vec<ResourceRow>,
     pub(super) query: String,
+    /// False when the caller draws the search for this tree, as the sidebar does.
+    pub(super) search_shown: bool,
     pub(super) selected: Option<String>,
     pub(super) focused_index: Option<usize>,
     pub(super) adding: bool,
@@ -80,6 +82,7 @@ impl ResourceTree {
             collapsed: BTreeSet::new(),
             rows: flatten_rows(&[], &BTreeSet::new(), ""),
             query: String::new(),
+            search_shown: true,
             selected: None,
             focused_index: None,
             adding: false,
@@ -138,6 +141,18 @@ impl ResourceTree {
     /// The name of the selected resource, if a resource is selected.
     pub fn selected(&self) -> Option<&str> {
         self.selected.as_deref()
+    }
+
+    /// Drops the tree's own search box. The caller draws one search for its tree, as the sidebar
+    /// does. The search text still filters the rows.
+    pub fn without_search_box(mut self) -> Self {
+        self.search_shown = false;
+        self
+    }
+
+    /// Whether the tree draws its own search box.
+    pub fn search_box_shown(&self) -> bool {
+        self.search_shown
     }
 
     /// The current search text.
@@ -466,13 +481,12 @@ impl Render for ResourceTree {
         };
         let status = self.render_status(cx);
         self.add_scroll.reveal_focused(window);
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .gap(px(SPACE_2))
-            .child(Input::new(&self.search).aria_label("Search resources by name or type"))
-            .children(status)
-            .child(body)
+        let column = v_flex().size_full().min_h_0().min_w_0().gap(px(SPACE_2));
+        let column = if self.search_shown {
+            column.child(Input::new(&self.search).aria_label("Search resources by name or type"))
+        } else {
+            column
+        };
+        column.children(status).child(body)
     }
 }

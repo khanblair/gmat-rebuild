@@ -248,6 +248,53 @@ pub fn flatten_output_rows(runs: &[RunRecord], expanded: &BTreeSet<String>) -> V
     rows
 }
 
+/// Flattens like [`flatten_output_rows`], but keeps only the runs and files that match `query`,
+/// ignoring case. A run matches by its mission name, and then all its files are kept. Otherwise
+/// only the files whose names match are kept. A blank query keeps everything. While a query is
+/// set, each kept run is drawn expanded, so its matching files show.
+pub fn flatten_output_rows_matching(runs: &[RunRecord], query: &str) -> Vec<OutputTreeRow> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return flatten_output_rows(runs, &BTreeSet::new());
+    }
+    let mut rows = Vec::new();
+    for run in sorted_runs_newest_first(runs) {
+        let run_matches = run.mission_name.to_lowercase().contains(&needle);
+        let files: Vec<&RunOutputFile> = run
+            .files
+            .iter()
+            .filter(|file| run_matches || file.name.to_lowercase().contains(&needle))
+            .collect();
+        if !run_matches && files.is_empty() {
+            continue;
+        }
+        let reason = run
+            .reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        rows.push(OutputTreeRow::Run {
+            run_id: run.id.clone(),
+            mission_name: run.mission_name.clone(),
+            started_at: run.started_at.clone(),
+            outcome: run.outcome,
+            reason,
+            file_count: run.files.len(),
+            expanded: true,
+        });
+        for file in files {
+            rows.push(OutputTreeRow::File {
+                run_id: run.id.clone(),
+                file_id: file.id.clone(),
+                name: file.name.clone(),
+                kind: file.kind,
+            });
+        }
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,6 +394,30 @@ mod tests {
                 ..
             } if run_id == "run-1"
         ));
+    }
+
+    #[test]
+    fn query_keeps_matching_runs_and_files_and_expands_them() {
+        let runs = sample_runs();
+        let none = BTreeSet::new();
+        let by_file = flatten_output_rows_matching(&runs, "orbitplot");
+        assert_eq!(by_file.len(), 2, "run-2 and its matching plot only");
+        assert!(
+            matches!(&by_file[0], OutputTreeRow::Run { run_id, expanded: true, .. } if run_id == "run-2")
+        );
+        assert!(matches!(&by_file[1], OutputTreeRow::File { name, .. } if name == "OrbitPlot"));
+        let by_run = flatten_output_rows_matching(&runs, "TARGET");
+        assert_eq!(
+            by_run.len(),
+            3,
+            "a run that matches by name keeps all its files"
+        );
+        assert!(flatten_output_rows_matching(&runs, "nothing-here").is_empty());
+        assert_eq!(
+            flatten_output_rows_matching(&runs, "  ").len(),
+            flatten_output_rows(&runs, &none).len(),
+            "a blank query changes nothing"
+        );
     }
 
     #[test]

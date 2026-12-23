@@ -55,6 +55,8 @@ pub struct MissionTree {
     pub(super) rows: Vec<MissionRow>,
     pub(super) query: String,
     pub(super) filter: Option<String>,
+    /// False when the caller draws the search and the category buttons for this tree.
+    pub(super) controls_shown: bool,
     pub(super) selected: Option<Vec<usize>>,
     pub(super) focused_index: Option<usize>,
     pub(super) adding: Option<AddPlace>,
@@ -86,6 +88,7 @@ impl MissionTree {
             rows: flatten_mission_rows(&[], &BTreeSet::new(), "", None),
             query: String::new(),
             filter: None,
+            controls_shown: true,
             selected: None,
             focused_index: None,
             adding: None,
@@ -162,6 +165,18 @@ impl MissionTree {
     /// The path of the selected command, if one is selected.
     pub fn selected(&self) -> Option<&[usize]> {
         self.selected.as_deref()
+    }
+
+    /// Drops the tree's own search box and category buttons. The caller draws them instead, as the
+    /// sidebar does. The search text and the category filter still narrow the rows.
+    pub fn without_controls(mut self) -> Self {
+        self.controls_shown = false;
+        self
+    }
+
+    /// Whether the tree draws its own search box and category buttons.
+    pub fn controls_shown(&self) -> bool {
+        self.controls_shown
     }
 
     /// The current search text.
@@ -410,15 +425,19 @@ impl Render for MissionTree {
         // The key handler sits on the whole view, so Escape in the rename box reaches it too.
         let status = self.render_status(cx);
         self.add_scroll.reveal_focused(window);
-        v_flex()
+        let mut column = v_flex()
             .size_full()
             .min_h_0()
             .min_w_0()
             .gap(px(SPACE_2))
-            .on_key_down(cx.listener(Self::on_key_down))
-            .child(Input::new(&self.search).aria_label("Search commands by name, type or script"))
-            .child(self.render_filters(cx))
-            .children(status)
-            .child(body)
+            .on_key_down(cx.listener(Self::on_key_down));
+        if self.controls_shown {
+            column = column
+                .child(
+                    Input::new(&self.search).aria_label("Search commands by name, type or script"),
+                )
+                .child(self.render_filters(cx));
+        }
+        column.children(status).child(body)
     }
 }

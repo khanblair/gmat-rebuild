@@ -18,6 +18,7 @@ use crate::{
     components::{
         output_model::{
             OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, flatten_output_rows,
+            flatten_output_rows_matching,
         },
         output_rows::{
             render_empty_state, render_error_state, render_file_row_content, render_loading_state,
@@ -38,6 +39,8 @@ struct RowVisual<'a> {
 pub struct OutputTree {
     state: OutputTreeState,
     expanded_runs: BTreeSet<String>,
+    /// The sidebar search text. Blank shows every run and file.
+    query: String,
     rows: Vec<OutputTreeRow>,
     selected: Option<OutputSelection>,
     focused_index: Option<usize>,
@@ -53,6 +56,7 @@ impl OutputTree {
         let mut tree = Self {
             state: OutputTreeState::Empty,
             expanded_runs: BTreeSet::new(),
+            query: String::new(),
             rows: Vec::new(),
             selected: None,
             focused_index: None,
@@ -69,6 +73,18 @@ impl OutputTree {
 
     pub fn selected(&self) -> Option<&OutputSelection> {
         self.selected.as_ref()
+    }
+
+    /// The current search text.
+    pub fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// Sets the search text and keeps only the runs and files that match it.
+    pub fn set_query(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.query = text.to_owned();
+        self.rebuild_rows();
+        cx.notify();
     }
 
     pub fn rows(&self) -> &[OutputTreeRow] {
@@ -105,7 +121,10 @@ impl OutputTree {
 
     fn rebuild_rows(&mut self) {
         self.rows = match &self.state {
-            OutputTreeState::Filled(runs) => flatten_output_rows(runs, &self.expanded_runs),
+            OutputTreeState::Filled(runs) if self.query.trim().is_empty() => {
+                flatten_output_rows(runs, &self.expanded_runs)
+            }
+            OutputTreeState::Filled(runs) => flatten_output_rows_matching(runs, &self.query),
             OutputTreeState::Empty | OutputTreeState::Loading | OutputTreeState::Error(_) => {
                 Vec::new()
             }
