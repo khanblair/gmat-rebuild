@@ -12,8 +12,13 @@ Worker: Claude Code subagent (Haiku). Project root is the folder that holds `AGE
 
 An agent request must not steal keyboard focus from a text field or an approval.
 
+## Also
+
+`crates/app-core/tests/script_facts.rs` fails now and then with `canonical temp dir: NotFound`: two parallel tests get the same folder name because the clock has microsecond steps, and one removes it under the other. Make the name unique (for example add an atomic counter). Check the other test helpers listed by `grep -rn as_nanos crates/app-core/tests` and fix any with the same fault.
+
 ## Files you may edit
 
+`crates/app-core/tests/*.rs` (only the temp folder helpers), 
 `crates/app-desktop/src/view_wiring.rs` (new), `crates/app-desktop/src/view_snapshot.rs` (new), `crates/app-desktop/src/view_window_tests.rs` (new), `crates/app-desktop/src/main.rs`, `crates/app-desktop/src/shell*.rs`, `crates/app-desktop/src/agent_wiring.rs`, `crates/app-desktop/src/agent_wiring/**`, `crates/app-desktop/src/agent_spawn.rs`, `crates/app-desktop/src/agent_chat.rs`, `crates/app-desktop/src/panels/**`, `crates/app-desktop/src/plots/**`, `crates/app-desktop/src/output_wiring.rs`, `crates/ui/src/components/output_tree.rs`, `crates/ui/src/components/report_viewer.rs`.
 
 ## Limits and commands
