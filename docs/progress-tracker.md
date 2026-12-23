@@ -19,7 +19,7 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 ## Current phase
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
-Worker limits (EAT): Codex is back since 2026-12-23 10:05 and takes engine, core and fix tasks; `agy` is out, its Claude models return 2026-12-29 13:15. At most 5 sessions at once; only one build or test runs at a time, code may be written in parallel (owner).
+Worker limits (EAT): Codex hit its usage limit again on 2026-12-23, resets 15:09, Haiku takes its tasks; `agy` is out, its Claude models return 2026-12-29 13:15. At most 5 sessions at once; only one build or test runs at a time, code may be written in parallel (owner).
 
 ## Phase status
 
@@ -69,7 +69,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P2-01, P2-03 | Haiku, Codex, lead | Partly done | XY and 3D views show in the window and follow a run; bodies are drawn as textured spheres. Open: the owner checks the screen |
 | P2-05 | Haiku | Done | The agent opens a plot and reads its real values through `view_open`, `view_arrange` and `view_snapshot`, proven by a window test. Open: the owner checks the screen |
 | P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. The host streams ground track and data display plots and the window shows them, proven live, with satellites named. Ground track values match GMAT's latitude and longitude on 3 samples. Open: the owner checks the screen |
-| P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Unset fields show the engine's default, a test checks every parity type describes, the add menu offers only resource types, variables' values edit, and cut values are read only. Open: the owner checks the screen |
+| P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Unset fields show the engine's default, a test checks every parity type describes, the add menu offers only resource types, variables' values edit, cut values are read only and enumerated fields offer GMAT's choices. Open: the owner checks the screen |
 | P3-04 | Haiku | Done | `help.search` and a help panel over GMAT's own help pages; the toolbar, F1 and every panel open it. Open: the owner checks the screen |
 | P3-03 | Haiku, lead | Done | The resource tree and panel add, clone, rename and delete through the audited `resource.*` actions with undo, checked against all 191 sample scripts. Open: the owner checks the screen |
 | P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 33 types that GMAT loads (solver commands inside their blocks), block commands save their opening statement, and a Propagate shows every spacecraft. Solver progress shows above the messages; values carry no units. The agent, MCP clients and a window panel read command summaries of the last run. Open: add templates for `Set`, `Breakpoint` and the GMAT and MATLAB function calls (A9); most commands edit as one statement; the owner checks the screen |
