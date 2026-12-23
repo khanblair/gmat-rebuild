@@ -131,7 +131,7 @@ Answered questions: [archive/questions.md](archive/questions.md).
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-23 | AI agent, owner away | On `feat/p1-actions-agent-run-wiring`, committed and pushed: ask tool, thinking effort, permission rules and plan mode, resource panel, mission tree, progress and ground track, stock baseline and tolerances, plugin check, release gate; then our build against the baseline (P7-01), help panel, agent view tools, command templates, Python samples, run time budgets and editor load errors | Field default values (P3-01), ground track names (P2-02), remaining command templates; questions in [owner-questions.md](owner-questions.md) |
+| 2026-12-23 | AI agent, owner away | On `feat/p1-actions-agent-run-wiring`, committed and pushed: ask tool, thinking effort, permission rules and plan mode, resource panel, mission tree, progress and ground track, stock baseline and tolerances, plugin check, release gate; then our build against the baseline (P7-01), help panel, agent view tools, command templates, Python samples, run time budgets and editor load errors; then field defaults, the command summary panel and ground track names, reviewed, with the full check set green | Check the P2 to P4 done-when lines (ground track values, command panels, unsaved text, all resource fields, view controls); questions in [owner-questions.md](owner-questions.md) |
 
 ## File changes log
 
