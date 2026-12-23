@@ -94,9 +94,10 @@ Settings that are stored but have no effect yet:
   `ShowVR`). The OrbitView settings it keeps (`Add`, `CoordinateSystem`,
   `DrawObject`, `ShowPlot`, `Axes`, `XYPlane`, `EclipticPlane`,
   `EnableStars`, `StarCount`) keep their OrbitView meaning. The Subscriber
-  settings keep GMAT's checks and storage. No window is drawn, so none of
-  these has a visible effect. The names in `View` are not checked against the
-  objects.
+  settings keep GMAT's checks and storage. `Axes`, `XYPlane` and
+  `EclipticPlane` reach the orbit view through the `view` block of plot-open
+  (see PROTOCOL.md); the other kept settings have no visible effect. The names
+  in `View` are not checked against the objects.
 - `OpenFramesView`: every setting (`ViewFrame`, `ViewTrajectory`,
   `InertialFrame`, `SetDefaultLocation`, `SetCurrentLocation`, `DefaultEye`,
   `DefaultCenter`, `DefaultUp`, `FOVy`, `CurrentEye`, `CurrentCenter`,

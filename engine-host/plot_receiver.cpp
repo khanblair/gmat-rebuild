@@ -16,27 +16,6 @@ namespace {
 
 constexpr std::size_t kBatchSize = 32;
 
-// Name of the body at the origin of a coordinate system, or "" when the origin is not a
-// celestial body (a barycentre or a spacecraft) or there is no origin.
-std::string celestial_body_name(const CoordinateSystem* system)
-{
-   if (system == nullptr)
-      return "";
-   const SpacePoint* origin = system->GetOrigin();
-   if (origin == nullptr || !origin->IsOfType(Gmat::CELESTIAL_BODY))
-      return "";
-   return origin->GetName();
-}
-
-// The central_body field of plot-open, for the kinds that have one. Empty otherwise.
-std::string central_body_field(const std::string& kind, const std::string& body)
-{
-   const bool has_body = kind == "orbit-view" || kind == "ground-track";
-   if (!has_body || body.empty())
-      return "";
-   return "," + json_value("central_body", body);
-}
-
 }
 
 HostPlotReceiver::HostPlotReceiver(FrameSink sink) : sink_(std::move(sink))
@@ -102,7 +81,8 @@ bool HostPlotReceiver::open(Plot& item)
                 "\"objects\":" + strings(item.objects) + "," +
                 json_value("x_axis", item.x_axis) + "," +
                 json_value("y_axis", item.y_axis) +
-                central_body_field(item.kind, item.central_body) + "}";
+                central_body_field(item.kind, item.central_body) +
+                view_field(item.kind, item.view) + "}";
    }
    item.opened = send(FrameType::PlotOpen, payload);
    item.transport_failed = !item.opened;
@@ -237,15 +217,25 @@ void HostPlotReceiver::SetGl2dDrawingOption(const std::string&, const std::strin
 {
 }
 
-void HostPlotReceiver::SetGl3dDrawingOption(const std::string&, bool, bool, bool, bool,
-                                            bool, bool, bool, bool, bool, bool, bool, Integer)
+// GMAT's argument order: showLabels, drawEcPlane, drawXyPlane, drawWireFrame, drawAxes,
+// drawGrid, drawSunLine, overlapPlot, usevpInfo, drawStars, drawConstellations, starCount.
+void HostPlotReceiver::SetGl3dDrawingOption(const std::string& name, bool, bool ecliptic,
+                                            bool xy, bool, bool axes, bool grid, bool sun,
+                                            bool, bool initial, bool, bool, Integer)
 {
+   plot(name, "orbit-view").view.set_switches(axes, xy, ecliptic, grid, sun, initial);
 }
 
-void HostPlotReceiver::SetGl3dViewOption(const std::string&, SpacePoint*, SpacePoint*,
-                                         SpacePoint*, Real, const Rvector3&, const Rvector3&,
-                                         const Rvector3&, const std::string&, bool, bool, bool)
+void HostPlotReceiver::SetGl3dViewOption(const std::string& name, SpacePoint* point_ref,
+                                         SpacePoint* point, SpacePoint* direction, Real scale,
+                                         const Rvector3& ref_vec, const Rvector3& point_vec,
+                                         const Rvector3& dir_vec, const std::string& up_axis,
+                                         bool use_ref_vec, bool use_point_vec, bool use_dir_vec)
 {
+   Plot& item = plot(name, "orbit-view");
+   set_camera(item.view, item.central_body, ViewReference{point_ref, use_ref_vec, ref_vec},
+              ViewReference{point, use_point_vec, point_vec},
+              ViewReference{direction, use_dir_vec, dir_vec}, scale, up_axis);
 }
 
 void HostPlotReceiver::SetGlDrawOrbitFlag(const std::string&, const std::vector<bool>&)

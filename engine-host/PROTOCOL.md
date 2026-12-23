@@ -54,6 +54,8 @@ Host frames use JSON payloads unless noted otherwise:
 
 `central_body` (orbit-view and ground-track plot-open only, optional): the name of the body at the origin of the coordinate system the plotted points are in. For an orbit view it is the origin of the view coordinate system. For a ground track it is the GroundTrack's `CentralBody`. It is absent when the origin is not a body (a barycentre or a spacecraft), and for other kinds. Readers must accept a plot-open without it.
 
+`view` (orbit-view plot-open only, optional): the switches and camera the script sets. `axes`, `xy_plane`, `ecliptic_plane`, `grid`, `sun_line` and `use_initial_view` are booleans, all false when a key is missing. `camera` is optional and has `eye`, `target` and `up`, each three numbers in the plot's frame. The host sends `camera` only when the view point reference, the view point vector, the view direction and the up axis all resolve to a fixed point: a vector, or the body at the origin of the plot's frame. Otherwise it is absent. Readers must accept a plot-open without `view`.
+
 A plot number that is not finite is sent as `null`. The host batches up to 32 points in a `plot-points` frame. XY `y` values are in
 curve order. OrbitView emits one point per object in each callback, with the
 position and velocity supplied by GMAT. Plot frames use JSON escaping. The

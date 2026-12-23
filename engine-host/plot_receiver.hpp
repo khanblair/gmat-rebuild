@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "PlotReceiver.hpp"
+#include "plot_view.hpp"
 #include "protocol.hpp"
 
 class HostPlotReceiver final : public PlotReceiver {
@@ -121,6 +122,8 @@ private:
       // Orbit view and ground track: body at the origin of the plotted coordinate
       // system, sent as central_body in plot-open. Empty when the origin is not a body.
       std::string central_body;
+      // Orbit view: switches and camera from SetGl3dDrawingOption and SetGl3dViewOption.
+      OrbitViewSettings view;
       // Ground track satellites or data display cells that were not sent. Counted
       // apart from `dropped`, which counts points, and reported in plot-end.
       std::size_t dropped_detail = 0;
