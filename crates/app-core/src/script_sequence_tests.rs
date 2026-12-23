@@ -113,6 +113,14 @@ fn set_refuses_a_kind_change_two_statements_or_a_missing_semicolon() {
 }
 
 #[test]
+fn set_refuses_a_command_sharing_its_line() {
+    let text = "BeginMissionSequence;\nPropagate Prop1; Propagate Prop2;\n";
+    let script = parse(text);
+    assert!(set_command(text, &script, 2, "Propagate New;").is_err());
+    assert_eq!(text.matches("Propagate").count(), 2);
+}
+
+#[test]
 fn insert_after_a_command_takes_its_indent() {
     let script = parse(MISSION);
     let out = insert_commands(MISSION, &script, Some(4), "Report Sat.X;").expect("insert");
@@ -176,6 +184,21 @@ fn move_refuses_a_command_into_itself_or_a_solver_outside_its_block() {
     assert!(move_command(MISSION, &script, 6, Some(7)).is_err());
     assert!(move_command(MISSION, &script, 6, Some(6)).is_err());
     assert!(move_command(MISSION, &script, 13, Some(4)).is_err());
+}
+
+#[test]
+fn move_refuses_crossing_an_else_marker() {
+    let script = parse(MISSION);
+    assert!(move_command(MISSION, &script, 7, Some(8)).is_err());
+}
+
+#[test]
+fn insert_and_move_after_a_block_use_its_end() {
+    let script = parse(MISSION);
+    let inserted = insert_commands(MISSION, &script, Some(6), "Report 2;").expect("insert");
+    assert!(inserted.contains("EndIf;\nReport 2;\nTarget"));
+    let moved = move_command(MISSION, &script, 4, Some(6)).expect("move");
+    assert!(moved.contains("EndIf;\n%lead\nPropagate"));
 }
 
 #[test]

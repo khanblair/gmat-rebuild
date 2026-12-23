@@ -264,6 +264,14 @@ fn whole_lines(text: &str, script: &Script, cmd: &Command) -> Result<(usize, usi
     Ok((start, end))
 }
 
+fn sibling_markers(cmds: &[Command], line: usize) -> Option<&[Command]> {
+    if cmds.iter().any(|cmd| cmd.line == line) {
+        return Some(cmds);
+    }
+    cmds.iter()
+        .find_map(|cmd| sibling_markers(&cmd.children, line))
+}
+
 /// Replaces the text of one command with `new_text`. The new text must be one command of
 /// the same kind. For a branch, only its opening line is replaced.
 pub(crate) fn set_command(
@@ -274,6 +282,19 @@ pub(crate) fn set_command(
 ) -> Result<String, Refusal> {
     let cmds = sequence(script)?;
     let (cmd, _) = command_at(&cmds, line)?;
+    let old = &script.statements[cmd.stmt];
+    let start = script.line_start_of(old.start);
+    let end = line_after(text, old.semi);
+    if script
+        .statements
+        .iter()
+        .enumerate()
+        .any(|(index, stmt)| index != cmd.stmt && stmt.start < end && stmt.end > start)
+    {
+        return refuse(format!(
+            "line {line}: another command shares its lines; edit the script directly"
+        ));
+    }
     let snippet = parse_snippet(new_text)?;
     if snippet.statements.len() != 1 {
         return refuse("the new text must be exactly one command");
@@ -286,7 +307,6 @@ pub(crate) fn set_command(
             cmd.kind
         ));
     }
-    let old = &script.statements[cmd.stmt];
     let edited = splice(text, old.start, old.end, new_text.trim());
     let new = read_back(&edited, script.statements.len())?;
     same_outside(text, script, &edited, &new, cmd.stmt)?;
@@ -338,6 +358,16 @@ pub(crate) fn move_command(
             "line {line}: a {} must stay inside its solver block",
             cmd.kind
         ));
+    }
+    let crossed = sibling_markers(&cmds, line).is_some_and(|siblings| {
+        siblings.iter().any(|marker| {
+            let at = script.statements[marker.stmt].start;
+            marker.class == Class::Else
+                && ((start < at && place.at > at) || (place.at <= at && start > at))
+        })
+    });
+    if crossed {
+        return refuse("a command cannot move across Else or ElseIf; edit the script directly");
     }
     let eol = eol_of(text);
     let moved = reindent(&text[start..end], &place.indent, eol);

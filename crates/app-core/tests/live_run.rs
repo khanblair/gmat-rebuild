@@ -37,6 +37,9 @@ fn fixtures_end_with_the_expected_outcome() {
 
     for entry in fs::read_dir(&fixtures).expect("read fixtures") {
         let entry = entry.expect("fixture entry");
+        if entry.path().is_dir() {
+            continue; // fixtures of other checks
+        }
         fs::copy(entry.path(), workspace.join(entry.file_name())).expect("copy fixture");
     }
 
