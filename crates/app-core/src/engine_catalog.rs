@@ -43,6 +43,8 @@ pub enum CatalogError {
 
     #[error(transparent)]
     Describe(#[from] DescribeError),
+    #[error("the describe folder could not be prepared: {0}")]
+    Folder(String),
 }
 
 /// The engine's describe answer, with queries over it.

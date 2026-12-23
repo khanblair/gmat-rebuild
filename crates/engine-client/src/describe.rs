@@ -180,7 +180,7 @@ impl Collector {
                 if self.resource_types.len() >= MAX_ENTRIES {
                     return Err(format!("host sent more than {MAX_ENTRIES} resource types"));
                 }
-                self.skipped_fields += frame.skipped_fields;
+                self.skipped_fields = self.skipped_fields.saturating_add(frame.skipped_fields);
                 self.resource_types.push(frame);
             }
             DescribeFrame::Commands(CommandsFrame { names }) => {

@@ -50,7 +50,9 @@ pub struct ActionSession {
     store: Arc<RunStore>,
     launcher: Arc<dyn RunLauncher>,
     checker: Arc<dyn RunChecker>,
-    engine: Option<(PathBuf, PathBuf)>,
+    pub(crate) engine: Option<(PathBuf, PathBuf)>,
+    pub(crate) workspace: PathBuf,
+    pub(crate) catalog: std::sync::OnceLock<Arc<crate::engine_catalog::EngineCatalog>>,
 }
 
 impl ActionSession {
@@ -65,7 +67,10 @@ impl ActionSession {
             .map_err(|err| ActionError::from(RunRegistryError::from(err)))?;
         let launcher: Arc<dyn RunLauncher> = Arc::new(EngineRunLauncher);
         let checker: Arc<dyn RunChecker> = Arc::new(EngineRunChecker);
+        let workspace = undo.workspace_root().to_path_buf();
         let mut session = Self {
+            workspace,
+            catalog: std::sync::OnceLock::new(),
             state: Arc::new(Mutex::new(SessionState {
                 mode: PermissionMode::default(),
                 allowances: SessionAllowances::new(),
@@ -98,6 +103,7 @@ impl ActionSession {
         engine_dir: impl Into<PathBuf>,
     ) -> Self {
         self.engine = Some((host_binary.into(), engine_dir.into()));
+        self.catalog = std::sync::OnceLock::new();
         self.rebuild_runs();
         self
     }
