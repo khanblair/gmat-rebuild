@@ -23,7 +23,7 @@ use crate::{
             render_streaming_bar,
         },
     },
-    tokens::{CONTROL_HEIGHT, SPACE_1, SPACE_3},
+    tokens::{CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_3},
 };
 
 const PAGE_SCROLL_MESSAGES: usize = 8;
@@ -289,18 +289,15 @@ impl MessageList {
         cx.stop_propagation();
     }
 
+    /// One segmented control: the four filter buttons share a single border.
     fn render_filter_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut bar = h_flex()
-            .id("messages-filter-bar")
+        let mut segments = h_flex()
+            .id("messages-filter-segments")
             .test_support()
-            .w_full()
-            .h(px(CONTROL_HEIGHT))
             .flex_shrink_0()
             .items_center()
-            .gap(px(SPACE_1))
-            .px(px(SPACE_3))
-            .bg(theme.muted)
-            .border_b_1()
+            .rounded(px(RADIUS_CONTROL))
+            .border_1()
             .border_color(theme.border);
 
         for (ix, filter) in MessageFilter::ALL.iter().enumerate() {
@@ -309,10 +306,21 @@ impl MessageList {
             let focus = &self.filter_focus[ix];
             let state = FilterButtonState { count, active };
             let button = render_filter_button(*filter, state, focus, theme, cx);
-            bar = bar.child(button);
+            segments = segments.child(button);
         }
 
-        bar
+        h_flex()
+            .id("messages-filter-bar")
+            .test_support()
+            .w_full()
+            .h(px(CONTROL_HEIGHT))
+            .flex_shrink_0()
+            .items_center()
+            .px(px(SPACE_3))
+            .bg(theme.muted)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(segments)
     }
 
     fn render_rows(

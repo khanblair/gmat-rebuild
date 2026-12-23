@@ -22,7 +22,7 @@ use crate::{
     },
 };
 
-const LEVEL_COL_WIDTH: f32 = 76.0;
+const SEVERITY_COL_WIDTH: f32 = 20.0;
 
 pub(crate) fn render_notice_bar(
     id: &'static str,
@@ -240,25 +240,18 @@ pub(crate) fn render_run_header_row(
         .into_any_element()
 }
 
-fn render_level_badge(level: MessageLevel, theme: &Theme) -> impl IntoElement + use<> {
-    let level_color = level.color(theme);
+/// Severity icon only. The row's accessibility label carries the level word.
+fn render_severity_cell(level: MessageLevel, theme: &Theme) -> impl IntoElement + use<> {
     h_flex()
-        .w(px(LEVEL_COL_WIDTH))
+        .w(px(SEVERITY_COL_WIDTH))
         .flex_shrink_0()
         .h(px(TYPE_DENSE_LINE))
         .items_center()
-        .gap(px(SPACE_1))
+        .justify_center()
         .child(
             Icon::new(level.icon())
                 .with_size(px(ICON_SMALL))
-                .text_color(level_color),
-        )
-        .child(
-            div()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(level_color)
-                .child(level.label()),
+                .text_color(level.color(theme)),
         )
 }
 
@@ -292,10 +285,9 @@ pub(crate) fn render_message_row_content(
     let mut content = h_flex()
         .w_full()
         .min_w_0()
-        .py(px(SPACE_1))
         .items_start()
         .gap(px(SPACE_3))
-        .child(render_level_badge(*level, theme))
+        .child(render_severity_cell(*level, theme))
         .child(text_col);
 
     if let Some(line_num) = line {

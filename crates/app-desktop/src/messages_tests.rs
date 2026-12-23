@@ -361,6 +361,26 @@ fn long_message_wraps_cleanly_at_minimum_window_width(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui_kit::test]
+fn messages_header_shows_run_and_counts_and_keeps_close_inside_panel(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.set_messages_state(MessageListState::Filled(sample_runs()), cx);
+        });
+    });
+    settle(cx);
+    cx.update(|window, _| {
+        assert!(window.try_find("messages-run-count").is_some());
+        assert!(window.try_find("messages-error-count").is_some());
+        assert!(window.try_find("messages-warning-count").is_some());
+        let panel = window.find("messages-panel").bounds();
+        let close = window.find("messages-close").bounds().center();
+        assert!(close.x <= panel.right() && close.x >= panel.origin.x);
+        assert!(close.y >= panel.top() && close.y <= panel.bottom());
+    });
+}
+
 fn build_large_run(count: usize) -> Vec<MessageRun> {
     let messages: Vec<EngineMessage> = (0..count)
         .map(|i| EngineMessage {

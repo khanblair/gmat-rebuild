@@ -4,7 +4,7 @@ use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
 use crate::{
     components::safe_text::{escape_layout_text, escape_visible_text, layout_rows},
-    tokens::{SPACE_2, TYPE_DENSE_LINE},
+    tokens::{SPACE_1, TYPE_DENSE_LINE},
 };
 
 /// Conservative column wrap limit that fits within both 960 px compact and
@@ -12,7 +12,9 @@ use crate::{
 pub const MESSAGE_WRAP_COLS: usize = 64;
 
 pub(crate) const RUN_HEADER_HEIGHT: f32 = 28.0;
-pub(crate) const MESSAGE_ROW_VERT_PAD: f32 = SPACE_2 * 2.0;
+/// Vertical space around a message row: its 2 px focus border on the top and
+/// bottom. The row has no other vertical padding, so a one-line row is 20 px.
+pub(crate) const MESSAGE_ROW_VERT_PAD: f32 = SPACE_1 * 2.0;
 
 /// Severity level for an engine message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
