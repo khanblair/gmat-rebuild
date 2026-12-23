@@ -105,6 +105,10 @@ impl GenAiProvider {
 }
 
 impl Provider for GenAiProvider {
+    fn kind(&self) -> Option<ProviderKind> {
+        Some(self.kind)
+    }
+
     fn stream<'a>(
         &'a self,
         messages: &'a [Message],

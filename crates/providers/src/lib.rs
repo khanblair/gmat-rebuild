@@ -189,6 +189,25 @@ pub trait Provider: Send + Sync {
         messages: &'a [Message],
         tools: &'a [ToolDef],
     ) -> BoxFuture<'a, Result<EventStream<'a>, ProviderError>>;
+
+    /// The provider's kind, when the adapter knows it. Error text names the
+    /// provider with this; an adapter that returns `None` is named generically.
+    fn kind(&self) -> Option<ProviderKind> {
+        None
+    }
+}
+
+impl ProviderKind {
+    /// The name shown to the user in error text.
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::Anthropic => "Anthropic",
+            Self::OpenAi => "OpenAI",
+            Self::OpenRouter => "OpenRouter",
+            Self::DeepSeek => "DeepSeek",
+            Self::Gemini => "Gemini",
+        }
+    }
 }
 
 /// Remove the API key and any `key=` query parameter value from error text.

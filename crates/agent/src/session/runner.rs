@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
-use providers::{Message, Provider, ProviderError, Reply, StreamEvent, ToolDef};
+use providers::{Message, Provider, ProviderError, ProviderKind, Reply, StreamEvent, ToolDef};
 
 use super::{
     EndReason, Limit, SessionConfig, SessionEvent, SessionLink, SessionOutcome, SessionState,
@@ -28,6 +28,8 @@ pub(super) struct Session<'a> {
     /// Time spent waiting for approvals. It does not count against the limit.
     pub(super) paused: Duration,
     tokens: u64,
+    /// Tokens the provider reported, without any estimate.
+    reported_tokens: u64,
     turns: usize,
     /// Tool calls that have run or started a run in this session.
     pub(super) tool_calls: usize,
@@ -65,6 +67,7 @@ pub async fn run_session(
         started: Instant::now(),
         paused: Duration::ZERO,
         tokens: 0,
+        reported_tokens: 0,
         turns: 0,
         tool_calls: 0,
         tool_limit_hit: None,
@@ -95,6 +98,7 @@ impl Session<'_> {
             executed_call_ids: self.executed,
             turns: self.turns,
             tokens: self.tokens,
+            reported_tokens: self.reported_tokens,
         }
     }
 
@@ -176,11 +180,12 @@ impl Session<'_> {
                 return Some(reason);
             }
         };
-        let used = match &reply.usage {
-            Some(usage) => usage.total_tokens,
-            None => self.estimate_tokens(&reply),
+        let (used, reported) = match &reply.usage {
+            Some(usage) => (usage.total_tokens, usage.total_tokens),
+            None => (self.estimate_tokens(&reply), 0),
         };
         self.tokens = self.tokens.saturating_add(used);
+        self.reported_tokens = self.reported_tokens.saturating_add(reported);
         let calls = reply.tool_calls.clone();
         self.messages.push(Message::Assistant {
             text: reply.text,
@@ -235,7 +240,7 @@ impl Session<'_> {
                 err.is_retryable() && partial.is_empty() && attempt < self.config.max_retries;
             let delay = retry_delay(&err, self.config.base_backoff, attempt);
             if !may_retry || delay > MAX_RETRY_WAIT {
-                return Err(EndReason::Error(err.to_string()));
+                return Err(EndReason::Error(self.provider_failure(&err)));
             }
             tokio::select! {
                 reason = self.interrupted() => return Err(reason),
@@ -243,6 +248,16 @@ impl Session<'_> {
             }
             attempt += 1;
         }
+    }
+
+    /// The error text for a failed provider call, naming the provider first.
+    /// `ProviderError` text is already free of keys and request bodies.
+    fn provider_failure(&self, err: &ProviderError) -> String {
+        let name = self
+            .provider
+            .kind()
+            .map_or("AI provider", ProviderKind::display_name);
+        format!("{name} request failed: {err}")
     }
 
     async fn read_once(&self, defs: &[ToolDef], partial: &mut String) -> Result<Reply, Failure> {

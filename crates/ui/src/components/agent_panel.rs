@@ -32,7 +32,6 @@ use crate::{
         mode_menu::ModeMenu,
         permission_rule_list::PermissionRuleRow,
         question_card::QuestionCard,
-        session_allowance_list::render_session_allowance_list,
         session_allowance_model::SessionAllowanceRow,
         thinking_effort::ThinkingEffort,
         thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
@@ -40,13 +39,16 @@ use crate::{
     tokens::TYPE_DENSE_SIZE,
 };
 
+mod allowances;
 mod permissions;
+mod tokens;
 
 /// Conversation view with virtualized tail-following list, header `ModeMenu`, and composer.
 pub struct AgentPanel {
     mode_menu: Entity<ModeMenu>,
     thinking_menu: Entity<ThinkingMenu>,
     turn_state: AgentTurnState,
+    reported_tokens: u64,
     allowances: Vec<SessionAllowanceRow>,
     rules_problem: Option<String>,
     rule_rows: Vec<PermissionRuleRow>,
@@ -108,6 +110,7 @@ impl AgentPanel {
             mode_menu,
             thinking_menu,
             turn_state: AgentTurnState::Idle,
+            reported_tokens: 0,
             allowances: Vec::new(),
             rules_problem: None,
             rule_rows: Vec::new(),
@@ -445,16 +448,9 @@ impl Render for AgentPanel {
             cx,
         );
         let state_bar = render_turn_state_bar(self.turn_state, &theme);
+        let token_total = tokens::render_token_total(self.reported_tokens, &theme);
         let body = self.render_body(cx);
-        let weak = cx.entity().downgrade();
-        let remove: crate::components::RemoveAllowance = Rc::new(move |key, _, cx| {
-            let _ = weak.update(cx, |_, cx| {
-                cx.emit(AgentPanelEvent::RemoveSessionAllowance { key })
-            });
-        });
-        let allowances = (!self.allowances.is_empty()).then(|| {
-            render_session_allowance_list(&self.allowances, remove, &theme).into_any_element()
-        });
+        let allowances = self.render_allowances(&theme, cx);
         let rules_problem = self.rules_problem.as_ref().map(|message| {
             div()
                 .px_2()
@@ -478,6 +474,7 @@ impl Render for AgentPanel {
             .focus_visible(|style| style.border_2().border_color(theme.ring))
             .child(header)
             .child(state_bar)
+            .children(token_total)
             .child(
                 div()
                     .flex_1()

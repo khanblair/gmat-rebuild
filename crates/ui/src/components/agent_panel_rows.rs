@@ -91,7 +91,7 @@ pub(crate) fn render_help_button(handler: CloseCallback) -> impl IntoElement + u
     Button::new("agent-help")
         .xsmall()
         .ghost()
-        .label("Help")
+        .label("Open help")
         .accessibility_label("Open the help page for the agent")
         .tab_stop(true)
         .on_click(move |_, window, cx| {

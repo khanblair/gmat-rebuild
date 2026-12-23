@@ -37,10 +37,12 @@ use crate::run_check::{CheckedStart, EngineRunChecker, RunChecker};
 use crate::run_log::RunMessages;
 use crate::run_registry::{EngineRunLauncher, RunLauncher, RunRegistry, RunRegistryError};
 use crate::run_store::RunStore;
+use crate::undo::UndoStack;
 pub use crate::undo::{MAX_UNDO_BYTES, MAX_UNDO_STEPS};
-use crate::undo::{UndoStack, UndoStep};
 pub use crate::workspace_guard::check_workspace_root;
 use crate::workspace_guard::home_folder;
+
+mod undo_action;
 
 /// App-owned session that controls permission mode, approvals, undo and user actions.
 ///
@@ -243,11 +245,6 @@ impl ActionSession {
             });
         };
         state.record_audit(&stored.audit_ctx(), Decision::Refuse, AuditResult::Refused)
-    }
-
-    pub fn undo_last(&self) -> Result<UndoStep, ActionError> {
-        let mut state = self.lock()?;
-        Ok(state.undo.undo_last()?)
     }
 
     /// Refuses arguments over the size limit. `args_digest` writes the refusal's audit line.

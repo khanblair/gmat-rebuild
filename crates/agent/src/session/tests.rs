@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use futures::future::BoxFuture;
 use providers::{
-    EventStream, Message, Provider, ProviderError, Reply, StreamEvent, ToolCall, ToolDef,
+    EventStream, Message, Provider, ProviderError, ProviderKind, Reply, StreamEvent, TokenUsage,
+    ToolCall, ToolDef,
 };
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -195,4 +196,103 @@ async fn calls_within_the_limit_all_run() {
     .await;
     assert_eq!(outcome.reason, EndReason::Done);
     assert_eq!(tools.runs.load(Ordering::SeqCst), 2);
+}
+
+/// A provider that always fails with the same error, and names its kind.
+struct Failing {
+    kind: Option<ProviderKind>,
+}
+
+impl Provider for Failing {
+    fn stream<'a>(
+        &'a self,
+        _messages: &'a [Message],
+        _tools: &'a [ToolDef],
+    ) -> BoxFuture<'a, Result<EventStream<'a>, ProviderError>> {
+        Box::pin(async {
+            Err(ProviderError::Request {
+                status: Some(401),
+                message: "invalid x-api-key".to_string(),
+            })
+        })
+    }
+
+    fn kind(&self) -> Option<ProviderKind> {
+        self.kind
+    }
+}
+
+async fn run_plain(provider: &dyn Provider) -> crate::session::SessionOutcome {
+    let config = SessionConfig {
+        max_retries: 0,
+        ..SessionConfig::default()
+    };
+    let (link, _rx) = link();
+    let tools = CountingTools::default();
+    run_session(
+        provider,
+        &tools,
+        vec![Message::User("hi".into())],
+        &config,
+        &link,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn reported_tokens_count_only_provider_usage() {
+    let usage = Reply {
+        usage: Some(TokenUsage {
+            input_tokens: 10,
+            output_tokens: 5,
+            total_tokens: 15,
+        }),
+        ..reply_text("done")
+    };
+    let provider = Scripted {
+        steps: Mutex::new(VecDeque::from([usage])),
+    };
+    let outcome = run_plain(&provider).await;
+    assert_eq!(outcome.reported_tokens, 15);
+    assert_eq!(outcome.tokens, 15);
+}
+
+#[tokio::test]
+async fn estimated_tokens_are_not_reported() {
+    let provider = Scripted {
+        steps: Mutex::new(VecDeque::from([reply_text(&"a".repeat(400))])),
+    };
+    let outcome = run_plain(&provider).await;
+    assert!(
+        outcome.tokens >= 100,
+        "estimate counted: {}",
+        outcome.tokens
+    );
+    assert_eq!(outcome.reported_tokens, 0, "no usage was reported");
+}
+
+#[tokio::test]
+async fn provider_error_names_the_provider_and_hides_the_key() {
+    let provider = Failing {
+        kind: Some(ProviderKind::Anthropic),
+    };
+    let outcome = run_plain(&provider).await;
+    let EndReason::Error(text) = &outcome.reason else {
+        panic!("expected a provider error, got {:?}", outcome.reason);
+    };
+    assert!(text.starts_with("Anthropic request failed"), "text: {text}");
+    assert!(text.contains("invalid x-api-key"), "cause kept: {text}");
+    assert!(!text.contains("sk-"), "no key-like text: {text}");
+}
+
+#[tokio::test]
+async fn provider_without_a_kind_is_named_generically() {
+    let outcome = run_plain(&Failing { kind: None }).await;
+    let EndReason::Error(text) = &outcome.reason else {
+        panic!("expected a provider error, got {:?}", outcome.reason);
+    };
+    assert!(
+        text.starts_with("AI provider request failed"),
+        "text: {text}"
+    );
 }

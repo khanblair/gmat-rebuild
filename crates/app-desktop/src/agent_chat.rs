@@ -37,6 +37,8 @@ pub struct AgentChat {
     pub items: Vec<ConversationItem>,
     /// History sent with the next message. Every tool call in it has a result.
     pub history: Vec<Message>,
+    /// Tokens the providers reported for the sessions of this conversation. No estimates.
+    pub reported_tokens: u64,
     pub pending: Option<PendingApproval>,
     /// Set while the session thread of the newest session is still running. It is cleared
     /// by that thread, even after the session was stopped, so a new send waits for it.
@@ -82,6 +84,7 @@ impl AgentChat {
         self.turn = AgentTurnState::Idle;
         self.items.clear();
         self.history.clear();
+        self.reported_tokens = 0;
         self.pending = None;
     }
 
@@ -214,7 +217,6 @@ impl AgentChat {
     pub fn keep_history(&mut self, messages: Vec<Message>) {
         self.history = messages;
     }
-
     /// Records the answer to the pending approval. Returns `false` if `id` is not the request on screen.
     pub fn answer(&mut self, id: &str, decision: ApprovalDecision) -> bool {
         let is_current = self

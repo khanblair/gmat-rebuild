@@ -20,6 +20,8 @@ use providers::{Message, Provider};
 use tokio::sync::{mpsc, oneshot};
 use ui::components::{AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest, TurnEnd};
 
+#[path = "agent_tokens.rs"]
+mod agent_tokens;
 pub(crate) mod permissions;
 mod plan;
 mod question;
@@ -343,7 +345,10 @@ impl MainWindow {
         self.agent.withdraw_question();
         self.mcp_advance(cx);
         match outcome {
-            Ok(outcome) => self.agent.keep_history(outcome.messages),
+            Ok(outcome) => {
+                self.agent_add_tokens(outcome.reported_tokens, cx);
+                self.agent.keep_history(outcome.messages);
+            }
             Err(message) => self.agent.fail_turn(&message),
         }
         if self.agent.turn == AgentTurnState::Streaming
@@ -458,6 +463,7 @@ impl MainWindow {
         self.agent_stop(cx);
         self.agent.clear();
         self.agent_render(cx);
+        self.agent_show_tokens(cx);
     }
 
     /// Called on app quit, so nothing keeps running unseen.
