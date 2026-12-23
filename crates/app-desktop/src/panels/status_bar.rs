@@ -3,15 +3,11 @@
 use gpui_kit::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
     Styled, TestSupportExt as _, Window,
-    component::{
-        ActiveTheme as _, Sizable as _,
-        button::{Button, ButtonVariants as _},
-        status_bar::StatusBar,
-    },
+    component::{ActiveTheme as _, status_bar::StatusBar},
     div, px,
 };
 use ui::{
-    components::escape_visible_text,
+    components::{PermissionMode, escape_visible_text},
     tokens::{STATUS_BAR_HEIGHT, TYPE_LABEL_SIZE, WindowTier},
 };
 
@@ -39,15 +35,19 @@ pub fn render_status_bar(
         None => "Engine: GMAT R2026a".to_owned(),
     };
 
-    let mode_button = Button::new("sb-permission-mode")
-        .xsmall()
-        .ghost()
-        .label("Mode: Ask")
-        .tooltip("Permission mode menu is not available yet")
-        .accessibility_label("Permission mode: Ask")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.set_notice("Permission mode menu is not available yet.", cx);
-        }));
+    // The mode is shown as text. Its menu lives in the agent panel, so it cannot open from here.
+    let mode = match view.desired_agent_mode.lock() {
+        Ok(guard) => *guard,
+        Err(_) => PermissionMode::default(),
+    };
+    let mode_text = format!("Mode: {}", mode.label());
+    let mode_label = div()
+        .id("sb-permission-mode")
+        .test_support()
+        .aria_label(format!("Permission mode: {}", mode.label()))
+        .text_size(px(TYPE_LABEL_SIZE))
+        .text_color(theme.muted_foreground)
+        .child(mode_text);
 
     StatusBar::new()
         .h(px(STATUS_BAR_HEIGHT))
@@ -62,7 +62,7 @@ pub fn render_status_bar(
                 .text_color(theme.muted_foreground)
                 .child(notice),
         )
-        .left(mode_button)
+        .left(mode_label)
         .right(
             div()
                 .text_size(px(TYPE_LABEL_SIZE))

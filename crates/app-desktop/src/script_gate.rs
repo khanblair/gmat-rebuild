@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::{Context, PromptLevel, Window};
+use gpui_kit::{App, Context, PromptLevel, Window};
 
 use crate::script_pane::SaveIntent;
 use crate::shell::MainWindow;
@@ -13,6 +13,9 @@ use crate::shell::MainWindow;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AfterConfirm {
     OpenMission(PathBuf),
+    /// Shows the new mission save panel. It runs only after the script's text is saved or
+    /// discarded, so a cancel leaves no file behind.
+    NewMission,
     CloseWindow,
     Quit,
 }
@@ -158,6 +161,7 @@ impl MainWindow {
     fn resume_after(&mut self, after: AfterConfirm, window: &mut Window, cx: &mut Context<Self>) {
         match after {
             AfterConfirm::OpenMission(path) => self.open_mission(path, cx),
+            AfterConfirm::NewMission => self.show_new_mission_panel(window, cx),
             AfterConfirm::CloseWindow => {
                 if self.handle_window_should_close(window, cx) {
                     window.remove_window();
@@ -165,6 +169,27 @@ impl MainWindow {
             }
             AfterConfirm::Quit => self.request_quit(window, cx),
         }
+    }
+
+    /// Why the toolbar Save control is off, or `None` when the script has changes to save.
+    pub(crate) fn save_blocked_reason(&self, cx: &App) -> Option<&'static str> {
+        let pane = self.script_pane.read(cx);
+        if pane.is_saving() {
+            Some("The save is already running.")
+        } else if !pane.is_dirty(cx) {
+            Some("Nothing to save. The script has no unsaved changes.")
+        } else {
+            None
+        }
+    }
+
+    /// Saves the script editor's text through the pane's own save path (`SaveIntent::Save`).
+    pub(crate) fn save_from_toolbar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.save_blocked_reason(cx).is_some() {
+            return;
+        }
+        let pane = self.script_pane.clone();
+        pane.update(cx, |pane, cx| pane.save(SaveIntent::Save, window, cx));
     }
 
     /// Opens a mission the user picked. Unsaved script text is asked about first.

@@ -75,6 +75,8 @@ pub struct MainWindow {
     pub(crate) open_focus: FocusHandle,
     run_toolbar_focus: RunToolbarFocus,
     pub(crate) runner: Option<RunController>,
+    /// Recent mission paths, newest first, as read from the list file.
+    pub(crate) recent_missions: Vec<std::path::PathBuf>,
     pub(crate) agent_panel: Entity<AgentPanel>,
     pub(crate) provider_settings: Entity<ProviderSettings>,
     pub(crate) provider_wiring: Entity<ProviderSettingsWiring>,
@@ -101,9 +103,7 @@ impl MainWindow {
     /// Creates the main window state and subscribes to system appearance changes.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         ui::sync_system_theme(Some(window), cx);
-        let appearance_sub = window.observe_window_appearance(|window, cx| {
-            ui::sync_system_theme(Some(window), cx);
-        });
+        let appearance_sub = Self::watch_appearance(window, cx);
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         let (output_tree, output) = Self::build_output(window, cx);
         let message_list = cx.new(|cx| MessageList::new(MessageListState::Empty, cx));
@@ -141,6 +141,7 @@ impl MainWindow {
             open_focus: cx.focus_handle(),
             run_toolbar_focus: RunToolbarFocus::new(cx),
             runner: None,
+            recent_missions: Vec::new(),
             agent_panel,
             provider_settings,
             provider_wiring,
@@ -160,6 +161,13 @@ impl MainWindow {
             _appearance_sub: appearance_sub,
             _script_sub: script_sub,
         }
+    }
+
+    /// Follows the system between light and dark.
+    fn watch_appearance(window: &mut Window, _cx: &mut Context<Self>) -> Subscription {
+        window.observe_window_appearance(|window, cx| {
+            ui::sync_system_theme(Some(window), cx);
+        })
     }
 
     fn initial_work_focus(window: &mut Window, cx: &mut Context<Self>) -> FocusHandle {

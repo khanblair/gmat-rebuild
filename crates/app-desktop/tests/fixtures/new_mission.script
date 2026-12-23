@@ -1,0 +1,30 @@
+% New mission. One spacecraft, one force model, one propagator, one report.
+% Edit the values in the script editor. Run it from the Run control.
+Create Spacecraft Sat;
+Sat.DateFormat = UTCGregorian;
+Sat.Epoch = '01 Jan 2030 12:00:00.000';
+Sat.CoordinateSystem = EarthMJ2000Eq;
+Sat.DisplayStateType = Keplerian;
+Sat.SMA = 7000;
+Sat.ECC = 0.001;
+Sat.INC = 45;
+Sat.RAAN = 0;
+Sat.AOP = 0;
+Sat.TA = 0;
+
+Create ForceModel FM;
+FM.CentralBody = Earth;
+FM.PrimaryBodies = {Earth};
+FM.Drag = None;
+FM.SRP = Off;
+
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.Type = RungeKutta89;
+
+Create ReportFile Rpt;
+Rpt.Add = {Sat.UTCGregorian, Sat.X, Sat.Y, Sat.Z};
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedSecs = 6000};
+Report Rpt Sat.UTCGregorian Sat.X Sat.Y Sat.Z;

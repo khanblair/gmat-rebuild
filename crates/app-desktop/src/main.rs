@@ -63,6 +63,9 @@ mod mission_ops_tests;
 mod mission_template_live_tests;
 #[cfg(test)]
 mod mission_window_tests;
+mod new_mission;
+#[cfg(test)]
+mod new_mission_tests;
 mod output_load;
 #[cfg(test)]
 mod output_tests;
@@ -82,6 +85,9 @@ mod provider_settings_tests;
 mod provider_settings_wiring;
 #[cfg(test)]
 mod provider_settings_wiring_tests;
+mod recent_missions;
+#[cfg(test)]
+mod recent_missions_tests;
 mod resource_book;
 mod resource_catalog;
 #[cfg(test)]

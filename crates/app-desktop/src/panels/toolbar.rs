@@ -1,13 +1,17 @@
 //! Main window toolbar rendered inside GPUI Kit's `TitleBar` with run status.
 
+use std::path::{Path, PathBuf};
+
 use gpui_kit::{
-    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
-    Styled, TestSupportExt as _, Window,
+    App, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _, WeakEntity, Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _, TitleBar,
         button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
+        h_flex,
+        menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
+        v_flex,
     },
     div, px,
 };
@@ -47,24 +51,94 @@ fn build_open_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button 
         }))
 }
 
-fn build_save_button(cx: &mut Context<MainWindow>) -> Button {
+fn build_new_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button {
+    let blocked = view.run_actions_blocked();
+    Button::new("tb-new")
+        .small()
+        .ghost()
+        .icon(LucideIcon::FilePlus)
+        .label("New")
+        .tooltip("Create a new mission")
+        .accessibility_label("New mission")
+        .disabled(blocked)
+        .on_click(cx.listener(|this, _, window, cx| this.new_mission_dialog(window, cx)))
+}
+
+/// The recent missions as menu items. The list is the one shown now: a file that has gone is
+/// already left out. Each item opens its mission through the same gate as Open.
+fn recent_menu(menu: PopupMenu, shown: &[PathBuf], shell: &WeakEntity<MainWindow>) -> PopupMenu {
+    if shown.is_empty() {
+        return menu.item(PopupMenuItem::new("No recent missions").disabled(true));
+    }
+    shown.iter().fold(menu, |menu, path| {
+        let shell = shell.clone();
+        let target = path.clone();
+        let label = recent_label(path);
+        menu.item(
+            PopupMenuItem::new(label)
+                .on_click(move |_, window, cx| open_recent(&shell, &target, window, cx)),
+        )
+    })
+}
+
+fn open_recent(shell: &WeakEntity<MainWindow>, target: &Path, window: &mut Window, cx: &mut App) {
+    let Some(shell) = shell.upgrade() else {
+        return;
+    };
+    shell.update(cx, |this, cx| {
+        this.request_open_mission(target.to_path_buf(), window, cx)
+    });
+}
+
+/// File name and folder name, so two missions with one name can be told apart.
+fn recent_label(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("mission");
+    let folder = path
+        .parent()
+        .and_then(Path::file_name)
+        .and_then(|name| name.to_str());
+    match folder {
+        Some(folder) => escape_visible_text(&format!("{name} ({folder})")).text,
+        None => escape_visible_text(name).text,
+    }
+}
+
+fn build_recent_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement {
+    let blocked = view.run_actions_blocked();
+    let shown = view.recent_missions_shown();
+    let shell = cx.entity().downgrade();
+    Button::new("tb-recent")
+        .small()
+        .ghost()
+        .icon(LucideIcon::FileClock)
+        .label("Recent")
+        .tooltip("Open a recent mission")
+        .accessibility_label("Recent missions")
+        .disabled(blocked)
+        .dropdown_menu(move |menu, _, _| recent_menu(menu, &shown, &shell))
+}
+
+fn build_save_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button {
+    let blocked = view.save_blocked_reason(cx);
     Button::new("tb-save")
         .small()
         .ghost()
         .icon(LucideIcon::Save)
         .label("Save")
-        .tooltip("Save the current mission")
+        .tooltip(blocked.unwrap_or("Save the script"))
         .accessibility_label("Save")
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.set_notice("Save mission is not available yet.", cx);
-        }))
+        .disabled(blocked.is_some())
+        .on_click(cx.listener(|this, _, window, cx| this.save_from_toolbar(window, cx)))
 }
 
 fn build_help_button(cx: &mut Context<MainWindow>) -> Button {
     Button::new("tb-help")
         .small()
         .ghost()
-        .label("Help")
+        .label("Open help")
         .tooltip("Open help (F1)")
         .accessibility_label("Open help")
         .on_click(cx.listener(|this, _, window, cx| this.open_help_index(window, cx)))
@@ -156,8 +230,10 @@ fn render_left_actions(
         .flex_shrink_0()
         .items_center()
         .gap(px(SPACE_2))
+        .child(build_new_button(view, cx))
         .child(build_open_button(view, cx))
-        .child(build_save_button(cx))
+        .child(build_recent_button(view, cx))
+        .child(build_save_button(view, cx))
         .child(build_help_button(cx))
         .child(run_controls)
 }

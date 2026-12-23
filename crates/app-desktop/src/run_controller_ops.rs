@@ -26,6 +26,7 @@ impl MainWindow {
         let mut controller = RunController::new(config);
         controller.quit_sub = Some(cx.on_app_quit(|this, cx| this.begin_app_quit(cx)));
         this.runner = Some(controller);
+        this.load_recent_missions();
         let close_weak = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             close_weak
@@ -249,6 +250,11 @@ impl MainWindow {
             return;
         };
         runner.op_task = None;
+        let opened = outcome
+            .mission
+            .as_ref()
+            .ok()
+            .map(|mission| mission.workspace.join(&mission.relative_path));
         if let Some(stopped) = outcome.stopped_record {
             let messages =
                 messages_from_record(&stopped.record, false, stopped.follow_error.as_deref());
@@ -267,6 +273,9 @@ impl MainWindow {
         runner.apply_config_results(outcome.audit, outcome.engine);
         runner.apply_mission_and_session(Some(outcome.mission), outcome.session);
         self.run_status = runner.idle_status();
+        if let Some(path) = opened {
+            self.record_recent_mission(path, cx);
+        }
         self.refresh_messages(false, cx);
         self.reset_output(cx);
         self.mcp_sync(cx);
