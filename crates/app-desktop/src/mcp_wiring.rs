@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 use ui::components::{ApprovalDecision, ApprovalRequest};
 
 use crate::{
-    agent_chat::{PendingApproval, core_mode},
+    agent_chat::PendingApproval,
     agent_jobs::approval_request_for,
     agent_wiring::background_then,
     mcp_approval::{McpAsk, McpEvent, approved_run},
@@ -199,7 +199,7 @@ impl MainWindow {
             start: SocketStart {
                 folder,
                 session,
-                mode: core_mode(self.agent.mode),
+                desired: Arc::clone(&self.desired_agent_mode),
                 events: events_tx,
                 limit: approval_limit(cx),
             },

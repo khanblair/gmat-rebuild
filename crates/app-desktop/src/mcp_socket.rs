@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use crate::agent_wiring::permissions::apply_desired_mode;
 use app_core::actions::ActionSession;
-use app_core::permissions::PermissionMode as CoreMode;
 use mcp::{McpServer, McpSocket};
 use tokio::sync::mpsc;
+use ui::components::PermissionMode;
 
 use crate::mcp_approval::{McpEvent, window_approver};
 
@@ -24,7 +25,7 @@ pub(crate) fn lock_slot(slot: &SocketSlot) -> MutexGuard<'_, Option<(u64, McpSoc
 pub(crate) struct SocketStart {
     pub(crate) folder: PathBuf,
     pub(crate) session: Arc<ActionSession>,
-    pub(crate) mode: CoreMode,
+    pub(crate) desired: Arc<Mutex<PermissionMode>>,
     pub(crate) events: mpsc::UnboundedSender<McpEvent>,
     pub(crate) limit: Option<Duration>,
 }
@@ -35,10 +36,7 @@ pub(crate) fn start_socket(
     start: SocketStart,
     runtime: &tokio::runtime::Runtime,
 ) -> Result<McpSocket, String> {
-    start
-        .session
-        .set_mode(start.mode)
-        .map_err(|err| format!("the permission mode could not be set: {err}"))?;
+    apply_desired_mode(Arc::clone(&start.session), Arc::clone(&start.desired))?;
     let approver = window_approver(Arc::clone(&start.session), start.events);
     let mut server = McpServer::new(start.session, approver);
     if let Some(limit) = start.limit {

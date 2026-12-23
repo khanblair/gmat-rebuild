@@ -18,15 +18,15 @@ use app_core::actions::ActionSession;
 use gpui_kit::{Context, Task};
 use providers::{Message, Provider};
 use tokio::sync::{mpsc, oneshot};
-use ui::components::{
-    AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest, PermissionMode, TurnEnd,
-};
+use ui::components::{AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest, TurnEnd};
 
+pub(crate) mod permissions;
+mod plan;
 mod question;
 mod thinking;
 
 use crate::{
-    agent_chat::{PendingApproval, core_mode},
+    agent_chat::PendingApproval,
     agent_jobs::{
         WorkerJob, approval_request_for, approve_on_session, resolve_provider, stop_session_work,
     },
@@ -83,6 +83,12 @@ impl MainWindow {
             AgentPanelEvent::SendMessage { text } => self.agent_send(text.clone(), cx),
             AgentPanelEvent::StopTurn => self.agent_stop(cx),
             AgentPanelEvent::ModeChanged { mode } => self.agent_set_mode(*mode, cx),
+            AgentPanelEvent::RemoveSessionAllowance { key } => {
+                self.agent_remove_allowance(key, cx);
+            }
+            AgentPanelEvent::RuleChanged { action, rule } => {
+                self.agent_change_rule(action, *rule, cx);
+            }
             AgentPanelEvent::ThinkingEffortChanged { effort } => {
                 self.agent_set_thinking_effort(*effort, cx);
             }
@@ -91,6 +97,9 @@ impl MainWindow {
             }
             AgentPanelEvent::QuestionAnswered { id, answer } => {
                 self.agent_question_answer(id, answer, cx);
+            }
+            AgentPanelEvent::PlanAnswered { id, approved } => {
+                self.agent_plan_answer(id, *approved, cx);
             }
             AgentPanelEvent::ToggleToolCall { .. } => {}
         }
@@ -101,12 +110,6 @@ impl MainWindow {
     fn agent_fail_turn(&mut self, message: &str, cx: &mut Context<Self>) {
         self.agent.fail_turn(message);
         self.agent_render(cx);
-    }
-
-    pub(crate) fn agent_render(&mut self, cx: &mut Context<Self>) {
-        let state = self.agent.to_state();
-        self.agent_panel
-            .update(cx, |panel, cx| panel.set_conversation_state(state, cx));
     }
 
     fn agent_send(&mut self, text: String, cx: &mut Context<Self>) {
@@ -139,7 +142,6 @@ impl MainWindow {
         let generation = self.agent_generation;
         let storage = cx.try_global::<ProviderStorage>().cloned();
         let injected = injected_provider(cx);
-        let mode = self.agent.mode;
         self.agent_start_task = Some(background_then(
             cx,
             move || resolve_provider(storage, injected),
@@ -148,7 +150,6 @@ impl MainWindow {
                     generation,
                     session,
                     messages,
-                    mode,
                 };
                 this.agent_begin_session(job, resolved, cx);
             },
@@ -192,7 +193,7 @@ impl MainWindow {
             provider,
             tools: Arc::clone(&tools),
             messages: job.messages,
-            mode: job.mode,
+            desired: Arc::clone(&self.desired_agent_mode),
         };
         // The session runs on its own thread. The interface thread only receives its events.
         let running = Arc::new(AtomicBool::new(true));
@@ -400,22 +401,6 @@ impl MainWindow {
         self.agent_render(cx);
     }
 
-    /// Changes the mode of the session. Pending approvals are withdrawn, because the mode
-    /// that asked for them is gone.
-    fn agent_set_mode(&mut self, mode: PermissionMode, cx: &mut Context<Self>) {
-        self.agent.set_mode(mode);
-        if let Some(live) = self.agent_live.as_ref() {
-            live.desk.cancel_all();
-        }
-        // The mode change drops the MCP requests too, so their cards go first.
-        self.mcp_drop_asks();
-        self.agent.withdraw_pending();
-        if let Some(session) = self.open_mission_session() {
-            background_then(cx, move || session.set_mode(core_mode(mode)), |_, _, _| {}).detach();
-        }
-        self.agent_render(cx);
-    }
-
     /// Ends the live session: stops it, rejects its pending requests and stops the runs it
     /// started. Work runs off the interface thread.
     pub(crate) fn agent_stop(&mut self, cx: &mut Context<Self>) {
@@ -472,7 +457,6 @@ struct StartJob {
     generation: u64,
     session: Arc<ActionSession>,
     messages: Vec<Message>,
-    mode: PermissionMode,
 }
 
 pub(crate) fn background_then<T, R>(

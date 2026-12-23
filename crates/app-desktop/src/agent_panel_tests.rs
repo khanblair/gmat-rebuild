@@ -275,6 +275,7 @@ fn assert_mode_options_open(shell: &Entity<MainWindow>, cx: &mut VisualTestConte
             ("mode-menu-option-read-only", PermissionMode::ReadOnly),
             ("mode-menu-option-ask", PermissionMode::Ask),
             ("mode-menu-option-auto", PermissionMode::Auto),
+            ("mode-menu-option-plan", PermissionMode::Plan),
         ] {
             let opt = window.find(id);
             let label = opt.label().expect("mode option label");

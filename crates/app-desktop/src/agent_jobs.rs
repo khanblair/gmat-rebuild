@@ -2,8 +2,8 @@
 //! approval cards, stop work and the run follower. Nothing here touches gpui entities except
 //! through `WeakEntity` updates in `follow_session_runs`.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agent::{ActionTools, SessionConfig, SessionLink, SessionOutcome, run_session};
@@ -12,7 +12,8 @@ use providers::{Message, Provider};
 use ui::components::{ApprovalRequest, PermissionMode};
 
 use crate::{
-    agent_chat::{approval_card, core_mode, panel_risk},
+    agent_chat::{approval_card, panel_risk},
+    agent_wiring::permissions::apply_desired_mode,
     provider_settings_store::ProviderStorage,
     run_controller::stop_wait::run_stop_blocking,
     shell::MainWindow,
@@ -31,7 +32,7 @@ pub(crate) struct WorkerJob {
     pub(crate) provider: Arc<dyn Provider>,
     pub(crate) tools: Arc<ActionTools>,
     pub(crate) messages: Vec<Message>,
-    pub(crate) mode: PermissionMode,
+    pub(crate) desired: Arc<Mutex<PermissionMode>>,
 }
 
 /// Loads the saved provider. Blocking: call it off the interface thread.
@@ -77,9 +78,7 @@ pub(crate) fn approve_on_session(
 
 /// Runs one session on the current thread. Returns the outcome, or the reason it could not start.
 pub(crate) fn run_worker(job: &WorkerJob, link: &SessionLink) -> Result<SessionOutcome, String> {
-    job.session
-        .set_mode(core_mode(job.mode))
-        .map_err(|err| format!("The permission mode could not be set: {err}."))?;
+    apply_desired_mode(Arc::clone(&job.session), Arc::clone(&job.desired))?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

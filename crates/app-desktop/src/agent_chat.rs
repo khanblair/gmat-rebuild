@@ -4,7 +4,7 @@
 //! `to_state()` into the panel. Every change is applied on the interface thread, and events
 //! for an older session are dropped by the caller before they reach this type.
 
-use agent::{AskRequest, EndReason, SessionEvent, SessionState};
+use agent::{AskRequest, EndReason, PROPOSE_PLAN_TOOL, SessionEvent, SessionState};
 use app_core::actions::PendingRequest;
 use app_core::permissions::{PermissionMode as AppMode, RiskClass as AppRisk};
 use app_core::run_check::RunFinding;
@@ -14,9 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use providers::Message;
 use ui::components::{
     AgentConversationState, AgentTurnState, ApprovalDecision, ApprovalRequest, ApprovalState,
-    ConversationItem, DiffContent, PermissionMode, QuestionAnswer, QuestionOption, QuestionRequest,
-    QuestionStatus, RiskClass, ThinkingEffort, ToolCallItem, ToolCallState, TurnEnd,
-    push_thinking_text,
+    ConversationItem, DiffContent, PermissionMode, PlanRequest, PlanStatus, QuestionAnswer,
+    QuestionOption, QuestionRequest, QuestionStatus, RiskClass, ThinkingEffort, ToolCallItem,
+    ToolCallState, TurnEnd, push_thinking_text,
 };
 
 /// Lines shown from a pre-run check finding, so the card stays short.
@@ -98,7 +98,67 @@ impl AgentChat {
             id,
             text: text.to_owned(),
         });
+        self.expire_plans();
         self.turn = AgentTurnState::Streaming;
+    }
+
+    /// Shows the plan of a `propose_plan` call as a card. The card's id is the call's id, so a
+    /// failed call can end it. Older open cards end here, because the new plan replaces theirs.
+    fn show_plan_card(&mut self, call_id: &str, text: Option<&str>) {
+        let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) else {
+            return;
+        };
+        self.expire_plans();
+        self.items.push(ConversationItem::Plan(PlanRequest {
+            id: call_id.to_owned(),
+            text: text.to_owned(),
+            status: PlanStatus::Waiting,
+        }));
+    }
+
+    /// Records the user's answer on an open plan card. Returns `false` when the card is not
+    /// open, so the answer is not sent to the session.
+    pub fn answer_plan(&mut self, id: &str, status: PlanStatus) -> bool {
+        for item in &mut self.items {
+            if let ConversationItem::Plan(request) = item
+                && request.id == id
+                && request.status.is_open()
+            {
+                request.status = status;
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn expire_plan_answer(&mut self, id: &str) {
+        for item in &mut self.items {
+            if let ConversationItem::Plan(request) = item
+                && request.id == id
+            {
+                request.status = PlanStatus::Expired;
+            }
+        }
+    }
+
+    pub fn plan_text(&self, id: &str) -> Option<&str> {
+        self.items.iter().find_map(|item| match item {
+            ConversationItem::Plan(request) if request.id == id && request.status.is_open() => {
+                Some(request.text.as_str())
+            }
+            _ => None,
+        })
+    }
+
+    /// Ends every open plan card, because its plan or its mode is no longer the one shown.
+    pub fn expire_plans(&mut self) {
+        for item in &mut self.items {
+            if let ConversationItem::Plan(request) = item
+                && request.status.is_open()
+            {
+                request.status = PlanStatus::Expired;
+            }
+        }
     }
 
     /// Shows a line that is not part of the conversation history, such as "open a mission".
@@ -126,6 +186,9 @@ impl AgentChat {
                 name,
                 arguments,
             } => {
+                if name == PROPOSE_PLAN_TOOL {
+                    self.show_plan_card(&id, arguments.get("plan").and_then(|plan| plan.as_str()));
+                }
                 self.items.push(ConversationItem::ToolCall(ToolCallItem {
                     id,
                     action: name.clone(),
@@ -236,6 +299,7 @@ impl AgentChat {
 
     pub fn set_mode(&mut self, mode: PermissionMode) {
         self.mode = mode;
+        self.expire_plans();
     }
 
     pub fn to_state(&self) -> AgentConversationState {
@@ -299,6 +363,15 @@ impl AgentChat {
             {
                 row.state = state;
                 row.detail = Some(content.clone());
+            }
+        }
+        // A refused plan was never stored, so its card must not take an answer.
+        for item in &mut self.items {
+            if let ConversationItem::Plan(request) = item
+                && is_error
+                && request.id == id
+            {
+                request.status = PlanStatus::Expired;
             }
         }
     }
@@ -373,6 +446,7 @@ pub fn core_mode(mode: PermissionMode) -> AppMode {
         PermissionMode::ReadOnly => AppMode::ReadOnly,
         PermissionMode::Ask => AppMode::Ask,
         PermissionMode::Auto => AppMode::Auto,
+        PermissionMode::Plan => AppMode::Plan,
     }
 }
 

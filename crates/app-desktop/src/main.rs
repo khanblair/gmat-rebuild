@@ -12,9 +12,14 @@ mod agent_fix_tests;
 mod agent_guard_window_tests;
 mod agent_jobs;
 #[cfg(test)]
+mod agent_mode_window_tests;
+#[cfg(test)]
 mod agent_panel_conv_tests;
 #[cfg(test)]
 mod agent_panel_tests;
+mod agent_permissions;
+#[cfg(test)]
+mod agent_plan_window_tests;
 mod agent_relay;
 #[cfg(test)]
 mod agent_repair_window_tests;
@@ -39,6 +44,13 @@ mod mcp_window_tests;
 mod mcp_wiring;
 #[cfg(test)]
 mod messages_tests;
+mod mission_book;
+mod mission_events;
+mod mission_ops;
+#[cfg(test)]
+mod mission_ops_tests;
+#[cfg(test)]
+mod mission_window_tests;
 mod output_load;
 #[cfg(test)]
 mod output_tests;
@@ -96,6 +108,7 @@ mod script_safety_tests;
 mod script_wiring;
 mod shell;
 mod shell_agent_panel;
+mod shell_body;
 mod shell_provider_settings;
 #[cfg(test)]
 mod shell_test_api;
