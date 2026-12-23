@@ -24,7 +24,7 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | # | Action | Why |
 | --- | --- | --- |
 | O1 | Look at the app on screen (list in [progress-tracker.md](progress-tracker.md), "For the owner to check"). | Tests cannot judge look and feel. |
-| O2 | Run the live AI provider tests with your keys, or say we may (costs money). | All five providers are proven only against mock servers. |
+| O2 | Run the live AI provider tests with your keys, or say we may (costs money). | All five providers are proven only against mock servers. It is also the only check that OpenRouter and DeepSeek accept the thinking effort fields. |
 | O3 | Say yes to one test that writes to the real macOS Keychain. | It is skipped today. |
 | O4 | Apple Developer ID for signing and notarizing (P7-05). | Releases cannot open cleanly on another Mac without it. |
 | O5 | Accept NAIF's terms for CSPICE and give us the rules text (save it as `third_party/cspice/NAIF-RULES.txt`, or say we may fetch it from NAIF's site). | It is not in the download, and a release must carry it. |

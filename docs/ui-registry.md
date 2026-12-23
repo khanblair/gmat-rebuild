@@ -77,6 +77,8 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `QuestionCard` | A question from the agent with choices and a typed answer | question, options | open, answered, expired | P1 | building |
 | `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | building |
 | `ModeMenu` | Choose permission mode | mode | read-only, ask, auto | P1 | building |
+| `ThinkingMenu` | Choose how hard the model thinks | effort, note | default, low, medium, high, no control | P1 | building |
+| `ThinkingRow` | Reasoning the model streamed, collapsed | text | collapsed, expanded, truncated | P1 | building |
 | `ProviderSettings` | Keys and models | providers | empty, testing, ready, error | P1 | building |
 
 ## Icons

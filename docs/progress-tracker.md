@@ -27,7 +27,7 @@ Worker limits (EAT): Codex hit its usage limit 2026-12-23 01:20, resets 05:04, H
 | --- | --- |
 | P0 | Spikes A, B and C pass; baseline, tolerances and two CI or live proofs still open |
 | P1 | Running: unsaved-text safety in the editor, and live proofs, are open |
-| P2 to P7 | Plots in the window, textures, command panels and solver progress are built; the rest of the wiring is open; P5 and P6 not started; P7 has the evaluation harness only |
+| P2 to P7 | Plots in the window, textures, command panels and solver progress are built; the rest of the wiring is open; four event samples and three estimation tutorials run (P5); P6 not started; P7 has the evaluation harness and the notices script, which still needs licence texts |
 | P8, P9 (v2) | Not started |
 
 ## Tasks
@@ -57,7 +57,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-06 | agy (Gemini), Haiku, lead | Done | Runs, files and reports from real runs, reports cut at 2 MiB; window tests and a real engine run pass; the owner checks the screen |
 | P1-07 | agy (Gemini), lead | Done | Mode table, audit log and undo tested; two reviews fixed; see `security.md` for one limit |
 | P1-08 | agy (Gemini), Haiku, lead | Partly done | Screen saves, loads and tests real settings, reviewed and fixed; tests use a fake key store. Open: real Keychain and live calls are untested |
-| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Panel drives the agent loop with approvals, stop and followed runs, and a test repairs a broken script; reviewed and fixed. The agent can ask a question with choices and use the answer (P1-14). Open: live provider, thinking effort (P1-15), permission additions (P1-16, P1-17) |
+| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Panel drives the agent loop with approvals, stop and followed runs, and a test repairs a broken script; reviewed and fixed. The agent can ask a question with choices and use the answer (P1-14). Thinking effort and a collapsed thinking row are built (P1-15). Open: live provider, permission additions (P1-16, P1-17) |
 | P1-10 | Codex, Haiku, lead | Done | Agent and MCP starts are classed by the check; on the real host clean missions are `edit` and fixtures with outside effects are `external`; second review fixed. External force model and Python command cases cannot run here (those plugins are not built) |
 | P1-11 | Haiku, lead | Partly done | Server, socket, bridge and the window that serves it and answers approvals, reviewed and fixed. Open: a test where the client reads run results; a client that disconnects leaves its card up to 5 s (MCP library drain) |
 | P1-12 | Codex, lead | Done | `app-cli run` works under the sandbox; tests and a live run of two missions pass |
@@ -65,7 +65,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P2-01, P2-03 | Haiku, Codex, lead | Partly done | XY and 3D views show in the window and follow a run; bodies are drawn as textured spheres. Open: the owner checks the screen |
 | P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. The host streams ground track and data display plots and the window shows them, proven live; satellites are numbered, not named. Open: the owner checks the screen, match against stock GMAT |
 | P3-01, P3-02 | Haiku, lead | Partly done | `app-core` keeps the engine field lists; `ui` has the generic form and designed sections for 8 types. Open: feeding it, writing edits to the script |
-| P3-03 | Haiku, lead | Partly done | `ui` has the resource tree with add, clone, rename and delete events; open: feeding it, changing the script, undo |
+| P3-03 | Haiku, lead | Partly done | `ui` has the resource tree with add, clone, rename and delete events; `app-core` has the `resource.*` actions on the script, with undo, checked against all 191 sample scripts; review findings on them are being fixed. Open: connecting the tree and panels (P3-03c) |
 | P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | Sequence, command summaries and solver progress reach `app-core`; `ui` has the views and command panels. A solver progress panel shows iterations above the messages; values carry no units, the engine sends none. Open: feeding the views, editing the script; a Propagate with several spacecraft shows only the first |
 
 ## Decisions log
