@@ -135,7 +135,7 @@ fn opening_a_sample_writes_only_the_chosen_copy() {
     let engine_before = snapshot(&engine);
     let chosen_before = snapshot(&chosen);
 
-    copy_sample(&source, &engine, &dest).expect("copy the sample");
+    copy_sample(&source, std::slice::from_ref(&engine), &dest).expect("copy the sample");
 
     assert_eq!(
         fs::read(&dest).expect("read the copy"),
@@ -156,8 +156,22 @@ fn a_copy_never_goes_into_the_engine_folder() {
     let source = sample_path(&folder, "Tut_One.script").expect("a sample");
     let before = snapshot(&engine);
 
-    assert!(copy_sample(&source, &engine, &folder.join("Copy.script")).is_err());
-    assert!(copy_sample(&source, &engine, &engine.join("Copy.script")).is_err());
+    assert!(
+        copy_sample(
+            &source,
+            std::slice::from_ref(&engine),
+            &folder.join("Copy.script")
+        )
+        .is_err()
+    );
+    assert!(
+        copy_sample(
+            &source,
+            std::slice::from_ref(&engine),
+            &engine.join("Copy.script")
+        )
+        .is_err()
+    );
 
     assert_eq!(snapshot(&engine), before);
     let _ = fs::remove_dir_all(&engine);
@@ -174,7 +188,7 @@ fn a_link_at_the_copy_path_is_refused() {
     let dest = chosen.join("link.script");
     std::os::unix::fs::symlink(&real, &dest).expect("make the link");
 
-    assert!(copy_sample(&source, &engine, &dest).is_err());
+    assert!(copy_sample(&source, std::slice::from_ref(&engine), &dest).is_err());
 
     assert_eq!(fs::read(&real).expect("read the real file"), b"keep");
     let _ = fs::remove_dir_all(&engine);

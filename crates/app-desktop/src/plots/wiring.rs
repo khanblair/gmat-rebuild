@@ -2,6 +2,7 @@
 
 use gpui_kit::Context;
 
+use crate::gmat_install;
 use crate::shell::MainWindow;
 
 use super::textures;
@@ -19,9 +20,14 @@ impl MainWindow {
             return;
         };
         let folder = runner
-            .engine
-            .as_ref()
-            .map(|engine| textures::texture_folder(&engine.engine));
+            .installed_folder()
+            .map(gmat_install::texture_dir)
+            .or_else(|| {
+                runner
+                    .engine
+                    .as_ref()
+                    .map(|engine| textures::texture_folder(&engine.engine))
+            });
         let run_id = run_id.to_owned();
         self.plot_workspace.update(cx, |plots, cx| {
             plots.set_texture_folder(folder);

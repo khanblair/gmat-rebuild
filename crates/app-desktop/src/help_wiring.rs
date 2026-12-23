@@ -17,7 +17,7 @@ pub(crate) mod sample_missions;
 #[path = "sample_missions_tests.rs"]
 mod sample_missions_tests;
 
-use sample_missions::{SampleEntry, list_samples, samples_dir, search_samples};
+use sample_missions::{SampleEntry, list_samples, search_samples};
 
 /// Most hits one search returns.
 const HELP_SEARCH_LIMIT: usize = 20;
@@ -153,8 +153,7 @@ impl MainWindow {
         self.test_samples_folder().or_else(|| {
             self.runner
                 .as_ref()
-                .and_then(|runner| runner.engine.as_ref())
-                .map(|config| samples_dir(&config.engine))
+                .and_then(|runner| runner.samples_folder())
         })
     }
 

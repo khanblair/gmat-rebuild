@@ -76,6 +76,8 @@ pub(crate) struct EngineView {
     pub(crate) host: Option<String>,
     /// The GMAT folder path, or `None` when it is not set.
     pub(crate) engine: Option<String>,
+    /// The GMAT install row: the install's folder, or why there is none.
+    pub(crate) install: String,
     /// `None` while the check runs. Otherwise `Ok` when both paths can be used, or the reason.
     pub(crate) status: Option<Result<(), String>>,
 }

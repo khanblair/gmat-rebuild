@@ -103,19 +103,27 @@ pub fn sample_path(dir: &Path, file_name: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// Copies the sample at `source` to `dest`. `dest` must not be inside the engine folder, and it
-/// must not be a link or a folder. The sample is read where it is; only `dest` is written.
-pub fn copy_sample(source: &Path, engine_dir: &Path, dest: &Path) -> Result<(), String> {
-    let engine = fs::canonicalize(engine_dir)
-        .map_err(|err| format!("Could not read the engine folder: {err}."))?;
+/// Copies the sample at `source` to `dest`. `dest` must not be inside one of the `protected`
+/// folders (the engine folder and the GMAT install), and it must not be a link or a folder. The
+/// sample is read where it is; only `dest` is written.
+pub fn copy_sample(source: &Path, protected: &[PathBuf], dest: &Path) -> Result<(), String> {
+    let protected = protected
+        .iter()
+        .map(|folder| {
+            fs::canonicalize(folder)
+                .map_err(|err| format!("Could not read the GMAT folder: {err}."))
+        })
+        .collect::<Result<Vec<PathBuf>, String>>()?;
     let parent = match dest.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
     };
     let parent = fs::canonicalize(parent)
         .map_err(|err| format!("Could not save the copy ({}): {err}.", dest.display()))?;
-    if parent.starts_with(&engine) {
-        return Err("The copy cannot go in the engine folder. Choose another folder.".to_owned());
+    if protected.iter().any(|folder| parent.starts_with(folder)) {
+        return Err(
+            "The copy cannot go in the engine or GMAT folder. Choose another folder.".to_owned(),
+        );
     }
     if let Ok(meta) = fs::symlink_metadata(dest)
         && (meta.file_type().is_symlink() || !meta.is_file())
@@ -134,7 +142,8 @@ pub fn copy_sample(source: &Path, engine_dir: &Path, dest: &Path) -> Result<(), 
 /// What a copy needs once the user has picked a path.
 struct SampleRequest {
     source: PathBuf,
-    engine: PathBuf,
+    /// The folders the copy must not go in: the engine folder and the GMAT install.
+    protected: Vec<PathBuf>,
 }
 
 impl MainWindow {
@@ -149,16 +158,14 @@ impl MainWindow {
         if self.run_actions_blocked() {
             return;
         }
-        let Some(engine) = self
+        let Some((dir, protected)) = self
             .runner
             .as_ref()
-            .and_then(|runner| runner.engine.as_ref())
-            .map(|config| config.engine.clone())
+            .and_then(|runner| Some((runner.samples_folder()?, runner.protected_folders())))
         else {
             self.set_notice("Sample missions are not available yet.", cx);
             return;
         };
-        let dir = samples_dir(&engine);
         let source = match sample_path(&dir, &file_name) {
             Ok(source) => source,
             Err(message) => {
@@ -168,7 +175,7 @@ impl MainWindow {
         };
         self.close_help(window, cx);
         let receiver = cx.prompt_for_new_path(&save_start_folder(None), Some(file_name.as_str()));
-        let request = SampleRequest { source, engine };
+        let request = SampleRequest { source, protected };
         cx.spawn_in(window, async move |this, cx| {
             let reply = receiver.await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -213,7 +220,7 @@ impl MainWindow {
             let written = bg
                 .spawn(async move {
                     check_save_folder(&job)
-                        .and_then(|()| copy_sample(&request.source, &request.engine, &job))
+                        .and_then(|()| copy_sample(&request.source, &request.protected, &job))
                         .map(|()| job)
                 })
                 .await;

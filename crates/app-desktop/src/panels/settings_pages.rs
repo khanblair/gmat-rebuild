@@ -45,7 +45,7 @@ pub(crate) fn settings_pages(
         appearance_page(view, cx),
         providers_page(view, window),
         permissions_page(view),
-        engine_page(&view.settings.engine),
+        engine_page(view, cx),
         shortcuts_page(window),
         data_page(),
         about_page(),
@@ -160,8 +160,10 @@ fn permissions_page(view: &MainWindow) -> SettingPage {
         )
 }
 
-/// The GMAT engine: read only. It shows the check result and the paths in use.
-fn engine_page(engine: &EngineView) -> SettingPage {
+/// The GMAT engine. It shows the check result, the paths in use and the GMAT install, and a button
+/// that chooses the install folder.
+fn engine_page(view: &MainWindow, cx: &mut Context<MainWindow>) -> SettingPage {
+    let engine: &EngineView = &view.settings.engine;
     let status = match &engine.status {
         None => "Checking...".to_owned(),
         Some(Ok(())) => "Found".to_owned(),
@@ -172,6 +174,8 @@ fn engine_page(engine: &EngineView) -> SettingPage {
         .engine
         .clone()
         .unwrap_or_else(|| "Not set".to_owned());
+    let install = engine.install.clone();
+    let shell = cx.entity().downgrade();
     SettingPage::new(SettingsSection::GmatEngine.label())
         .resettable(false)
         .group(
@@ -188,6 +192,19 @@ fn engine_page(engine: &EngineView) -> SettingPage {
                 }))
                 .item(SettingItem::render(move |_, _, cx| {
                     info_row("GMAT folder", folder.clone(), cx.theme())
+                }))
+                .item(SettingItem::render(move |_, _, cx| {
+                    info_row("GMAT install", install.clone(), cx.theme())
+                }))
+                .item(SettingItem::render(move |_, _, _| {
+                    let shell = shell.clone();
+                    Button::new("settings-choose-gmat")
+                        .small()
+                        .outline()
+                        .label("Choose GMAT folder...")
+                        .on_click(move |_, _, cx| {
+                            let _ = shell.update(cx, |this, cx| this.choose_gmat_folder(cx));
+                        })
                 })),
         )
 }
