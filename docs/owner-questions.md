@@ -30,7 +30,6 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | O3 | Say yes to one test that writes to the real macOS Keychain. | It is skipped today. |
 | O4 | Apple Developer ID for signing and notarizing (P7-05). | Releases cannot open cleanly on another Mac without it. |
 | O5 | Accept NAIF's terms for CSPICE and give us the rules text (save it as `third_party/cspice/NAIF-RULES.txt`, or say we may fetch it from NAIF's site). | It is not in the download, and a release must carry it. |
-| O6 | The macOS runners for GitHub Actions had no capacity on 2026-12-22 and 23 for the stock baseline (P0-07) and one release dry run. Nothing to do unless it keeps failing; we retry. | Tolerances (P0-08) cannot be set without the baseline. |
 
 ## Answered
 

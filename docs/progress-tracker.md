@@ -25,7 +25,7 @@ Worker limits (EAT): Codex hit its usage limit again 2026-12-23 05:36, resets 10
 
 | Phase | Status |
 | --- | --- |
-| P0 | Spikes A, B and C pass; baseline, tolerances and two CI or live proofs still open |
+| P0 | Spikes A, B and C pass; baseline and tolerances are in; two CI or live proofs still open |
 | P1 | Running: unsaved-text safety in the editor, and live proofs, are open |
 | P2 to P7 | Plots, textures, resource panel, mission tree and solver progress are in the window; four event samples, three estimation tutorials and the optional plugins run (P5); P6 not started; P7 has the evaluation harness and the notices script, which still needs licence texts |
 | P8, P9 (v2) | Not started |
@@ -41,10 +41,11 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-03, P0-05 | agy (Gemini), lead | Partly done | Long function, unused function, long file and fake key each fail `test-ci-checks`; CI proof waits for a push |
 | P0-04 | Codex, lead | Done | `scripts/lint-text` and its test run in CI; a seeded em-dash and banned word each fail |
 | P0-06 | agy (Gemini), lead | Done | Mac package verified (NASA signed, notarized, universal); parity list checked against R2026a |
-| P0-07 | Codex, lead | Blocked | Tool done; the `Stock baseline` run on 2026-12-22 never got a macOS runner, so there is no baseline yet. Stock GMAT does not repeat 12 of 116 samples (simulated noise with no seed) |
+| P0-07 | Codex, lead | Done | Records of all 162 samples from stock R2026a in `tests/parity/baseline` (two arm64 passes, one x86_64): 131 complete, 29 load errors, 2 run errors |
 | P0-10, P0-11 | agy (Gemini), lead | Done | Plots stream, pause holds and stop work, a failed targeter is reported, report matches console on one mission; run hosts start under a sandbox profile (`security.md`) |
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
+| P0-08 | Haiku, lead | Done | `tests/parity/tolerances.json`, measured from the baseline, with a reason per type and per sensitive sample; reviewed twice |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
 | P0-13 | agy (Gemini), lead | Partly done | Tool loop passes on all five against mock servers; live calls are the owner's (spend) |
@@ -100,7 +101,6 @@ Given by the owner on 2026-12-22:
 | Q1 | Product name (`gmat-rebuild` is a working name) | Owner | 2026-12-22 | Open |
 | Q3 | Provider layer: `genai` or separate clients | Maintainer | 2026-12-22 | Open, spike D |
 | Q5 | Stock plugins with no public source (OpenFrames, proprietary ones): which scripts need them, and do OrbitView scripts load without them | Maintainer | 2026-12-22 | Answered in [gmat-parity.md](scope/gmat-parity.md): OpenFrames scripts need our own resources (Q16); OrbitView scripts load |
-| Q6 | Numeric tolerances per value type | Maintainer | 2026-12-22 | Open, P0-08 |
 | Q7 | Must G3 pass on every provider, or only the default model (proposed) | Owner | 2026-12-22 | Open |
 | Q8 | What the phone may do (assumed list in [mobile.md](mobile.md)) | Owner | 2026-12-22 | Open, v2 |
 | Q9 | Does the agent get a shell tool in v1 (planned as `external`, always asks) | Owner | 2026-12-22 | Open |
@@ -126,7 +126,7 @@ Answered questions: [archive/questions.md](archive/questions.md).
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-23 | AI agent, owner away | On `feat/p1-actions-agent-run-wiring`, committed and pushed: ask tool, thinking effort, progress panel, ground track and data display, resource actions and panel, sequence actions, licence notices, a CI gate before releases | Mission tree wiring, permission additions (P1-16, P1-17), help panel; questions in [owner-questions.md](owner-questions.md) |
+| 2026-12-23 | AI agent, owner away | On `feat/p1-actions-agent-run-wiring`, committed and pushed: ask tool, thinking effort, permission rules and plan mode, resource panel, mission tree, progress and ground track, stock baseline and tolerances, plugin check, release gate | Compare our build with the baseline (P7-01), help panel, agent view actions; questions in [owner-questions.md](owner-questions.md) |
 
 ## File changes log
 
