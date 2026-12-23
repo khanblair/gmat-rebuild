@@ -56,6 +56,7 @@ Session allows, saved rules and plan mode (decided by the owner on 2026-12-23). 
 - A saved rule may refuse any action, or make an `edit` action ask or allow. A rule never loosens `external` or `forbidden`, and `read-only` and `plan` ignore rules that loosen.
 - Rules live in `~/Library/Application Support/gmat-rebuild/permission-rules.json`. A file inside the open workspace is not used. A file that is broken, over 16 KiB, a link, or names an unknown or repeated action gives no rules at all, and the app says why.
 - Only the user's own clicks change the mode, the rules or the session allows.
+- Only the user reads or writes `.py` files of the workspace, with `script.read` and `script.edit`. The agent and MCP clients are refused, `results.read` and `results.list` refuse and hide `.py`, a `.py` include is not read by the pre-run check, and a run that would write one is `external`.
 - `plan` permits what `read-only` permits. The agent sends a plan with `propose_plan`; approving the shown text moves the mode to `ask`. The plan text grants nothing.
 
 ## Secrets and credential storage
@@ -89,7 +90,7 @@ Not applicable: the app receives no webhooks.
 | MCP servers | Untrusted tools | The app is not an MCP client in v1 (proposed) |
 | MCP clients | Misuse of actions | Same permission modes as the agent |
 
-**Pre-run check:** before a run, the session host lists Python and MATLAB calls, every output path, included files and needed plugins. A path outside the workspace or any external call makes the run `external`. Paths are resolved through symbolic links first. A value the engine will not report counts as unknown when a scanned script names that field. A failed or cut-off check, an unknown value, an input other than the mission and its includes, or an output outside the workspace or under `.gmat-rebuild` also makes the run `external`, and the approval carries the findings.
+**Pre-run check:** before a run, the session host lists Python and MATLAB calls, every output path, included files and needed plugins. A path outside the workspace or any external call makes the run `external`. Paths are resolved through symbolic links first. A value the engine will not report counts as unknown when a scanned script names that field. A failed or cut-off check, an unknown value, an input other than the mission and its includes, or an output outside the workspace, under `.gmat-rebuild` or ending in `.py` also makes the run `external`, and the approval carries the findings.
 
 ## Sandboxing and blast radius limits
 
