@@ -27,6 +27,11 @@ impl ScriptPane {
                 .is_some_and(|source| source.path == path && source.file == file)
     }
 
+    /// True when the file changed on disk while the editor had unsaved text.
+    pub(crate) fn is_unsynchronized(&self) -> bool {
+        self.state == PaneState::Unsynchronized
+    }
+
     /// True when the mission must not change: unsaved text, or a save in flight.
     pub(crate) fn blocks_change(&self, cx: &App) -> bool {
         self.saving || self.is_dirty(cx)

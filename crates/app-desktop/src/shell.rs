@@ -19,6 +19,7 @@ use ui::{
     },
 };
 
+use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
 use crate::{
@@ -70,6 +71,7 @@ pub struct MainWindow {
     pub(crate) message_list: Entity<MessageList>,
     pub(crate) report_viewer: Option<Entity<ReportViewer>>,
     pub(crate) script_pane: Entity<ScriptPane>,
+    pub(crate) resource_book: ResourceBook,
     pub(crate) plot_workspace: Entity<PlotWorkspace>,
     /// What to do after a save the unsaved-text prompt asked for succeeds.
     pub(crate) script_after_save: Option<AfterConfirm>,
@@ -115,10 +117,7 @@ impl MainWindow {
         let agent_panel = Self::build_agent_panel(tier, window, cx);
         let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
         let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
-        let agent_panel_sub = cx.subscribe(&agent_panel, |this, _, event, cx| {
-            this.on_agent_panel_event(event, cx);
-            cx.emit(event.clone());
-        });
+        let agent_panel_sub = Self::subscribe_agent_panel(&agent_panel, cx);
         let provider_settings_sub = Self::subscribe_provider_close(&provider_settings, window, cx);
         let work_focus = Self::initial_work_focus(window, cx);
         let (script_pane, script_sub) = Self::build_script_pane(window, cx);
@@ -139,6 +138,7 @@ impl MainWindow {
             message_list,
             report_viewer: None,
             script_pane,
+            resource_book: ResourceBook::new(window, cx),
             plot_workspace: cx.new(PlotWorkspace::new),
             script_after_save: None,
             script_prompt_open: false,

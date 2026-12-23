@@ -13,6 +13,7 @@ use gpui_kit::{
 };
 use ui::components::{panel_header, panel_placeholder};
 
+use crate::resource_book::render_resources_section;
 use crate::shell::MainWindow;
 
 struct SectionSpec {
@@ -21,13 +22,6 @@ struct SectionSpec {
     description: &'static str,
     icon: LucideIcon,
 }
-
-const RESOURCES_SECTION: SectionSpec = SectionSpec {
-    header: "Resources",
-    title: "Resources tree",
-    description: "Spacecraft, force models, propagators, and plots will appear here.",
-    icon: LucideIcon::Layers,
-};
 
 const MISSION_SECTION: SectionSpec = SectionSpec {
     header: "Mission",
@@ -94,7 +88,7 @@ pub fn render_left_panel(
             .into_any_element()
     });
 
-    let resources = render_section(RESOURCES_SECTION, close_button, cx);
+    let resources = render_resources_section(view, close_button, cx);
     let mission = render_section(MISSION_SECTION, None, cx);
     let output = render_output_section(view, cx);
 

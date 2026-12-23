@@ -143,6 +143,10 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if ok {
+            // The file changed on save, so the resource list may have changed too.
+            self.resource_reload(Vec::new(), window, cx);
+        }
         let Some(after) = self.script_after_save.take() else {
             return;
         };

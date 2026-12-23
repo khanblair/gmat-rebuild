@@ -58,6 +58,14 @@ mod provider_settings_tests;
 mod provider_settings_wiring;
 #[cfg(test)]
 mod provider_settings_wiring_tests;
+mod resource_book;
+mod resource_catalog;
+#[cfg(test)]
+mod resource_catalog_tests;
+mod resource_events;
+mod resource_ops;
+#[cfg(test)]
+mod resource_tests;
 mod run_config;
 mod run_controller;
 #[cfg(test)]

@@ -12,11 +12,19 @@ use gpui_kit::{
     div, px,
 };
 use ui::{
-    components::{ReportViewer, panel_header, panel_placeholder},
+    components::{ReportViewer, ResourcePanel, panel_header, panel_placeholder},
     tokens::CONTROL_HEIGHT,
 };
 
 use crate::{plots::PlotWorkspace, script_pane::ScriptPane, shell::MainWindow};
+
+/// The views the work area tabs show. Each tab takes the one it needs.
+struct WorkBodies {
+    report: Option<Entity<ReportViewer>>,
+    script: Entity<ScriptPane>,
+    plots: Entity<PlotWorkspace>,
+    resource: Entity<ResourcePanel>,
+}
 
 /// Tabs shown in the center work area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,13 +126,16 @@ pub fn render_work_area(
                 .map(|tab| Tab::new().label(tab.label()).aria_label(tab.label())),
         );
 
-    let report_viewer = view.report_viewer().cloned();
-    let script = view.script_pane.clone();
-    let plots = view.plot_workspace().clone();
+    let bodies = WorkBodies {
+        report: view.report_viewer().cloned(),
+        script: view.script_pane.clone(),
+        plots: view.plot_workspace().clone(),
+        resource: view.resource_book.panel.clone(),
+    };
     let body = if wide {
-        render_wide_split(active_tab, report_viewer, script, plots, cx).into_any_element()
+        render_wide_split(active_tab, bodies, cx).into_any_element()
     } else {
-        render_tab_body(active_tab, report_viewer, script, plots, cx).into_any_element()
+        render_tab_body(active_tab, bodies, cx).into_any_element()
     };
 
     v_flex()
@@ -141,19 +152,15 @@ pub fn render_work_area(
         .child(body)
 }
 
-fn render_tab_body(
-    active_tab: WorkTab,
-    report_viewer: Option<Entity<ReportViewer>>,
-    script: Entity<ScriptPane>,
-    plots: Entity<PlotWorkspace>,
-    cx: &App,
-) -> impl IntoElement {
+fn render_tab_body(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl IntoElement {
     let content = if active_tab == WorkTab::Report {
-        report_viewer.map(|viewer| viewer.into_any_element())
+        bodies.report.map(|viewer| viewer.into_any_element())
     } else if active_tab == WorkTab::Script {
-        Some(script.into_any_element())
+        Some(bodies.script.into_any_element())
     } else if active_tab == WorkTab::Plot {
-        Some(plots.into_any_element())
+        Some(bodies.plots.into_any_element())
+    } else if active_tab == WorkTab::Resource {
+        Some(bodies.resource.into_any_element())
     } else {
         None
     }
@@ -169,13 +176,7 @@ fn render_tab_body(
         .child(content)
 }
 
-fn render_wide_split(
-    active_tab: WorkTab,
-    report_viewer: Option<Entity<ReportViewer>>,
-    script: Entity<ScriptPane>,
-    plots: Entity<PlotWorkspace>,
-    cx: &App,
-) -> impl IntoElement {
+fn render_wide_split(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl IntoElement {
     let primary_tab = if active_tab == WorkTab::Plot {
         WorkTab::Script
     } else {
@@ -183,9 +184,11 @@ fn render_wide_split(
     };
     let (left_title, left_desc) = primary_tab.placeholder();
     let left_body = if primary_tab == WorkTab::Report {
-        report_viewer.map(|viewer| viewer.into_any_element())
+        bodies.report.map(|viewer| viewer.into_any_element())
     } else if primary_tab == WorkTab::Script {
-        Some(script.into_any_element())
+        Some(bodies.script.into_any_element())
+    } else if primary_tab == WorkTab::Resource {
+        Some(bodies.resource.into_any_element())
     } else {
         None
     }
@@ -212,7 +215,12 @@ fn render_wide_split(
                         .min_w_0()
                         .min_h_0()
                         .child(panel_header("Plot", None, cx))
-                        .child(div().flex_1().min_h_0().child(plots.into_any_element())),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .child(bodies.plots.into_any_element()),
+                        ),
                 ),
             ),
     )

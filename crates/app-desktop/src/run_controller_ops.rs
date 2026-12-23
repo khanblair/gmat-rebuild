@@ -113,6 +113,7 @@ impl MainWindow {
         self.refresh_output(cx);
         self.mcp_sync(cx);
         self.script_mission_changed(cx);
+        self.resource_mission_changed(cx);
         cx.notify();
     }
 
@@ -268,6 +269,7 @@ impl MainWindow {
         self.reset_output(cx);
         self.mcp_sync(cx);
         self.script_mission_changed(cx);
+        self.resource_mission_changed(cx);
         cx.notify();
     }
 
