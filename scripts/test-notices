@@ -56,6 +56,7 @@ write(project / "licenses/gmat-License.txt", "GMAT licence text, made up.\n")
 write(project / "licenses/xerces-LICENSE", "Xerces licence text, made up.\n")
 write(project / "licenses/xerces-NOTICE", "Xerces notice text, made up.\n")
 write(project / "licenses/cspice-NAIF-RULES.txt", "NAIF rules text, made up.\n")
+write(project / "licenses/ibm-plex-OFL.txt", "IBM Plex licence text, made up.\n")
 # A crate that ships no licence file. Its text is copied into licenses/crates/.
 write(project / "licenses/crates/copied-1.0.0/LICENSE", "Copied MIT text, made up.\n")
 
@@ -125,7 +126,9 @@ if result.returncode != 0:
 text = first.read_text(encoding="utf-8")
 for expected in ("Name: gmat-rebuild", "Name: NASA GMAT", "Name: Apache Xerces-C++",
                  "Name: NAIF CSPICE Toolkit", "Name: alpha", "Alpha MIT text",
-                 "Alpha Apache text", "Xerces notice text", "NAIF rules text"):
+                 "Alpha Apache text", "Xerces notice text", "NAIF rules text",
+                 "Name: IBM Plex Sans and IBM Plex Mono fonts",
+                 "IBM Plex licence text"):
     if expected not in text:
         fail(f"output is missing {expected!r}")
 for unexpected in ("devonly", "buildonly", "Dev-only text", "Build-only text"):

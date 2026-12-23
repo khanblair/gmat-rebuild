@@ -70,11 +70,11 @@ Numbers in tables and state views use tabular figures. Sentence case everywhere.
 
 ## Spacing and size
 
-`space-1` to `space-7`: 2, 4, 8, 12, 16, 24, 32. Tree and table rows 24. Controls 28. Toolbar 36. Status bar 24. Smallest click target 24 by 24.
+`space-1` to `space-7`: 2, 4, 8, 12, 16, 24, 32. Tree and table rows 24. Controls 28. Toolbar 44. Panel header 36. Tabs 32. Status bar 24. Smallest click target 24 by 24.
 
 ## Radius
 
-`radius-0` for rows and panels, `radius` 4 for inputs and buttons, `radius.lg` 8 for popovers and dialogs.
+`radius-0` for rows and panels, `radius` 6 for inputs and buttons, `radius.lg` 10 for cards, popovers and dialogs, 14 for the chat box and your message bubble.
 
 ## Borders and elevation
 

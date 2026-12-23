@@ -1,6 +1,7 @@
 //! Loads the embedded theme from `assets/themes/app.json` and keeps it in sync
 //! with the system light/dark appearance.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -14,14 +15,26 @@ use crate::tokens::{MOTION_FAST, MOTION_MEDIUM, MOTION_SLOW};
 /// Raw contents of `assets/themes/app.json`, embedded at compile time.
 pub const THEME_JSON: &str = include_str!("../../../assets/themes/app.json");
 
+/// IBM Plex font files, embedded at compile time. The family names are set in
+/// `assets/themes/app.json`.
+const EMBEDDED_FONTS: [&[u8]; 5] = [
+    include_bytes!("../../../assets/fonts/ibm-plex/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/ibm-plex/IBMPlexSans-Medium.ttf"),
+    include_bytes!("../../../assets/fonts/ibm-plex/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../../../assets/fonts/ibm-plex/IBMPlexMono-Regular.ttf"),
+    include_bytes!("../../../assets/fonts/ibm-plex/IBMPlexMono-Medium.ttf"),
+];
+
 const LIGHT_THEME_NAME: &str = "GMAT Light";
 const DARK_THEME_NAME: &str = "GMAT Dark";
 
-/// Errors returned while loading the embedded theme file.
+/// Errors returned while loading the embedded theme file or fonts.
 #[derive(Debug, thiserror::Error)]
 pub enum ThemeError {
     #[error("failed to parse embedded theme file: {0}")]
     Parse(#[from] serde_json::Error),
+    #[error("failed to load embedded fonts: {0}")]
+    Font(String),
     #[error("missing theme entry: {0}")]
     MissingTheme(&'static str),
     #[error("missing color key {key} in theme {theme}")]
@@ -102,6 +115,18 @@ fn find_theme(themes: &[ThemeConfig], name: &'static str) -> Result<ThemeConfig,
         .ok_or(ThemeError::MissingTheme(name))
 }
 
+/// Adds the embedded IBM Plex fonts to the text system, so the theme's family
+/// names resolve without any font installed on the Mac.
+fn load_fonts(cx: &App) -> Result<(), ThemeError> {
+    let fonts = EMBEDDED_FONTS
+        .iter()
+        .map(|bytes| Cow::Borrowed(*bytes))
+        .collect();
+    cx.text_system()
+        .add_fonts(fonts)
+        .map_err(|err| ThemeError::Font(err.to_string()))
+}
+
 fn load_bundle() -> Result<ParsedThemeBundle, ThemeError> {
     let theme_set: ThemeSet = serde_json::from_str(THEME_JSON)?;
     let extra: ExtraFile = serde_json::from_str(THEME_JSON)?;
@@ -148,6 +173,7 @@ fn load_bundle() -> Result<ParsedThemeBundle, ThemeError> {
 ///
 /// Call this after `gpui_kit::init(cx)`.
 pub fn init_theme(cx: &mut App) -> Result<(), ThemeError> {
+    load_fonts(cx)?;
     let bundle = load_bundle()?;
     let light = bundle.light.clone();
     let dark = bundle.dark.clone();
@@ -200,4 +226,27 @@ pub fn apply_theme_mode(mode: ThemeMode, window: Option<&mut Window>, cx: &mut A
         theme.motion.duration_normal = MOTION_MEDIUM;
         theme.motion.duration_slow = MOTION_SLOW;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_themes_name_the_ibm_plex_families() {
+        let theme_set: ThemeSet = serde_json::from_str(THEME_JSON).expect("embedded theme parses");
+        for name in [LIGHT_THEME_NAME, DARK_THEME_NAME] {
+            let theme = find_theme(&theme_set.themes, name).expect("theme is present");
+            assert_eq!(
+                theme.font_family.as_deref(),
+                Some("IBM Plex Sans"),
+                "{name}"
+            );
+            assert_eq!(
+                theme.mono_font_family.as_deref(),
+                Some("IBM Plex Mono"),
+                "{name}"
+            );
+        }
+    }
 }

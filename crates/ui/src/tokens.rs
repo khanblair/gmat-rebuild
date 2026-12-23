@@ -27,13 +27,17 @@ pub const TYPE_HEAD_LINE: f32 = 28.0;
 
 // Radii (px).
 pub const RADIUS_NONE: f32 = 0.0;
-pub const RADIUS_CONTROL: f32 = 4.0;
-pub const RADIUS_OVERLAY: f32 = 8.0;
+pub const RADIUS_CONTROL: f32 = 6.0;
+pub const RADIUS_CARD: f32 = 10.0;
+pub const RADIUS_OVERLAY: f32 = 10.0;
+pub const RADIUS_COMPOSER: f32 = 14.0;
 
 // Fixed component sizes (px).
 pub const ROW_HEIGHT: f32 = 24.0;
 pub const CONTROL_HEIGHT: f32 = 28.0;
-pub const TOOLBAR_HEIGHT: f32 = 36.0;
+pub const TOOLBAR_HEIGHT: f32 = 44.0;
+pub const PANEL_HEADER_HEIGHT: f32 = 36.0;
+pub const TAB_HEIGHT: f32 = 32.0;
 pub const STATUS_BAR_HEIGHT: f32 = 24.0;
 pub const MIN_TARGET_SIZE: f32 = 24.0;
 

@@ -71,6 +71,12 @@ COMPONENTS = (
         "licence": "NAIF SPICE Toolkit terms",
         "texts": ("licenses/cspice-NAIF-RULES.txt",),
     },
+    {
+        "name": "IBM Plex Sans and IBM Plex Mono fonts",
+        "version": "Sans 1.3.6, Mono 2.5.0",
+        "licence": "OFL-1.1",
+        "texts": ("licenses/ibm-plex-OFL.txt",),
+    },
 )
 
 
