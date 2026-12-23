@@ -96,7 +96,11 @@ Semantic versioning, starting at 0.1.0. Each release records the GMAT version it
 
 ## Release steps (planned)
 
-`.github/workflows/release.yml` runs the CI checks on the tagged commit, then packages the app and publishes a GitHub Release when a tag `v<version>` is pushed. Running it by hand (Actions, Release, Run workflow) is a dry run that publishes nothing. Releases are not signed or notarized until P7-05, and are marked pre-release while the version starts with 0.
+`.github/workflows/release.yml` runs the CI checks on the tagged commit, builds Xerces, GMAT and the engine host from source, runs a sample mission with that engine, packages the app and publishes a GitHub Release when a tag `v<version>` is pushed. Running it by hand (Actions, Release, Run workflow) is a dry run that publishes nothing. Releases are not signed or notarized until P7-05, and are marked pre-release while the version starts with 0.
+
+Publish only what the workflow built. A package made with `scripts/package-release` on a developer Mac holds that Mac's home folder paths in its binaries. CI and the release job run on `macos-26`, because GitHub often had no `macos-15` runner.
+
+The app ships no GMAT data, samples or help. It looks for the user's GMAT R2026a in `GMAT_DATA`, then the saved choice, then `/Applications` and `~/Applications`, and Settings, GMAT engine has a button to choose the folder.
 
 1. Full parity run and test suite pass.
 2. Security checklist in [security.md](security.md).

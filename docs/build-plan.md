@@ -111,6 +111,8 @@ Goal: features F1 to F4 and F10 to F12. Depends on: P0.
 | P6-02 | Our optimal control plugin, matching NASA's script interface | The 9 samples load and solve; constraints met; compared with values NASA publishes |
 | P6-03 | Optimal control panels | Same checks as F8 |
 
+P5-04 starting point: Yukon gave a worse lunar flyby answer than NASA's printed VF13ad one (-0.1446 against -0.0915 km/s). Its own step 5 reached -0.0878 under one more limit, so test starting guesses and tighter settings, then IPOPT, before building the stand-ins (P5-04).
+
 v1.0 waits for P6 (owner, 2026-12-23).
 
 ## P7 Release v1.0

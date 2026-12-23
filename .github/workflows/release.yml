@@ -15,7 +15,9 @@ jobs:
 
   build:
     needs: checks
-    runs-on: macos-15
+    runs-on: macos-26
+    # Covers building Xerces and GMAT from source, then the app.
+    timeout-minutes: 180
     permissions:
       contents: read
     steps:
@@ -30,6 +32,20 @@ jobs:
       # The notices script reads every locked crate offline, so fetch them all first.
       - name: Download locked crates
         run: cargo fetch --locked
+      # Python is pinned so the plugin the engine enables links to a known version.
+      - name: Install build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install ninja python@3.14
+      # The engine is not in git. Each download is checked against its SHA-256.
+      - name: Fetch engine sources
+        run: sh scripts/fetch-deps
+      - name: Build the GMAT engine and the engine host
+        run: |
+          sh scripts/build-engine
+          sh scripts/build-engine-host build/engine
+      - name: Run a mission with the built engine
+        run: sh scripts/smoke-engine
       - name: Package release
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}

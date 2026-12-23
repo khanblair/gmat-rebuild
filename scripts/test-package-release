@@ -40,7 +40,7 @@ frameworks_src="$engine/bin/GMAT-R2026a_Beta.app/Contents/Frameworks"
 host="$inputs/host"
 mkdir -p "$inputs" "$frameworks_src" "$engine/bin/GMAT-R2026a_Beta.app/Contents/plugins" \
     "$engine/plugins" "$engine/data/gravity" "$engine/samples" "$engine/docs" \
-    "$engine/matlab" "$engine/userfunctions" "$host"
+    "$engine/matlab" "$engine/userfunctions" "$engine/output" "$host"
 
 fake_binary="$inputs/periapsis"
 # A tiny program with room in its header, so load commands can be added and rewritten.
@@ -57,6 +57,7 @@ echo "made-up EGM text" > "$engine/data/gravity/EGM96.cof"
 echo "made-up sample" > "$engine/samples/Sample.script"
 echo "made-up doc" > "$engine/docs/readme.txt"
 echo "made-up MATLAB" > "$engine/matlab/ReadMe.m"
+echo "made-up log with a build path" > "$engine/output/GmatLog.txt"
 echo "Made-up notices." > "$inputs/THIRD-PARTY-NOTICES.txt"
 
 app="$tmp_dir/out/Periapsis.app"
@@ -83,6 +84,9 @@ for folder in data samples docs matlab
 do
     [ ! -e "$app/Contents/Resources/gmat/$folder" ] || fail "bundle holds the excluded folder $folder"
 done
+# The engine's own logs name folders of the build machine, so only the empty folder ships.
+[ -d "$app/Contents/Resources/gmat/output" ] || fail "bundle is missing the output folder"
+[ -z "$(ls -A "$app/Contents/Resources/gmat/output")" ] || fail "bundle holds the engine's build logs"
 
 # Info.plist
 grep -F "<string>io.github.khanblair.periapsis</string>" "$app/Contents/Info.plist" >/dev/null \
@@ -136,6 +140,7 @@ echo "Made-up GMAT licence text." > "$notices_root/licenses/gmat-License.txt"
 echo "Made-up Xerces licence text." > "$notices_root/licenses/xerces-LICENSE"
 echo "Made-up Xerces notice text." > "$notices_root/licenses/xerces-NOTICE"
 echo "Made-up NAIF text." > "$notices_root/licenses/cspice-NAIF-RULES.txt"
+echo "Made-up font licence text." > "$notices_root/licenses/ibm-plex-OFL.txt"
 notices_metadata="$tmp_dir/notices-metadata.json"
 app_id="app-desktop ${version} (path+fake)"
 cat > "$notices_metadata" <<EOF

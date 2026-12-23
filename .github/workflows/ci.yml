@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   checks:
-    runs-on: macos-15
+    # GitHub often had no macos-15 runner for this job, so no check ran.
+    runs-on: macos-26
     steps:
       - name: Check out repository
         # v7.0.1
@@ -100,3 +101,9 @@ jobs:
 
       - name: Test CI failure checks
         run: sh scripts/test-ci-checks
+
+      - name: Test the licence notices
+        run: sh scripts/test-notices
+
+      - name: Test the app bundle and packaging
+        run: sh scripts/test-package-release

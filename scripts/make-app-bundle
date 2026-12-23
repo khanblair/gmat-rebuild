@@ -255,10 +255,12 @@ for item in "$engine"/*
 do
     name=${item##*/}
     case $name in
-        data|samples|docs|matlab) continue ;;
+        data|samples|docs|matlab|output) continue ;;
     esac
     ditto "$item" "$resources/gmat/$name"
 done
+# The startup file names this folder. It stays empty: a local engine's logs name its build folders.
+mkdir -p "$resources/gmat/output"
 
 frameworks=$(find "$resources/gmat/bin" -type d -path '*/Contents/Frameworks' -print -quit)
 [ -n "$frameworks" ] || fail "GMAT Frameworks folder is missing under bin in $engine"
