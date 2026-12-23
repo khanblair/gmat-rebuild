@@ -24,11 +24,10 @@ use crate::shell::{CompactSide, MainWindow};
 impl MainWindow {
     pub(crate) fn render_center(
         &mut self,
-        wide: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let work = render_work_area(self, wide, window, cx);
+        let work = render_work_area(self, window, cx);
         let messages = render_messages_panel(self, window, cx);
 
         v_resizable("center-vertical-split")
@@ -50,7 +49,6 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let compact = tier == WindowTier::Compact;
-        let wide = tier == WindowTier::Wide;
         let show_left = if compact {
             self.compact_side == CompactSide::Left
         } else {
@@ -73,7 +71,7 @@ impl MainWindow {
                     .visible(show_left)
                     .child(render_left_panel(self, compact, window, cx)),
             )
-            .child(resizable_panel().child(self.render_center(wide, window, cx)))
+            .child(resizable_panel().child(self.render_center(window, cx)))
             .child(
                 resizable_panel()
                     .size(px(AGENT_PANEL_DEFAULT_WIDTH))

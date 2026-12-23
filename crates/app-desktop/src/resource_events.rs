@@ -10,6 +10,7 @@ use app_core::engine_catalog::{Catalog, CatalogError};
 use gpui_kit::{Context, Window};
 use ui::components::{ResourceForm, ResourcePanelEvent, ResourceTreeEvent};
 
+use crate::documents::DocKind;
 use crate::panels::work_area::WorkTab;
 use crate::resource_catalog::CatalogState;
 use crate::resource_ops::{
@@ -43,6 +44,7 @@ impl MainWindow {
         book.records.clear();
         book.item_errors.clear();
         book.push_tree(cx);
+        self.drop_mission_tabs();
         self.mission_mission_changed(cx);
         self.push_completion_names(cx);
         let Some(handle) = self.window_handle else {
@@ -98,6 +100,8 @@ impl MainWindow {
                         value: change.value,
                     })
                     .collect();
+                // An edited resource keeps its tab, so the next preview leaves it alone.
+                self.documents.keep(DocKind::Resource, &resource);
                 self.resource_write(ops, window, cx);
             }
             ResourcePanelEvent::ShowScript { .. } => self.set_active_tab(WorkTab::Script, cx),
@@ -108,6 +112,16 @@ impl MainWindow {
         // Typed values that are not applied wait for the owner's answer first.
         if self.hold_unapplied_select(window, cx) {
             return;
+        }
+        // The selected resource shows in a preview tab, which the next selection replaces.
+        if let Some(name) = self
+            .resource_book
+            .tree
+            .read(cx)
+            .selected()
+            .map(str::to_owned)
+        {
+            self.open_resource_preview(&name, cx);
         }
         self.resource_book.generation = self.resource_book.generation.wrapping_add(1);
         self.resource_load_detail(Vec::new(), window, cx);
@@ -202,12 +216,24 @@ impl MainWindow {
             return;
         };
         self.resource_book.busy = true;
+        let tab_changes: Vec<WriteOp> = ops
+            .iter()
+            .filter(|op| matches!(op, WriteOp::Rename { .. } | WriteOp::Remove { .. }))
+            .cloned()
+            .collect();
         let bg = cx.background_executor().clone();
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = bg
                 .spawn(async move { run_writes(&session, &path, &ops) })
                 .await;
+            // A failed write changed no resource, so its tabs stay as they are.
+            let changes = if result.is_ok() {
+                tab_changes
+            } else {
+                Vec::new()
+            };
             let _ = this.update_in(cx, |this, window, cx| {
+                this.sync_resource_tabs(&changes);
                 this.finish_writes(result, window, cx);
             });
         });

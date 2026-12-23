@@ -1,37 +1,21 @@
-//! Center work area with tabs, plus side-by-side script and plot in wide windows.
+//! Center work area: one row of document tabs over the focused tab's content. From 1600 px wide
+//! the row splits into two groups side by side: scripts and resource forms on the left, plots and
+//! reports on the right. Each group has its own row.
 
 use gpui_kit::{
-    AnyElement, App, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    Styled, TestSupportExt as _, Window,
+    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Styled,
+    TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
-    component::{
-        ActiveTheme as _, Sizable as _,
-        button::{Button, ButtonVariants as _},
-        h_flex, h_resizable, resizable_panel,
-        tab::{Tab, TabBar},
-        v_flex,
-    },
-    div, px,
+    component::{ActiveTheme as _, h_resizable, resizable_panel, v_flex},
+    div,
 };
-use ui::{
-    components::{ReportViewer, ResourcePanel, panel_header, panel_placeholder},
-    tokens::CONTROL_HEIGHT,
-};
+use ui::components::panel_placeholder;
 
-use crate::{plots::PlotWorkspace, script_pane::ScriptPane, shell::MainWindow};
+use crate::documents::{DocKind, Documents, Group};
+use crate::panels::doc_tabs::render_tab_row;
+use crate::shell::MainWindow;
 
-/// The views the work area tabs show. Each tab takes the one it needs.
-struct WorkBodies {
-    report: Option<Entity<ReportViewer>>,
-    /// The Script tab: the row of open files above the shown file's editor.
-    script: AnyElement,
-    plots: Entity<PlotWorkspace>,
-    /// Tracked on the Plot pane of the wide split. It is not a Tab stop.
-    plot_focus: FocusHandle,
-    resource: Entity<ResourcePanel>,
-}
-
-/// Tabs shown in the center work area.
+/// The views the work area's tabs show. Each tab takes the one it needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkTab {
     Script,
@@ -41,44 +25,11 @@ pub enum WorkTab {
 }
 
 impl WorkTab {
-    pub const ALL: &'static [Self] = &[Self::Script, Self::Resource, Self::Plot, Self::Report];
-
-    pub fn index(self) -> usize {
-        match self {
-            Self::Script => 0,
-            Self::Resource => 1,
-            Self::Plot => 2,
-            Self::Report => 3,
-        }
-    }
-
-    pub fn from_index(index: usize) -> Self {
-        Self::ALL.get(index).copied().unwrap_or(Self::Script)
-    }
-
-    pub fn next(self) -> Self {
-        Self::from_index((self.index() + 1) % Self::ALL.len())
-    }
-
-    pub fn prev(self) -> Self {
-        Self::from_index((self.index() + Self::ALL.len() - 1) % Self::ALL.len())
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Self::Script => "Script",
-            Self::Resource => "Resource",
-            Self::Plot => "Plot",
-            Self::Report => "Report",
-        }
-    }
-
     fn icon(self) -> LucideIcon {
         match self {
-            Self::Script => LucideIcon::FileText,
+            Self::Script | Self::Report => LucideIcon::FileText,
             Self::Resource => LucideIcon::Layers,
             Self::Plot => LucideIcon::Globe,
-            Self::Report => LucideIcon::FileText,
         }
     }
 
@@ -104,44 +55,19 @@ impl WorkTab {
     }
 }
 
-/// Renders the center work area tabs and placeholder content.
+/// Renders the center work area: the tab row or rows, and the focused tab's content.
 pub fn render_work_area(
     view: &MainWindow,
-    wide: bool,
-    _: &mut Window,
+    window: &Window,
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    let active_tab = view.active_tab();
+    let width = f32::from(window.viewport_size().width);
     let focus_handle = view.work_focus().clone();
-
-    let tab_bar = TabBar::new("work-area-tabs")
-        .underline()
-        .h(px(CONTROL_HEIGHT))
-        .bg(theme.tab_bar)
-        .border_b_1()
-        .border_color(theme.border)
-        .selected_index(active_tab.index())
-        .on_click(cx.listener(|this, index: &usize, _, cx| {
-            this.set_active_tab(WorkTab::from_index(*index), cx);
-        }))
-        .children(
-            WorkTab::ALL
-                .iter()
-                .map(|tab| Tab::new().label(tab.label()).aria_label(tab.label())),
-        );
-
-    let bodies = WorkBodies {
-        report: view.report_viewer().cloned(),
-        script: render_script_tab_body(view, cx),
-        plots: view.plot_workspace().clone(),
-        plot_focus: view.part_focus.plot.clone(),
-        resource: view.resource_book.panel.clone(),
-    };
-    let body = if wide {
-        render_wide_split(active_tab, bodies, cx).into_any_element()
+    let body = if Documents::is_wide(width) {
+        render_wide_split(view, width, cx).into_any_element()
     } else {
-        render_tab_body(active_tab, bodies, cx).into_any_element()
+        render_one_group(view, width, cx).into_any_element()
     };
 
     v_flex()
@@ -154,95 +80,100 @@ pub fn render_work_area(
         .track_focus(&focus_handle)
         .tab_stop(true)
         .focus_visible(|style| style.border_2().border_color(theme.ring))
-        .child(tab_bar)
         .child(body)
 }
 
-/// The Script tab body: the row of open files above the shown file's editor.
-fn render_script_tab_body(view: &MainWindow, cx: &Context<MainWindow>) -> AnyElement {
+/// Below 1600 px: one row of every tab, and the focused tab's content under it.
+fn render_one_group(view: &MainWindow, width: f32, cx: &Context<MainWindow>) -> impl IntoElement {
+    group_column(
+        render_tab_row(view, "doc-tabs", Group::Left, width, cx),
+        render_doc_body(
+            view,
+            view.documents.group_selected(Group::Left, width),
+            None,
+            cx,
+        ),
+    )
+}
+
+/// From 1600 px: two groups side by side, each with its own row and its own shown tab.
+fn render_wide_split(view: &MainWindow, width: f32, cx: &Context<MainWindow>) -> impl IntoElement {
+    let left = view.documents.group_selected(Group::Left, width);
+    let right = view.documents.group_selected(Group::Right, width);
+    div().flex_1().min_h_0().min_w_0().child(
+        h_resizable("work-area-wide-split")
+            .child(resizable_panel().child(group_column(
+                render_tab_row(view, "doc-tabs-left", Group::Left, width, cx),
+                render_doc_body(view, left, None, cx),
+            )))
+            .child(resizable_panel().child(group_column(
+                render_tab_row(view, "doc-tabs-right", Group::Right, width, cx),
+                render_doc_body(view, right, Some(DocKind::Plot), cx),
+            ))),
+    )
+}
+
+/// One group: its tab row, then its content filling the rest.
+fn group_column(row: impl IntoElement, body: impl IntoElement) -> impl IntoElement {
     v_flex()
+        .size_full()
+        .min_w_0()
+        .min_h_0()
+        .child(row)
+        .child(body)
+}
+
+/// The plot view, which says itself when a run has no plots.
+fn plot_body(view: &MainWindow) -> AnyElement {
+    div()
+        .id("doc-body-plot")
+        .test_support()
         .size_full()
         .min_h_0()
         .min_w_0()
-        .child(render_script_tabs(view, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .min_w_0()
-                .child(view.script_pane.clone()),
-        )
+        .track_focus(&view.part_focus.plot)
+        .child(view.plot_workspace().clone())
         .into_any_element()
 }
 
-/// One tab per open file, the mission's script first. A file tab has a Close control.
-fn render_script_tabs(view: &MainWindow, cx: &Context<MainWindow>) -> AnyElement {
-    let panes = view.script_panes();
-    let shown = view.script_pane.entity_id();
-    let selected = panes
-        .iter()
-        .position(|pane| pane.entity_id() == shown)
-        .unwrap_or(0);
-    let labels: Vec<String> = panes
-        .iter()
-        .map(|pane| script_tab_label(pane, cx))
-        .collect();
-    let tabs = TabBar::new("script-file-tabs")
-        .underline()
-        .h(px(CONTROL_HEIGHT))
-        .selected_index(selected)
-        .on_click(cx.listener(|this, index: &usize, _, cx| {
-            this.show_script_tab(*index, cx);
-        }))
-        .children(
-            labels
-                .into_iter()
-                .map(|label| Tab::new().label(label.clone()).aria_label(label)),
-        );
-    let close = (!view.shown_is_mission()).then(|| {
-        Button::new("script-close-file")
-            .small()
-            .ghost()
-            .label("Close file")
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.close_script_file(window, cx);
-            }))
-            .into_any_element()
-    });
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .child(div().flex_1().min_w_0().child(tabs))
-        .children(close)
-        .into_any_element()
-}
-
-/// The tab label: the file's path in the folder, with a mark while it holds unsaved text.
-fn script_tab_label(pane: &Entity<ScriptPane>, cx: &Context<MainWindow>) -> String {
-    let pane = pane.read(cx);
-    let name = pane.open_path().unwrap_or("No mission");
-    if pane.is_dirty(cx) {
-        format!("{name} *")
-    } else {
-        name.to_owned()
-    }
-}
-
-fn render_tab_body(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl IntoElement {
-    let content = if active_tab == WorkTab::Report {
-        bodies.report.map(|viewer| viewer.into_any_element())
-    } else if active_tab == WorkTab::Script {
-        Some(bodies.script.into_any_element())
-    } else if active_tab == WorkTab::Plot {
-        Some(bodies.plots.into_any_element())
-    } else if active_tab == WorkTab::Resource {
-        Some(bodies.resource.into_any_element())
-    } else {
-        None
-    }
-    .unwrap_or_else(|| {
-        let (title, description) = active_tab.placeholder();
-        panel_placeholder(active_tab.icon(), title, description, cx).into_any_element()
+/// The content of the tab at `shown`: a script editor, the resource form, the plot view or the
+/// report viewer. With no tab, a group shows the view named by `empty`, or says nothing is open.
+fn render_doc_body(
+    view: &MainWindow,
+    shown: Option<usize>,
+    empty: Option<DocKind>,
+    cx: &Context<MainWindow>,
+) -> AnyElement {
+    let doc = shown.map(|index| &view.documents.tabs()[index]);
+    let content = match doc.map(|doc| (doc.kind, doc.key.as_str())) {
+        Some((DocKind::Script, key)) => view
+            .script_pane_for_key(key)
+            .map(|pane| pane.into_any_element()),
+        Some((DocKind::Resource, _)) => Some(view.resource_book.panel.clone().into_any_element()),
+        Some((DocKind::Plot, _)) => Some(plot_body(view)),
+        Some((DocKind::Report, _)) => view
+            .report_viewer()
+            .map(|viewer| viewer.clone().into_any_element()),
+        None if empty == Some(DocKind::Plot) => Some(plot_body(view)),
+        Some((DocKind::Command, _)) | None => None,
+    };
+    let content = content.unwrap_or_else(|| {
+        let (icon, title, description) = match doc.map(|doc| doc.kind) {
+            Some(DocKind::Report) => {
+                let (title, description) = WorkTab::Report.placeholder();
+                (WorkTab::Report.icon(), title, description)
+            }
+            Some(DocKind::Resource) => {
+                let (title, description) = WorkTab::Resource.placeholder();
+                (WorkTab::Resource.icon(), title, description)
+            }
+            _ => (
+                LucideIcon::FileText,
+                "Nothing open",
+                "Open a script or select a resource to start.",
+            ),
+        };
+        panel_placeholder(icon, title, description, cx).into_any_element()
     });
     div()
         .flex_1()
@@ -250,59 +181,5 @@ fn render_tab_body(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl In
         .min_w_0()
         .overflow_hidden()
         .child(content)
-}
-
-fn render_wide_split(
-    active_tab: WorkTab,
-    bodies: WorkBodies,
-    cx: &Context<MainWindow>,
-) -> impl IntoElement {
-    let primary_tab = if active_tab == WorkTab::Plot {
-        WorkTab::Script
-    } else {
-        active_tab
-    };
-    let (left_title, left_desc) = primary_tab.placeholder();
-    let left_body = if primary_tab == WorkTab::Report {
-        bodies.report.map(|viewer| viewer.into_any_element())
-    } else if primary_tab == WorkTab::Script {
-        Some(bodies.script.into_any_element())
-    } else if primary_tab == WorkTab::Resource {
-        Some(bodies.resource.into_any_element())
-    } else {
-        None
-    }
-    .unwrap_or_else(|| {
-        panel_placeholder(primary_tab.icon(), left_title, left_desc, cx).into_any_element()
-    });
-
-    div().flex_1().min_h_0().min_w_0().child(
-        h_resizable("work-area-wide-split")
-            .child(
-                resizable_panel().child(
-                    v_flex()
-                        .size_full()
-                        .min_w_0()
-                        .min_h_0()
-                        .child(panel_header(primary_tab.label(), None, cx))
-                        .child(div().flex_1().min_h_0().child(left_body)),
-                ),
-            )
-            .child(
-                resizable_panel().child(
-                    v_flex()
-                        .size_full()
-                        .min_w_0()
-                        .min_h_0()
-                        .child(panel_header("Plot", None, cx))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_h_0()
-                                .track_focus(&bodies.plot_focus)
-                                .child(bodies.plots.into_any_element()),
-                        ),
-                ),
-            ),
-    )
+        .into_any_element()
 }

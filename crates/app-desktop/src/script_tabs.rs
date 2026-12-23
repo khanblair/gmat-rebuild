@@ -9,10 +9,11 @@ use std::sync::Arc;
 
 use gpui_kit::{App, Context, Entity, Subscription, Window};
 
-use crate::panels::work_area::WorkTab;
+use crate::documents::DocKind;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::{ScriptPane, SessionHold, Source, files_to_offer, recovery_path};
 use crate::shell::MainWindow;
+use crate::shell_documents::MISSION_KEY;
 use crate::workspace_files::PYTHON_NO_MISSION_NOTICE;
 
 /// Most files open in the Script tab at once, the mission's script included.
@@ -24,6 +25,11 @@ pub(crate) struct ScriptFileTab {
     file: PathBuf,
     pub(crate) pane: Entity<ScriptPane>,
     _sub: Subscription,
+}
+
+/// The document key of a file's tab: its path. The mission's script uses `MISSION_KEY`.
+pub(crate) fn script_file_key(file: &Path) -> String {
+    file.to_string_lossy().into_owned()
 }
 
 impl MainWindow {
@@ -92,6 +98,28 @@ impl MainWindow {
             .collect()
     }
 
+    /// The document key of an open pane's tab, or `None` if the pane is not open.
+    pub(crate) fn script_key_of(&self, pane: &Entity<ScriptPane>) -> Option<String> {
+        if pane.entity_id() == self.mission_pane.entity_id() {
+            return Some(MISSION_KEY.to_owned());
+        }
+        self.script_files
+            .iter()
+            .find(|tab| tab.pane.entity_id() == pane.entity_id())
+            .map(|tab| script_file_key(&tab.file))
+    }
+
+    /// The open pane for a script tab's document key.
+    pub(crate) fn script_pane_for_key(&self, key: &str) -> Option<Entity<ScriptPane>> {
+        if key == MISSION_KEY {
+            return Some(self.mission_pane.clone());
+        }
+        self.script_files
+            .iter()
+            .find(|tab| script_file_key(&tab.file) == key)
+            .map(|tab| tab.pane.clone())
+    }
+
     /// True when the shown pane is the mission's script.
     pub(crate) fn shown_is_mission(&self) -> bool {
         self.script_pane.entity_id() == self.mission_pane.entity_id()
@@ -105,13 +133,17 @@ impl MainWindow {
             .find(|pane| pane.read(cx).blocks_change(cx))
     }
 
-    /// Shows `pane` in the Script tab. Switching never prompts.
+    /// Shows `pane` in the Script tab, and focuses its tab. Switching never prompts.
     pub(crate) fn show_script_pane(&mut self, pane: Entity<ScriptPane>, cx: &mut Context<Self>) {
+        if let Some(key) = self.script_key_of(&pane) {
+            self.documents.focus(DocKind::Script, &key);
+        }
         self.script_pane = pane;
         cx.notify();
     }
 
     /// Shows the open file at `index` in the tab row. Index 0 is the mission's script.
+    #[cfg(test)]
     pub(crate) fn show_script_tab(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(pane) = self.script_panes().get(index).cloned() {
             self.show_script_pane(pane, cx);
@@ -127,7 +159,6 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.set_active_tab(WorkTab::Script, cx);
         let is_mission = self
             .runner
             .as_ref()
@@ -177,6 +208,7 @@ impl MainWindow {
             .as_ref()
             .and_then(|runner| runner.config.audit_path.as_ref().ok())
             .and_then(|audit| recovery_path(audit, &file));
+        let title = rel.clone();
         let source = Source {
             file: file.clone(),
             path: rel,
@@ -185,6 +217,8 @@ impl MainWindow {
         };
         let (pane, sub) = Self::build_script_pane(window, cx);
         pane.update(cx, |pane, cx| pane.request_open(Some(source), cx));
+        self.documents
+            .open(DocKind::Script, &script_file_key(&file), &title);
         self.script_files.push(ScriptFileTab {
             file,
             pane: pane.clone(),
@@ -197,10 +231,18 @@ impl MainWindow {
     /// unsaved text stays open, so its text is not lost. If the shown pane is dropped, the
     /// mission's script is shown.
     pub(crate) fn prune_clean_script_files(&mut self, cx: &App) {
+        let mut dropped = Vec::new();
         self.script_files.retain(|tab| {
             let pane = tab.pane.read(cx);
-            pane.blocks_change(cx) || pane.is_unsynchronized()
+            let keep = pane.blocks_change(cx) || pane.is_unsynchronized();
+            if !keep {
+                dropped.push(script_file_key(&tab.file));
+            }
+            keep
         });
+        for key in &dropped {
+            self.documents.remove(DocKind::Script, key);
+        }
         let shown_open = self
             .script_panes()
             .iter()
@@ -208,6 +250,7 @@ impl MainWindow {
         if !shown_open {
             self.script_pane = self.mission_pane.clone();
         }
+        self.sync_shown_script();
     }
 
     /// Closes the shown file tab. The mission's script has no close. Unsaved text is asked about
@@ -245,9 +288,12 @@ impl MainWindow {
         }
         let id = pane.entity_id();
         self.script_files.retain(|tab| tab.pane.entity_id() != id);
+        self.documents
+            .remove(DocKind::Script, &script_file_key(file));
         if self.script_pane.entity_id() == id {
             self.script_pane = self.mission_pane.clone();
         }
+        self.sync_shown_script();
         cx.notify();
     }
 }

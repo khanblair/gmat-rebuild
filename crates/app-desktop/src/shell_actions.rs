@@ -38,12 +38,8 @@ pub(crate) fn bind(root: Stateful<Div>, cx: &mut Context<MainWindow>) -> Statefu
         .on_action(cx.listener(|this, _: &FocusWorkArea, w, cx| this.focus_work(w, cx)))
         .on_action(cx.listener(|this, _: &FocusAgentPanel, w, cx| this.focus_agent(w, cx)))
         .on_action(cx.listener(|this, _: &FocusMessagesPanel, w, cx| this.focus_messages(w, cx)))
-        .on_action(
-            cx.listener(|this, _: &NextTab, _, cx| this.set_active_tab(this.active_tab.next(), cx)),
-        )
-        .on_action(
-            cx.listener(|this, _: &PrevTab, _, cx| this.set_active_tab(this.active_tab.prev(), cx)),
-        )
+        .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_doc(true, cx)))
+        .on_action(cx.listener(|this, _: &PrevTab, _, cx| this.step_doc(false, cx)))
         .on_action(cx.listener(|this, _: &CloseOverlay, w, cx| this.close_overlay(w, cx)))
         .on_action(cx.listener(|_, _: &MinimizeWindow, w, _| w.minimize_window()))
         .on_action(cx.listener(|_, _: &ZoomWindow, w, _| w.zoom_window()))
@@ -124,7 +120,7 @@ impl MainWindow {
         if !work.contains_focused(window, cx) || self.mission_name().is_none() {
             return None;
         }
-        match self.active_tab {
+        match self.active_tab() {
             WorkTab::Script => Some("ScriptEditor".to_owned()),
             WorkTab::Plot => Some("XYPlot".to_owned()),
             WorkTab::Report => Some("Output".to_owned()),

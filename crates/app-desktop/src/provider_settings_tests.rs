@@ -427,6 +427,16 @@ fn custom_base_url_shows_host_warning_and_scrim_blocks_clicks_underneath(cx: &mu
         assert!(text.contains("gateway.example.org"));
     });
 
+    // The Plot tab exists once a plot is shown. Show it, then focus the script again, so the Plot
+    // tab sits under the scrim without being the active tab.
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.set_active_tab(crate::panels::work_area::WorkTab::Plot, cx);
+            this.set_active_tab(crate::panels::work_area::WorkTab::Script, cx);
+        })
+    });
+    settle(cx);
+
     // Re-check scrim click directly over the Plot tab underneath.
     let plot_tab = cx.update(|window, _| window.find_by_label("Plot").bounds().center());
     cx.simulate_click(plot_tab, Modifiers::default());

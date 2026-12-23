@@ -13,12 +13,14 @@ use ui::{
     tokens::WindowTier,
 };
 
+use crate::documents::Documents;
 use crate::mission_book::MissionBook;
 use crate::panels::outline::OutlineState;
 use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
 use crate::script_tabs::ScriptFileTab;
+use crate::shell_documents::startup_documents;
 use crate::workspace_actions::WorkspaceBook;
 use crate::{
     agent_chat::AgentChat,
@@ -28,7 +30,7 @@ use crate::{
     output_wiring::OutputState,
     panels::{
         help_overlay::render_help_overlay, settings_overlay::render_settings_overlay,
-        status_bar::render_status_bar, toolbar::render_toolbar, work_area::WorkTab,
+        status_bar::render_status_bar, toolbar::render_toolbar,
     },
     plots::PlotWorkspace,
     provider_settings_wiring::ProviderSettingsWiring,
@@ -71,7 +73,8 @@ pub struct MainWindow {
     pub(crate) agent_visible: bool,
     pub(crate) messages_visible: bool,
     pub(crate) compact_side: CompactSide,
-    pub(crate) active_tab: WorkTab,
+    /// The open document tabs, in order, and which one has focus.
+    pub(crate) documents: Documents,
     notice: Option<String>,
     last_tier: WindowTier,
     left_focus: FocusHandle,
@@ -158,7 +161,7 @@ impl MainWindow {
             agent_visible: true,
             messages_visible: true,
             compact_side: CompactSide::None,
-            active_tab: WorkTab::Script,
+            documents: startup_documents(),
             notice: None,
             last_tier: tier,
             left_focus: cx.focus_handle(),
@@ -177,7 +180,7 @@ impl MainWindow {
             resource_book: ResourceBook::new(window, cx),
             mission_book: MissionBook::new(window, cx),
             workspace: WorkspaceBook::default(),
-            plot_workspace: cx.new(PlotWorkspace::new),
+            plot_workspace: Self::build_plot_workspace(cx),
             script_after_save: None,
             script_after_save_pane: None,
             script_prompt_open: false,
@@ -272,10 +275,6 @@ impl MainWindow {
         self.last_tier == WindowTier::Compact
     }
 
-    pub fn active_tab(&self) -> WorkTab {
-        self.active_tab
-    }
-
     pub fn notice(&self) -> Option<&str> {
         self.notice.as_deref()
     }
@@ -347,11 +346,6 @@ impl MainWindow {
 
     pub fn set_notice(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.notice = Some(message.into());
-        cx.notify();
-    }
-
-    pub fn set_active_tab(&mut self, tab: WorkTab, cx: &mut Context<Self>) {
-        self.active_tab = tab;
         cx.notify();
     }
 

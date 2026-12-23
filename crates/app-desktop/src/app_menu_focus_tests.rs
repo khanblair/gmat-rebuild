@@ -407,7 +407,10 @@ fn f1_from_the_plot_pane_of_the_wide_split_opens_the_xy_plot_page(cx: &mut TestA
     let env = LiveEnv::new("menu-f1-plot-pane");
     let (shell, cx) = open_mission(cx, &env);
     use_help_folder(cx, &shell, &dir);
-    // The wide split needs a window of at least 1600 px. The Script tab stays the main one.
+    // The plot pane exists once a plot tab is open. It goes on the right of the wide split, and
+    // the Script tab stays on the left.
+    cx.update(|_, cx| shell.update(cx, |this, cx| this.set_active_tab(WorkTab::Plot, cx)));
+    // The wide split needs a window of at least 1600 px.
     cx.simulate_resize(size(px(1700.0), px(900.0)));
     settle(cx);
 

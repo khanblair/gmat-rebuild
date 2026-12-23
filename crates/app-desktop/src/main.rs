@@ -44,6 +44,9 @@ mod app_menu_tests;
 mod command_templates;
 #[cfg(test)]
 mod completion_live_tests;
+mod documents;
+#[cfg(test)]
+mod documents_window_tests;
 // Wired to runs, help and textures by task P7-09b, which removes this allow.
 #[allow(dead_code)]
 mod gmat_install;
@@ -155,6 +158,7 @@ mod shell;
 mod shell_actions;
 mod shell_agent_panel;
 mod shell_body;
+mod shell_documents;
 mod shell_provider_settings;
 #[cfg(test)]
 mod shell_test_api;

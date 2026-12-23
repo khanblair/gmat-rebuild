@@ -189,6 +189,16 @@ fn hiding_and_showing_left_and_messages_panels_restores_sizes(cx: &mut TestAppCo
 fn compact_agent_overlay_blocks_clicks_to_controls_underneath(cx: &mut TestAppContext) {
     let (shell, cx) = open_main_window(cx, 960.0, 640.0);
 
+    // The Plot tab exists once a plot is shown. Show it, then focus the script again, so the
+    // Plot tab sits underneath the scrim without being the active tab.
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.set_active_tab(WorkTab::Plot, cx);
+            this.set_active_tab(WorkTab::Script, cx);
+        })
+    });
+    settle(cx);
+
     let (plot_tab_center, messages_close_center) = cx.update(|window, _| {
         let plot_center = window.find_by_label("Plot").bounds().center();
         let close_center = window.find("messages-close").bounds().center();
