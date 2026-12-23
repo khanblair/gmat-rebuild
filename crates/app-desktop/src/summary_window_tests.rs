@@ -15,7 +15,7 @@ use crate::{
         FakePlan, LiveEnv, ScriptedLauncher, open_window, pump_until, settle, start_via_click,
     },
     shell::MainWindow,
-    summary_ops::NO_RUN,
+    summary_ops::{NO_RUN, STILL_RUNNING},
 };
 
 const MISSION: &str = "Create Spacecraft Sat;\nCreate Propagator Prop;\nBeginMissionSequence;\nPropagate P1(Sat) {Sat.ElapsedSecs = 60};\nPropagate P2(Sat) {Sat.ElapsedSecs = 120};\n";
@@ -128,6 +128,73 @@ fn a_finished_run_shows_the_summary_of_each_selected_command(cx: &mut TestAppCon
         view_state(cx, &shell)
             == CommandSummaryState::Filled("Sat.EarthMJ2000Eq.X = 6100 km".to_string())
     });
+}
+
+#[gpui_kit::test]
+fn open_panel_follows_the_next_run_without_a_click(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("summary-next-run");
+    fs::write(&env.mission_a, MISSION).expect("mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Summarized);
+    let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), Arc::clone(&launcher)));
+    ready(cx, &shell);
+    run_to_end(cx, &shell);
+    open_summary(cx, &shell, vec![0]);
+    wait(cx, |cx| {
+        view_state(cx, &shell)
+            == CommandSummaryState::Filled("Sat.EarthMJ2000Eq.X = 6000 km".to_string())
+    });
+    launcher.set_plan(FakePlan::SummarizedSecond);
+    run_to_end(cx, &shell);
+    wait(cx, |cx| {
+        view_state(cx, &shell)
+            == CommandSummaryState::Filled("Sat.EarthMJ2000Eq.X = 7000 km".to_string())
+    });
+}
+
+#[gpui_kit::test]
+fn open_panel_shows_a_live_followed_run(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("summary-live-run");
+    fs::write(&env.mission_a, MISSION).expect("mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Summarized);
+    let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), Arc::clone(&launcher)));
+    ready(cx, &shell);
+    run_to_end(cx, &shell);
+    open_summary(cx, &shell, vec![0]);
+    wait(cx, |cx| {
+        matches!(view_state(cx, &shell), CommandSummaryState::Filled(_))
+    });
+    launcher.set_plan(FakePlan::StayRunningUntilStop);
+    start_via_click(cx);
+    pump_until(cx, &shell, |view| {
+        view.runner
+            .as_ref()
+            .is_some_and(|runner| runner.is_run_live())
+    });
+    wait(cx, |cx| {
+        view_state(cx, &shell) == CommandSummaryState::Error(STILL_RUNNING.to_string())
+    });
+}
+
+#[gpui_kit::test]
+fn mission_switch_clears_the_open_summary_and_selection(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("summary-switch");
+    let (shell, cx) = open(cx, &env, FakePlan::Summarized);
+    ready(cx, &shell);
+    run_to_end(cx, &shell);
+    open_summary(cx, &shell, vec![0]);
+    wait(cx, |cx| {
+        matches!(view_state(cx, &shell), CommandSummaryState::Filled(_))
+    });
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| {
+            this.request_open_mission(env.mission_b.clone(), window, cx)
+        });
+    });
+    wait(cx, |cx| {
+        view_state(cx, &shell) == CommandSummaryState::Empty
+            && cx.update(|_, cx| shell.read(cx).mission_book.summary.selected.is_none())
+    });
+    assert!(is_open(cx, &shell));
 }
 
 #[gpui_kit::test]

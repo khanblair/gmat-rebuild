@@ -50,7 +50,7 @@ impl MainWindow {
         book.errors.clear();
         book.action_error = None;
         book.list_task = None;
-        self.summary_mission_changed();
+        self.summary_mission_changed(cx);
         self.mission_push(cx);
         self.mission_show_selected(cx);
     }

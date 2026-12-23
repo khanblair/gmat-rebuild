@@ -166,6 +166,9 @@ impl MainWindow {
             runner.status_message = Some(self.run_status.phase.label().to_owned());
         }
         self.refresh_after_poll(outcome.live, changed, cx);
+        if !outcome.live {
+            self.summary_run_ended(cx);
+        }
         outcome.live
     }
 

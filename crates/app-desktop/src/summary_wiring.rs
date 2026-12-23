@@ -63,11 +63,64 @@ impl MainWindow {
     }
 
     /// Forgets the answer and any read in progress when the mission changes.
-    pub(crate) fn summary_mission_changed(&mut self) {
+    pub(crate) fn summary_mission_changed(&mut self, cx: &mut Context<Self>) {
+        let summary = &mut self.mission_book.summary;
+        summary.answer = None;
+        summary.task = None;
+        summary.selected = None;
+        summary.generation = summary.generation.wrapping_add(1);
+        let generation = summary.generation;
+        self.summary_update_in_window(cx, move |this, window, cx| {
+            if this.mission_book.summary.generation == generation {
+                this.summary_set(CommandSummaryState::Empty, window, cx);
+            }
+        });
+    }
+
+    /// Invalidates the prior run's answer as soon as this window follows a new run.
+    pub(crate) fn summary_run_started(&mut self, cx: &mut Context<Self>) {
+        if !self.mission_book.summary.open {
+            return;
+        }
         let summary = &mut self.mission_book.summary;
         summary.answer = None;
         summary.task = None;
         summary.generation = summary.generation.wrapping_add(1);
+        let generation = summary.generation;
+        self.summary_update_in_window(cx, move |this, window, cx| {
+            if this.mission_book.summary.open && this.mission_book.summary.generation == generation
+            {
+                this.summary_load(window, cx);
+            }
+        });
+    }
+
+    /// Reads the final summary after the run's record enters the window's run list.
+    pub(crate) fn summary_run_ended(&mut self, cx: &mut Context<Self>) {
+        if !self.mission_book.summary.open {
+            return;
+        }
+        self.summary_update_in_window(cx, |this, window, cx| {
+            if this.mission_book.summary.open {
+                this.summary_load(window, cx);
+            }
+        });
+    }
+
+    fn summary_update_in_window(
+        &self,
+        cx: &mut Context<Self>,
+        update: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let Some(handle) = self.window_handle else {
+            return;
+        };
+        let shell = cx.entity();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                shell.update(cx, |this, cx| update(this, window, cx));
+            });
+        });
     }
 
     /// The user picked another coordinate system: read the summary again in that system.
@@ -96,6 +149,9 @@ impl MainWindow {
     /// Shows the answer for the selected command. Reads the summary first when the run or the
     /// coordinate system differs from the last answer.
     fn summary_load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.mission_book.summary.open {
+            return;
+        }
         if self.mission_book.summary.selected.is_none() {
             return self.summary_set(CommandSummaryState::Empty, window, cx);
         }
@@ -159,7 +215,7 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if generation != self.mission_book.summary.generation {
+        if !self.mission_book.summary.open || generation != self.mission_book.summary.generation {
             return;
         }
         match read {

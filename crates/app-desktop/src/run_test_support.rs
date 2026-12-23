@@ -25,6 +25,7 @@ use gpui_kit::{
 
 use crate::actions;
 use crate::run_config::RunAppConfig;
+use crate::run_test_summary::summary_frames_for;
 use crate::shell::MainWindow;
 
 static LIVE_TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -119,24 +120,9 @@ pub(crate) enum FakePlan {
     ManySolvers(usize),
     /// Three solver progress frames of "DC" ending in a converged final frame.
     SolverFrames,
-    /// A completed run whose host keeps its command summaries (see `summary_frames`).
+    /// A completed run whose host keeps its command summaries.
     Summarized,
-}
-
-/// The command summaries a `Summarized` host answers: the start entry the mission does not list,
-/// then the two propagations of the mission in `summary_window_tests`.
-pub(crate) fn summary_frames() -> Vec<CommandSummaryFrame> {
-    let frame = |index, command_type: &str, summary: &str| CommandSummaryFrame {
-        index,
-        command_type: command_type.to_owned(),
-        summary: summary.to_owned(),
-        summary_truncated: false,
-    };
-    vec![
-        frame(0, "BeginMissionSequence", "Mission start"),
-        frame(1, "Propagate", "Sat.EarthMJ2000Eq.X = 6000 km"),
-        frame(2, "Propagate", "Sat.EarthMJ2000Eq.X = 6100 km"),
-    ]
+    SummarizedSecond,
 }
 
 pub(crate) struct ScriptedLauncher {
@@ -240,7 +226,7 @@ impl RunControl for ScriptedControl {
 
 fn events_for_plan(plan: FakePlan) -> Option<Vec<RunEvent>> {
     match plan {
-        FakePlan::Complete | FakePlan::Summarized => Some(vec![
+        FakePlan::Complete | FakePlan::Summarized | FakePlan::SummarizedSecond => Some(vec![
             RunEvent::Ready(ReadyFrame {
                 version: "R2026a-fake".to_owned(),
             }),
@@ -397,7 +383,7 @@ impl RunLauncher for ScriptedLauncher {
                 stops: Arc::clone(&self.stops),
                 sender: Mutex::new(Some(sender)),
                 events: events_for_plan(plan),
-                summary: matches!(plan, FakePlan::Summarized).then(summary_frames),
+                summary: summary_frames_for(plan),
             }),
             events: receiver,
         })

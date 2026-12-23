@@ -88,6 +88,7 @@ mod resource_ops;
 mod resource_tests;
 mod run_config;
 mod run_controller;
+mod run_controller_follow;
 #[cfg(test)]
 mod run_fix2_state_tests;
 #[cfg(test)]
@@ -99,6 +100,8 @@ mod run_log_store;
 mod run_log_tests;
 #[cfg(test)]
 mod run_real_engine_tests;
+#[cfg(test)]
+mod run_test_summary;
 #[cfg(test)]
 mod run_test_support;
 #[cfg(test)]
