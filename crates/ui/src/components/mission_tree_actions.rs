@@ -3,7 +3,7 @@
 //! command list.
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Window,
+    AppContext as _, Context, Entity, Focusable as _, Window, actions,
     component::input::{InputEvent, InputState},
 };
 
@@ -11,6 +11,113 @@ use super::{
     mission_tree::{MissionRenameEdit, MissionTree},
     mission_tree_model::{AddPlace, MissionTreeEvent, check_command_name, command_at},
 };
+
+actions!(
+    mission_tree,
+    [
+        CommandAppend,
+        CommandInsertBefore,
+        CommandInsertAfter,
+        CommandRename,
+        CommandDelete,
+        CommandMoveUp,
+        CommandMoveDown,
+        CommandSummary,
+    ]
+);
+
+/// The mission tree's commands. The Edit menu, the row menu and the actions above all run them
+/// through [`MissionTree::perform`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandAction {
+    Append,
+    InsertBefore,
+    InsertAfter,
+    Rename,
+    Delete,
+    MoveUp,
+    MoveDown,
+    Summary,
+}
+
+impl CommandAction {
+    /// Every command, in menu order.
+    pub const ALL: [CommandAction; 8] = [
+        CommandAction::Append,
+        CommandAction::InsertBefore,
+        CommandAction::InsertAfter,
+        CommandAction::Rename,
+        CommandAction::Delete,
+        CommandAction::MoveUp,
+        CommandAction::MoveDown,
+        CommandAction::Summary,
+    ];
+
+    /// The label in the row menu and the Edit menu.
+    pub fn menu_label(self) -> &'static str {
+        match self {
+            CommandAction::Append => "Append Command",
+            CommandAction::InsertBefore => "Insert Command Before",
+            CommandAction::InsertAfter => "Insert Command After",
+            CommandAction::Rename => "Rename Command",
+            CommandAction::Delete => "Delete Command",
+            CommandAction::MoveUp => "Move Command Up",
+            CommandAction::MoveDown => "Move Command Down",
+            CommandAction::Summary => "Show Command Summary",
+        }
+    }
+}
+
+impl MissionTree {
+    /// Whether a command that needs a selected command may run: one is selected and no rename is
+    /// open. Adding is off while a category filter is set, as the buttons are.
+    fn enabled(&self, action: CommandAction) -> bool {
+        let has_target = self.selected.is_some() && self.rename.is_none();
+        match action {
+            CommandAction::Append => self.filter.is_none(),
+            CommandAction::InsertBefore | CommandAction::InsertAfter => {
+                self.filter.is_none() && has_target
+            }
+            CommandAction::Rename => {
+                has_target
+                    && self
+                        .selected
+                        .as_ref()
+                        .and_then(|path| command_at(&self.commands, path))
+                        .is_some_and(|command| command.can_rename)
+            }
+            CommandAction::Delete | CommandAction::Summary => has_target,
+            CommandAction::MoveUp | CommandAction::MoveDown => {
+                self.rename.is_none() && self.focused_index.is_some()
+            }
+        }
+    }
+
+    /// Each command with whether it is enabled now, in menu order.
+    pub(super) fn menu_state(&self) -> Vec<(CommandAction, bool)> {
+        CommandAction::ALL
+            .iter()
+            .map(|action| (*action, self.enabled(*action)))
+            .collect()
+    }
+
+    /// Runs a command as its button or key does. A disabled command does nothing.
+    pub fn perform(&mut self, action: CommandAction, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.enabled(action) {
+            return;
+        }
+        match action {
+            CommandAction::Append => self.open_add(AddPlace::Append, cx),
+            CommandAction::InsertBefore => self.open_add_beside(AddPlace::InsertBefore, cx),
+            CommandAction::InsertAfter => self.open_add_beside(AddPlace::InsertAfter, cx),
+            CommandAction::Rename => self.start_rename(window, cx),
+            CommandAction::Delete => self.request_delete(cx),
+            CommandAction::MoveUp => self.request_move(true, cx),
+            CommandAction::MoveDown => self.request_move(false, cx),
+            CommandAction::Summary => self.request_summary(cx),
+        }
+    }
+}
 
 impl MissionTree {
     /// Selects the command at `path` and tells the caller. Does nothing if the path has no command.

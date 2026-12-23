@@ -2,7 +2,7 @@
 //! Each action ends in an event to the caller. None of them changes the resource list.
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Focusable as _, Window,
+    AppContext as _, Context, Entity, Focusable as _, Window, actions,
     component::input::{InputEvent, InputState},
 };
 
@@ -10,6 +10,78 @@ use super::{
     resource_tree::{RenameEdit, ResourceTree},
     resource_tree_model::{ResourceGroup, ResourceTreeEvent},
 };
+
+actions!(
+    resource_tree,
+    [ResourceAdd, ResourceClone, ResourceRename, ResourceDelete]
+);
+
+/// The four tree actions. The Edit menu, the row menu and the actions above all run them through
+/// [`ResourceTree::perform`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceCommand {
+    Add,
+    Clone,
+    Rename,
+    Delete,
+}
+
+impl ResourceCommand {
+    /// Every command, in menu order.
+    pub const ALL: [ResourceCommand; 4] = [
+        ResourceCommand::Add,
+        ResourceCommand::Clone,
+        ResourceCommand::Rename,
+        ResourceCommand::Delete,
+    ];
+
+    /// The label in the row menu and the Edit menu.
+    pub fn menu_label(self) -> &'static str {
+        match self {
+            ResourceCommand::Add => "Add Resource",
+            ResourceCommand::Clone => "Clone Resource",
+            ResourceCommand::Rename => "Rename Resource",
+            ResourceCommand::Delete => "Delete Resource",
+        }
+    }
+}
+
+impl ResourceTree {
+    /// Whether a command with a target (Clone, Rename, Delete) may run: a resource is selected
+    /// and no rename is open. Add is always allowed, as its button is.
+    fn enabled(&self, command: ResourceCommand) -> bool {
+        match command {
+            ResourceCommand::Add => true,
+            _ => self.selected.is_some() && self.rename.is_none(),
+        }
+    }
+
+    /// Each command with whether it is enabled now, in menu order.
+    pub(super) fn menu_state(&self) -> Vec<(ResourceCommand, bool)> {
+        ResourceCommand::ALL
+            .iter()
+            .map(|command| (*command, self.enabled(*command)))
+            .collect()
+    }
+
+    /// Runs a command as its button does. A disabled command does nothing.
+    pub fn perform(
+        &mut self,
+        command: ResourceCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.enabled(command) {
+            return;
+        }
+        match command {
+            ResourceCommand::Add => self.toggle_add_list(cx),
+            ResourceCommand::Clone => self.clone_selected(cx),
+            ResourceCommand::Rename => self.start_rename(window, cx),
+            ResourceCommand::Delete => self.request_delete(cx),
+        }
+    }
+}
 
 impl ResourceTree {
     /// Opens an in-place rename of the selected resource and moves focus into its name box.

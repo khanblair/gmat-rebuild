@@ -27,6 +27,7 @@ mod mission_tree;
 mod mission_tree_actions;
 mod mission_tree_controls;
 mod mission_tree_keys;
+mod mission_tree_menu;
 mod mission_tree_model;
 #[cfg(test)]
 mod mission_tree_model_tests;
@@ -57,6 +58,7 @@ mod resource_tree;
 mod resource_tree_actions;
 mod resource_tree_controls;
 mod resource_tree_keys;
+mod resource_tree_menu;
 mod resource_tree_model;
 #[cfg(test)]
 mod resource_tree_model_tests;
@@ -110,6 +112,10 @@ pub use message_model::{
     flatten_message_rows, sorted_message_runs_newest_first, wrapped_line_count,
 };
 pub use mission_tree::MissionTree;
+pub use mission_tree_actions::{
+    CommandAction, CommandAppend, CommandDelete, CommandInsertAfter, CommandInsertBefore,
+    CommandMoveDown, CommandMoveUp, CommandRename, CommandSummary,
+};
 pub use mission_tree_model::{
     AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTreeEvent, check_command_name,
     flatten_mission_rows,
@@ -153,6 +159,9 @@ pub use resource_layout::{OTHER_TITLE, SectionSpec, layout_for};
 pub use resource_panel::{ResourcePanel, ResourcePanelEvent};
 pub use resource_sections::{Section, plan_sections};
 pub use resource_tree::ResourceTree;
+pub use resource_tree_actions::{
+    ResourceAdd, ResourceClone, ResourceCommand, ResourceDelete, ResourceRename,
+};
 pub use resource_tree_model::{
     NameError, ResourceGroup, ResourceItem, ResourceRow, ResourceTreeEvent, check_name,
     flatten_rows,

@@ -23,6 +23,7 @@ use gpui_kit::{
 use crate::{
     components::{
         panel_placeholder,
+        resource_tree_menu::with_row_menu,
         resource_tree_model::{
             NameError, ResourceGroup, ResourceItem, ResourceRow, ResourceTreeEvent, check_name,
             flatten_rows,
@@ -288,6 +289,10 @@ impl ResourceTree {
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
             .on_key_down(cx.listener(Self::on_key_down))
+            .on_action(cx.listener(Self::edit_add))
+            .on_action(cx.listener(Self::edit_clone))
+            .on_action(cx.listener(Self::edit_rename))
+            .on_action(cx.listener(Self::edit_delete))
             .child(
                 v_virtual_list(entity, "resource-tree-list", item_sizes, Self::render_rows)
                     .track_scroll(&scroll_handle)
@@ -369,7 +374,7 @@ impl ResourceTree {
         };
         let border = if focused { theme.ring } else { theme.sidebar };
         let weak = cx.entity().downgrade();
-        div()
+        let row = div()
             .id(gpui_kit::ElementId::Name(
                 format!("resource-row-{ix}").into(),
             ))
@@ -389,7 +394,8 @@ impl ResourceTree {
             .on_click(move |_, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.activate_row(ix, cx));
             })
-            .child(content)
+            .child(content);
+        with_row_menu(row, ix, cx)
     }
 
     /// Checks `text` as the new name and, when it passes, tells the caller. A refused name keeps

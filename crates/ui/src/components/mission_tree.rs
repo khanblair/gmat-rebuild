@@ -23,6 +23,7 @@ use gpui_kit::{
 
 use crate::{
     components::{
+        mission_tree_menu::with_row_menu,
         mission_tree_model::{
             AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTreeEvent,
             categories_of, command_at, flatten_mission_rows,
@@ -285,6 +286,14 @@ impl MissionTree {
             .track_focus(&focus_handle)
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
+            .on_action(cx.listener(Self::edit_append))
+            .on_action(cx.listener(Self::edit_insert_before))
+            .on_action(cx.listener(Self::edit_insert_after))
+            .on_action(cx.listener(Self::edit_rename))
+            .on_action(cx.listener(Self::edit_delete))
+            .on_action(cx.listener(Self::edit_move_up))
+            .on_action(cx.listener(Self::edit_move_down))
+            .on_action(cx.listener(Self::edit_summary))
             .child(
                 v_virtual_list(entity, "mission-tree-list", item_sizes, Self::render_rows)
                     .track_scroll(&scroll_handle)
@@ -335,7 +344,7 @@ impl MissionTree {
         };
         let border = if focused { theme.ring } else { theme.sidebar };
         let weak = cx.entity().downgrade();
-        div()
+        let row = div()
             .id(gpui_kit::ElementId::Name(
                 format!("mission-row-{ix}").into(),
             ))
@@ -355,7 +364,8 @@ impl MissionTree {
             .on_click(move |_, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.activate_row(ix, cx));
             })
-            .child(content)
+            .child(content);
+        with_row_menu(row, ix, cx)
     }
 }
 

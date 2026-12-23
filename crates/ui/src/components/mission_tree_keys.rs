@@ -1,8 +1,7 @@
 //! Keyboard handling for `MissionTree`. Arrows, Home and End move; Right and Left expand, collapse
-//! and step out of a branch; Enter or Space activates; F2 renames; Delete asks to delete; S asks
-//! for the summary; A appends, I inserts before and O inserts after the selected command; Escape
-//! closes what is open. While a
-//! rename is open, only Escape reaches the tree.
+//! and step out of a branch; Enter renames the command; Space activates; F2 renames; Delete asks
+//! to delete; S asks for the summary; A appends, I inserts before and O inserts after the selected
+//! command; Escape closes what is open. While a rename is open, only Escape reaches the tree.
 
 use gpui_kit::{Context, KeyDownEvent, Window};
 
@@ -50,7 +49,8 @@ impl MissionTree {
             "end" => self.move_focus(self.rows.len().saturating_sub(1), cx),
             "right" => self.expand_or_step_in(cx),
             "left" => self.collapse_or_step_out(cx),
-            "enter" | "space" => {
+            "enter" => self.enter_row(current, window, cx),
+            "space" => {
                 if !self.rows.is_empty() {
                     self.activate_row(current, cx);
                 }
@@ -65,6 +65,16 @@ impl MissionTree {
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    /// Return selects the command on the row and starts a rename of it, if it can be renamed.
+    fn enter_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.get(index).cloned() else {
+            return;
+        };
+        self.focused_index = Some(index);
+        self.select(&row.path, cx);
+        self.start_rename(window, cx);
     }
 
     /// Opens an insert list beside the selected command. With no selection nothing opens.

@@ -4,9 +4,13 @@ use std::{collections::BTreeSet, ops::Range, rc::Rc};
 
 use gpui_kit::{
     Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, Render, Role, ScrollStrategy, StatefulInteractiveElement as _, Styled,
-    TestSupportExt as _, Window,
-    component::{ActiveTheme as _, Theme, VirtualListScrollHandle, v_virtual_list},
+    MouseButton, ParentElement, Render, Role, ScrollStrategy, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _, WeakEntity, Window,
+    component::{
+        ActiveTheme as _, Theme, VirtualListScrollHandle,
+        menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
+        v_virtual_list,
+    },
     div, px, size,
 };
 
@@ -281,7 +285,7 @@ impl OutputTree {
             }
         };
 
-        div()
+        let row = div()
             .id(ElementId::Name(format!("output-row-{ix}").into()))
             .test_support()
             .role(Role::TreeItem)
@@ -299,8 +303,34 @@ impl OutputTree {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.activate_row(ix, window, cx);
             }))
-            .child(content)
+            .child(content);
+        let weak = cx.entity().downgrade();
+        let select = weak.clone();
+        row.on_mouse_down(MouseButton::Right, move |_, window, cx| {
+            let _ = select.update(cx, |tree, cx| tree.select_for_menu(ix, window, cx));
+        })
+        .context_menu(move |menu, _, _| open_menu(menu, &weak, ix))
     }
+
+    /// A right click selects the row and gives the tree focus. It does not open the row.
+    fn select_for_menu(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_handle.focus(window, cx);
+        self.focused_index = Some(index);
+        if let Some(row) = self.rows.get(index) {
+            let selection = row.selection();
+            self.selected = Some(selection.clone());
+            cx.emit(OutputTreeEvent::Select(selection));
+        }
+        cx.notify();
+    }
+}
+
+/// The row menu: one entry, Open, which does what a click on the row does.
+fn open_menu(menu: PopupMenu, weak: &WeakEntity<OutputTree>, ix: usize) -> PopupMenu {
+    let weak = weak.clone();
+    menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {
+        let _ = weak.update(cx, |tree, cx| tree.activate_row(ix, window, cx));
+    }))
 }
 
 impl Render for OutputTree {

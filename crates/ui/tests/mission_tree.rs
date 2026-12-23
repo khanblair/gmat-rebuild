@@ -12,7 +12,9 @@ use gpui_kit::{
     TestAppContext, VisualTestContext, Window, base::Root, px, size,
 };
 use ui::components::{
-    AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTree, MissionTreeEvent,
+    AddPlace, CommandAppend, CommandDelete, CommandInsertAfter, CommandInsertBefore,
+    CommandMoveDown, CommandMoveUp, CommandNameError, CommandRename, CommandSummary,
+    MissionCommand, MissionRow, MissionTree, MissionTreeEvent,
 };
 
 type Events = Rc<RefCell<Vec<MissionTreeEvent>>>;
@@ -175,9 +177,9 @@ fn branches_open_by_default_and_arrows_collapse_and_expand_them(cx: &mut TestApp
     read(cx, &tree, |tree| {
         assert_eq!(tree.rows().len(), 5, "right expands")
     });
-    press(cx, "enter");
+    press(cx, "space");
     read(cx, &tree, |tree| {
-        assert_eq!(tree.rows().len(), 3, "enter toggles a branch")
+        assert_eq!(tree.rows().len(), 3, "space toggles a branch")
     });
 }
 
@@ -373,4 +375,113 @@ fn a_thousand_commands_build_only_the_visible_rows(cx: &mut TestAppContext) {
         assert!(built > 0, "some rows are built");
         assert!(built < 60, "only rows in the view are built, built {built}");
     });
+}
+
+/// Dispatches a GPUI action the way the Edit menu does: to the focused element and up its path.
+fn dispatch(cx: &mut VisualTestContext, action: impl gpui_kit::Action) {
+    cx.update(|window, app| window.dispatch_action(Box::new(action), app));
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn menu_actions_do_what_their_buttons_do(cx: &mut TestAppContext) {
+    let (tree, events, cx) = open(cx, sample());
+    focus_tree(cx, &tree);
+    press(cx, "down");
+    dispatch(cx, CommandSummary);
+    assert_eq!(
+        last_event(&events),
+        Some(MissionTreeEvent::Summary { path: vec![0] }),
+        "Summary emits the event the Summary button emits"
+    );
+    dispatch(cx, CommandMoveDown);
+    assert_eq!(
+        last_event(&events),
+        Some(MissionTreeEvent::Move {
+            path: vec![0],
+            up: false
+        })
+    );
+    dispatch(cx, CommandDelete);
+    read(cx, &tree, |tree| {
+        assert_eq!(tree.pending_delete(), Some(&[0][..]), "Delete asks first");
+    });
+    dispatch(cx, CommandAppend);
+    read(cx, &tree, |tree| {
+        assert!(matches!(tree.adding(), Some(AddPlace::Append)));
+    });
+    dispatch(cx, CommandRename);
+    read(cx, &tree, |tree| assert!(tree.is_renaming()));
+}
+
+#[gpui_kit::test]
+fn insert_and_move_up_menu_actions_use_the_selected_command(cx: &mut TestAppContext) {
+    let (tree, events, cx) = open(cx, sample());
+    focus_tree(cx, &tree);
+    press(cx, "down");
+    dispatch(cx, CommandInsertAfter);
+    read(cx, &tree, |tree| {
+        assert!(matches!(tree.adding(), Some(AddPlace::InsertAfter(path)) if path == &vec![0]));
+    });
+    dispatch(cx, CommandInsertBefore);
+    read(cx, &tree, |tree| {
+        assert!(matches!(tree.adding(), Some(AddPlace::InsertBefore(path)) if path == &vec![0]));
+    });
+    dispatch(cx, CommandMoveUp);
+    assert_eq!(
+        last_event(&events),
+        Some(MissionTreeEvent::Move {
+            path: vec![0],
+            up: true
+        })
+    );
+}
+
+#[gpui_kit::test]
+fn menu_actions_that_need_a_selection_do_nothing_without_one(cx: &mut TestAppContext) {
+    let (tree, events, cx) = open(cx, sample());
+    focus_tree(cx, &tree);
+    dispatch(cx, CommandSummary);
+    dispatch(cx, CommandDelete);
+    dispatch(cx, CommandRename);
+    dispatch(cx, CommandInsertBefore);
+    assert!(edits(&events).is_empty(), "no event without a selection");
+    read(cx, &tree, |tree| {
+        assert!(tree.pending_delete().is_none());
+        assert!(!tree.is_renaming());
+        assert!(tree.adding().is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn return_on_a_command_starts_a_rename(cx: &mut TestAppContext) {
+    let (tree, _events, cx) = open(cx, sample());
+    focus_tree(cx, &tree);
+    press(cx, "down");
+    press(cx, "enter");
+    read(cx, &tree, |tree| {
+        assert!(tree.is_renaming(), "Return starts a rename of the command");
+    });
+}
+
+#[gpui_kit::test]
+fn return_and_delete_in_the_search_box_change_nothing(cx: &mut TestAppContext) {
+    let (tree, events, cx) = open(cx, sample());
+    focus_tree(cx, &tree);
+    press(cx, "down");
+    let search = cx.update(|_, app| tree.read(app).search_focus(app));
+    focus_on(cx, &search);
+    press(cx, "enter");
+    press(cx, "delete");
+    read(cx, &tree, |tree| {
+        assert!(
+            !tree.is_renaming(),
+            "Return in the search box renames nothing"
+        );
+        assert!(
+            tree.pending_delete().is_none(),
+            "Delete in the search box deletes nothing"
+        );
+    });
+    assert!(edits(&events).is_empty());
 }

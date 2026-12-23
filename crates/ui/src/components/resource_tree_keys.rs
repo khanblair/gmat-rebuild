@@ -1,5 +1,6 @@
 //! Keyboard handling for `ResourceTree`. Arrows, Home and End move; Right and Left expand and
-//! collapse groups; Enter or Space activates; F2 renames; Delete asks to delete; N opens the add
+//! collapse groups; Enter folds a group or renames a resource; Space activates; F2 renames;
+//! Delete asks to delete; N opens the add
 //! list; C clones. While a rename is open, only Escape reaches the tree.
 
 use gpui_kit::{Context, KeyDownEvent, Window};
@@ -40,7 +41,8 @@ impl ResourceTree {
             "end" => self.move_focus(self.rows.len().saturating_sub(1), cx),
             "right" => self.expand_or_step_in(cx),
             "left" => self.collapse_or_step_out(cx),
-            "enter" | "space" => {
+            "enter" => self.enter_row(current, window, cx),
+            "space" => {
                 if !self.rows.is_empty() {
                     self.activate_row(current, cx);
                 }
@@ -52,6 +54,18 @@ impl ResourceTree {
             _ => return,
         }
         cx.stop_propagation();
+    }
+
+    /// Return folds or unfolds a group. On a resource it selects the resource and starts a rename.
+    fn enter_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        match self.rows.get(index).cloned() {
+            Some(ResourceRow::Item { .. }) => {
+                self.activate_row(index, cx);
+                self.start_rename(window, cx);
+            }
+            Some(ResourceRow::Group { .. }) => self.activate_row(index, cx),
+            None => {}
+        }
     }
 
     fn expand_or_step_in(&mut self, cx: &mut Context<Self>) {
