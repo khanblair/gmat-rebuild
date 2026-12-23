@@ -8,6 +8,8 @@ use gpui_kit::{
     test::TestWindowExt as _,
 };
 
+use ui::components::AddPlace;
+
 use crate::{
     panels::outline::Section,
     run_test_support::{
@@ -154,4 +156,55 @@ fn return_on_a_header_button_does_not_fold_the_section(cx: &mut TestAppContext) 
             "Return on the folder button folded Files"
         );
     });
+}
+
+#[gpui_kit::test]
+fn plus_buttons_sit_in_the_resources_and_mission_headers(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-header-add");
+    let (_shell, cx) = open(cx, &env);
+    cx.update(|window, _| {
+        assert!(
+            window
+                .within("resources-section-header")
+                .try_find("resource-tree-header-add")
+                .is_some(),
+            "the Resources header has no add button"
+        );
+        assert!(
+            window
+                .within("mission-section-header")
+                .try_find("mission-tree-header-append")
+                .is_some(),
+            "the Mission sequence header has no add button"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn the_add_list_of_a_short_mission_section_is_not_clipped(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-add-list");
+    let (shell, cx) = open(cx, &env);
+    let tree = cx.update(|_, cx| shell.read(cx).mission_book.tree.clone());
+    cx.update(|_, cx| {
+        tree.update(cx, |tree, cx| tree.open_add(AddPlace::Append, cx));
+    });
+    settle(cx);
+    let (cancel, section) = cx.update(|window, _| {
+        (
+            window.find("mission-tree-add-cancel").bounds().bottom(),
+            window.find("mission-section").bounds().bottom(),
+        )
+    });
+    assert!(
+        cancel <= section,
+        "Cancel is cut off: {cancel:?} > {section:?}"
+    );
+    assert!(
+        cancel <= px(640.0),
+        "Cancel is below the window: {cancel:?}"
+    );
+    assert!(
+        height(cx, "mission-tree-add-list") >= 48.0,
+        "the type list has no room for two rows"
+    );
 }
