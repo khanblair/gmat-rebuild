@@ -99,6 +99,77 @@ if [ ! -e "$gmat_build_output/data" ]; then
     cp -cR "$gmat_source/application/." "$gmat_build_output/"
 fi
 
+# Python plugin: one PythonInterface build for each installed Python 3.9 to
+# 3.14 (GMAT_PYTHON3_VERSIONS in third_party/gmat/CMakeLists.txt).
+# GMAT_PYTHON=off builds without Python. The default is auto.
+python_mode=${GMAT_PYTHON:-auto}
+case "$python_mode" in
+    auto|off) ;;
+    *)
+        echo "GMAT_PYTHON must be auto or off, not: $python_mode" >&2
+        exit 1
+        ;;
+esac
+
+# Prints the framework root of an installed Python 3.$1 that has development
+# files and an arm64 library, and returns 1 when there is none. A library of
+# another architecture would fail the whole link, so it is skipped.
+python_root_for() {
+    for python_candidate in \
+        "/opt/homebrew/opt/python@3.$1/Frameworks/Python.framework/Versions/3.$1" \
+        "/Library/Frameworks/Python.framework/Versions/3.$1"
+    do
+        python_library=$python_candidate/lib/libpython3.$1.dylib
+        if [ -f "$python_candidate/include/python3.$1/Python.h" ] && [ -f "$python_library" ]; then
+            if lipo -archs "$python_library" | tr ' ' '\n' | grep -qx arm64; then
+                printf '%s\n' "$python_candidate"
+                return 0
+            fi
+            echo "Skipping Python 3.$1 at $python_candidate: library is not arm64" >&2
+        fi
+    done
+    return 1
+}
+
+python_root_9=""
+python_root_10=""
+python_root_11=""
+python_root_12=""
+python_root_13=""
+python_root_14=""
+if [ "$python_mode" = auto ]; then
+    python_root_9=$(python_root_for 9 || true)
+    python_root_10=$(python_root_for 10 || true)
+    python_root_11=$(python_root_for 11 || true)
+    python_root_12=$(python_root_for 12 || true)
+    python_root_13=$(python_root_for 13 || true)
+    python_root_14=$(python_root_for 14 || true)
+fi
+
+# Only the installed versions are passed to CMake. Each root is passed on
+# every configure, so an empty value clears one left in an older build folder.
+python_versions=""
+for python_entry in \
+    "3.9:$python_root_9" "3.10:$python_root_10" "3.11:$python_root_11" \
+    "3.12:$python_root_12" "3.13:$python_root_13" "3.14:$python_root_14"
+do
+    if [ -n "${python_entry#*:}" ]; then
+        python_versions="$python_versions ${python_entry%%:*}"
+    fi
+done
+python_cmake_list=$(printf '%s' "$python_versions" | awk '{ for (i = 1; i <= NF; i++) printf "%s%s", (i > 1 ? ";" : ""), $i }')
+python_newest=$(printf '%s' "$python_versions" | awk '{ print $NF }')
+
+if [ -n "$python_versions" ]; then
+    python_disable=OFF
+    python_plugin=ON
+    echo "Python plugin for:$python_versions"
+else
+    python_disable=ON
+    python_plugin=OFF
+    echo "Python plugin off: GMAT_PYTHON=$python_mode, or no Python 3.9 to 3.14 with development files"
+fi
+
 echo "Configuring GMAT R2026a"
 build_started=$(date +%s)
 cmake -S "$gmat_source" -B "$gmat_build" -G Ninja \
@@ -113,7 +184,16 @@ cmake -S "$gmat_source" -B "$gmat_build" -G Ninja \
     -DCMAKE_INSTALL_PREFIX="$gmat_install" \
     -DCMAKE_DISABLE_FIND_PACKAGE_Matlab=ON \
     -DMatlab_ENGINE_LIBRARY="$third_party/cspice/lib/cspice.a" \
-    -DCMAKE_DISABLE_FIND_PACKAGE_Python3=ON
+    -DCMAKE_DISABLE_FIND_PACKAGE_Python3=$python_disable \
+    -DPLUGIN_PYTHONINTERFACE=$python_plugin \
+    -DGMAT_PYTHON3_VERSIONS="$python_cmake_list" \
+    -DGMAT_PYTHON39_ROOT_DIR="$python_root_9" \
+    -DGMAT_PYTHON310_ROOT_DIR="$python_root_10" \
+    -DGMAT_PYTHON311_ROOT_DIR="$python_root_11" \
+    -DGMAT_PYTHON312_ROOT_DIR="$python_root_12" \
+    -DGMAT_PYTHON313_ROOT_DIR="$python_root_13" \
+    -DGMAT_PYTHON314_ROOT_DIR="$python_root_14" \
+    -DPLUGIN_EXTERNALFORCEMODEL=$python_plugin
 cmake --build "$gmat_build" --parallel
 cmake --install "$gmat_build" --config Release
 
@@ -122,9 +202,44 @@ startup_target=$gmat_install/bin/gmat_startup_file.txt
 startup_temporary=$(mktemp "$gmat_install/bin/.gmat-startup.XXXXXX")
 trap 'rm -f "$startup_temporary"' EXIT
 trap 'rm -f "$startup_temporary"; exit 1' HUP INT TERM
+
+# Only one Python runtime may load in a process, so the startup file lists
+# the newest Python that was built: PythonInterface_py3XY and the
+# ExternalForceModel_py3XY plugin that links to it. Both use the same version.
+python_plugin_file=""
+externalforce_plugin_file=""
+if [ -n "$python_newest" ]; then
+    python_suffix=py$(printf '%s' "$python_newest" | tr -d .)
+    if [ -e "$gmat_install/plugins/libPythonInterface_$python_suffix.dylib" ]; then
+        python_plugin_file=libPythonInterface_$python_suffix
+    fi
+    if [ -e "$gmat_install/plugins/libExternalForceModel_$python_suffix.dylib" ]; then
+        externalforce_plugin_file=libExternalForceModel_$python_suffix
+    fi
+fi
+
 while IFS= read -r line || [ -n "$line" ]
 do
     case "$line" in
+        *libPythonInterface_py*)
+            # A missing Python line is left out, so the app starts without Python.
+            if [ -n "$python_plugin_file" ] && [ -z "${python_line_written:-}" ]; then
+                printf 'PLUGIN                  = ../plugins/%s\n' "$python_plugin_file" >> "$startup_temporary"
+                python_line_written=yes
+            else
+                echo "Leaving out PythonInterface line: $line"
+            fi
+            ;;
+        *libExternalForceModel_py*)
+            # The stock file has this line commented out. It is enabled here
+            # only when the matching ExternalForceModel dylib was built.
+            if [ -n "$externalforce_plugin_file" ] && [ -z "${externalforce_line_written:-}" ]; then
+                printf 'PLUGIN                  = ../plugins/%s\n' "$externalforce_plugin_file" >> "$startup_temporary"
+                externalforce_line_written=yes
+            else
+                echo "Leaving out ExternalForceModel line: $line"
+            fi
+            ;;
         PLUGIN[[:space:]]*=*)
             plugin_path=$(printf '%s\n' "$line" | awk -F= '{gsub(/[[:space:]]/, "", $2); print $2}')
             if [ -e "$gmat_install/bin/${plugin_path}.dylib" ]; then
@@ -155,6 +270,12 @@ do
         printf 'PLUGIN                  = %s\n' "$plugin_path" >> "$startup_temporary"
     fi
 done
+if [ -n "$python_plugin_file" ] && ! startup_has_plugin "../plugins/$python_plugin_file"; then
+    printf 'PLUGIN                  = ../plugins/%s\n' "$python_plugin_file" >> "$startup_temporary"
+fi
+if [ -n "$externalforce_plugin_file" ] && ! startup_has_plugin "../plugins/$externalforce_plugin_file"; then
+    printf 'PLUGIN                  = ../plugins/%s\n' "$externalforce_plugin_file" >> "$startup_temporary"
+fi
 mv -- "$startup_temporary" "$startup_target"
 trap - EXIT HUP INT TERM
 
@@ -173,3 +294,19 @@ output_size=$(du -sh "$gmat_install" | awk '{print $1}')
 echo "GmatConsole: $console"
 echo "GMAT build time: ${build_seconds}s"
 echo "GMAT output size: $output_size"
+
+python_built=""
+for python_version in $python_versions
+do
+    python_dylib=libPythonInterface_py$(printf '%s' "$python_version" | tr -d .)
+    if [ -e "$gmat_install/plugins/$python_dylib.dylib" ]; then
+        python_built="$python_built $python_dylib"
+    fi
+done
+if [ -n "$python_built" ]; then
+    echo "PythonInterface built:$python_built"
+    echo "PythonInterface enabled in startup file: ${python_plugin_file:-none}"
+    echo "ExternalForceModel enabled in startup file: ${externalforce_plugin_file:-none}"
+else
+    echo "PythonInterface built: none (Python is left out of the startup file)"
+fi

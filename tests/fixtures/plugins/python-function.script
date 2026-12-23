@@ -1,0 +1,12 @@
+% Optional plugin check: a Python function from GMAT's own sample module
+% userfunctions/python/MathFunctions.py. Its sqrt uses only the standard
+% math module. scripts/test-plugins runs this only when a PythonInterface
+% plugin is built and enabled in the startup file.
+Create ReportFile Result;
+Result.Filename = 'result.txt';
+Create Variable square rootValue;
+
+BeginMissionSequence;
+square = 2500;
+[rootValue] = Python.MathFunctions.sqrt(square);
+Report Result rootValue;

@@ -149,17 +149,42 @@ SaveCommand are added when their dylibs are installed so the generated startup
 file matches the stock package.
 
 The CInterface, DataCallback and GeometricMeasurement
-plugins remain disabled by the source defaults. ExternalForceModel and
-PythonInterface are left out because no supported Python runtime is present.
-MatlabInterface and FminconOptimizer are left out because no Matlab runtime is
-present. OpenFrames and its OVtoOFI adapter are left out because the source
-archive does not contain the OpenFrames dependency. No patch is needed for
-this build.
+plugins remain disabled by the source defaults. MatlabInterface and FminconOptimizer are
+left out because no Matlab runtime is present. OpenFrames and its OVtoOFI
+adapter are left out because the source archive does not contain the
+OpenFrames dependency. No patch is needed for this build.
+
+### Python
+
+`scripts/build-engine` builds PythonInterface once for each installed Python
+from 3.9 to 3.14 that has development files and an arm64 library. It looks in
+the Homebrew framework (`/opt/homebrew/opt/python@3.X/Frameworks/Python.framework/Versions/3.X`)
+and in `/Library/Frameworks/Python.framework/Versions/3.X`. It passes each
+root to CMake as `GMAT_PYTHON3XY_ROOT_DIR`, so the search does not depend on
+`/opt/homebrew` being searched while `CMAKE_IGNORE_PREFIX_PATH` is set. The
+build prints the versions it found and the one it enabled.
+
+- `GMAT_PYTHON=off scripts/build-engine` builds without Python. The default is
+  `auto`.
+- ExternalForceModel is built for the same versions. It links to
+  PythonInterface of its version, so the two always match.
+- Only one Python runtime may load in a process. The startup file lists the
+  newest built version (for example `libPythonInterface_py314`) and no other.
+  It also enables the matching `libExternalForceModel_py314`, which the stock
+  file has commented out. The stock package enables it too.
+- A Python dylib links to its Homebrew library path. On a Mac where that
+  library is missing, GMAT prints `*** Error loading ...` for that plugin and
+  keeps starting, because `Moderator::LoadAPlugin` only reports the failure.
+- The startup file's `PYTHON_MODULE_PATH` points at `userfunctions/python`,
+  so the sample modules (for example `MathFunctions.sqrt`) are found.
 
 `scripts/test-plugins` runs one mission each for ExtraPropagators (NASA's
 `Ex_Integrators` sample), SaveCommand and PolyhedronGravity (fixtures in
 `tests/fixtures/plugins`). PolyhedronGravity needs a `CreateForceBody` line and
-the shape file's full path: GMAT does not look beside the mission.
+the shape file's full path: GMAT does not look beside the mission. When a
+PythonInterface plugin is enabled, it also runs `python-function.script`, which
+calls `Python.MathFunctions.sqrt(2500)` and expects 50. Otherwise it prints a
+skip line.
 
 ## Measured result
 

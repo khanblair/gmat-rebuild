@@ -1,6 +1,8 @@
 #!/bin/sh
 # Runs one mission for each optional plugin that has no outside runtime
 # (ExtraPropagators, PolyhedronGravity, SaveCommand) on the built engine.
+# Also runs a Python function check when a PythonInterface plugin is enabled,
+# and says so when none is.
 # Needs a built app-cli (cargo build -p app-cli), engine and engine host.
 set -eu
 
@@ -64,3 +66,33 @@ if ! awk 'NR == 2 { found = ($2 > 2440 && $2 < 2470) } END { exit found ? 0 : 1 
     exit 1
 fi
 echo "PolyhedronGravity: passed"
+
+# The Python check needs a PythonInterface dylib and a startup file that
+# enables it. Without both it is skipped, because build-engine builds Python
+# only when a supported Python is installed.
+python_enabled() {
+    for python_dylib in "$engine"/plugins/libPythonInterface_py*.dylib; do
+        if [ -e "$python_dylib" ]; then
+            grep -q '^PLUGIN[[:space:]]*=[[:space:]]*\.\./plugins/libPythonInterface_py' \
+                "$engine/bin/gmat_startup_file.txt" && return 0
+            return 1
+        fi
+    done
+    return 1
+}
+
+if python_enabled; then
+    mkdir -p "$work/python"
+    cp "$fixtures/python-function.script" "$work/python/python.script"
+    run python
+    report=$(written python result.txt)
+    # sqrt(2500) is 50. The check accepts any printed number within 0.001 of it.
+    if ! awk '{ for (i = 1; i <= NF; i++) if ($i + 0 > 49.999 && $i + 0 < 50.001) found = 1 } END { exit found ? 0 : 1 }' "$report"; then
+        echo "test-plugins: the Python square root is not 50" >&2
+        cat "$report" >&2
+        exit 1
+    fi
+    echo "PythonInterface: passed"
+else
+    echo "PythonInterface: skipped, no PythonInterface plugin is built and enabled"
+fi
