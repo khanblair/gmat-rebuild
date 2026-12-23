@@ -11,6 +11,7 @@ use crate::action_dispatch::{
     bounded_json_bytes, digest_json, handle_allow, handle_ask, validate_call,
 };
 use crate::action_fs::{run_mission_open, run_script_read, validate_mission_path};
+use crate::action_help::help_search_audited;
 use crate::action_permissions::{decide_call, set_mode_locked};
 use crate::action_resource::run_user_resource;
 use crate::action_results::{read_action, read_action_audited};
@@ -29,6 +30,7 @@ use crate::action_user_write::{
     approve_write, parse_user_args, run_user_mission_new, run_user_script_edit, user_write_failed,
 };
 use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, AuditResult};
+use crate::help_library::HelpLibrary;
 use crate::permission_rules::PermissionRules;
 use crate::permissions::{Decision, PermissionMode, RiskClass, SessionAllowances};
 use crate::run_check::{CheckedStart, EngineRunChecker, RunChecker};
@@ -302,6 +304,14 @@ impl ActionSession {
                 run_user_script_edit(&mut state, &workspace, def.name, &arg_digest, &a)
             }
             ParsedArgs::ScriptSearch(a) => run_script_search(&workspace, &a),
+            ParsedArgs::HelpSearch(a) => {
+                let ctx = AuditCtx {
+                    actor: Actor::User,
+                    action: def.name,
+                    arg_digest: &arg_digest,
+                };
+                help_search_audited(state, self.help_library(), &a, &ctx)
+            }
             ParsedArgs::RunStart(_) | ParsedArgs::RunStop(_) | ParsedArgs::RunStatus(_) => {
                 let ctx = AuditCtx {
                     actor: Actor::User,
@@ -393,6 +403,13 @@ impl ActionHandle {
         run_status(&self.runs, run_id)
     }
 
+    /// The help pages of the engine folder, or None when no engine paths are set.
+    fn help_library(&self) -> Option<HelpLibrary> {
+        self.runs
+            .engine()
+            .map(|(_, engine_dir)| HelpLibrary::from_engine_dir(&engine_dir))
+    }
+
     /// Checks a run start with the session lock released, then takes the lock
     /// back. A failed check is audited as an ask that failed.
     fn checked_start<'a>(
@@ -462,6 +479,10 @@ impl ActionHandle {
                 | ParsedArgs::ResultsRead(_)
                 | ParsedArgs::ResultsProgress(_) => {
                     let output = read_action_audited(state, &self.runs, parsed, &ctx)?;
+                    Ok(CallOutcome::Completed { output })
+                }
+                ParsedArgs::HelpSearch(a) => {
+                    let output = help_search_audited(state, self.help_library(), &a, &ctx)?;
                     Ok(CallOutcome::Completed { output })
                 }
                 other => handle_allow(&mut state, &ctx, other, &self.runs),

@@ -1,5 +1,6 @@
 //! The action table: one entry for each action that is not a resource or a sequence action.
 
+use crate::action_help::help_search_schema;
 use crate::action_results_types::{
     results_list_schema, results_progress_schema, results_read_schema, run_list_schema,
 };
@@ -108,5 +109,13 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
         description: "Read one page of a run's solver progress JSON with its outcome.",
         risk: RiskClass::Read,
         schema_fn: results_progress_schema,
+    },
+    ActionDef {
+        kind: ActionKind::HelpSearch,
+        name: "help.search",
+        tool_name: "help_search",
+        description: "Search GMAT's help pages for words (up to 20 hits), or read one help page by its file name (up to 2000 lines).",
+        risk: RiskClass::Read,
+        schema_fn: help_search_schema,
     },
 ];

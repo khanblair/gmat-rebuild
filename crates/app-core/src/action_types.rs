@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::action_help::{HelpSearchArgs, HelpSearchOutput};
 use crate::action_resource::RESOURCE_ACTIONS;
 use crate::action_resource_types::{
     ResourceAddArgs, ResourceGetArgs, ResourceGetOutput, ResourceListArgs, ResourceListOutput,
@@ -24,6 +25,7 @@ use crate::action_sequence_types::{
 };
 use crate::action_table::ACTIONS;
 use crate::audit::AuditError;
+use crate::help_library::HelpError;
 use crate::permissions::{Decision, PermissionError, RiskClass};
 use crate::run_registry::RunRegistryError;
 use crate::runs::RunRecord;
@@ -68,6 +70,7 @@ pub enum ActionKind {
     ResultsList,
     ResultsRead,
     ResultsProgress,
+    HelpSearch,
     ResourceList,
     ResourceGet,
     ResourceAdd,
@@ -183,6 +186,7 @@ pub(crate) enum ParsedArgs {
     ResultsList(ResultsListArgs),
     ResultsRead(ResultsReadArgs),
     ResultsProgress(ResultsProgressArgs),
+    HelpSearch(HelpSearchArgs),
     ResourceList(ResourceListArgs),
     ResourceGet(ResourceGetArgs),
     ResourceAdd(ResourceAddArgs),
@@ -223,7 +227,8 @@ impl ParsedArgs {
             | Self::RunList(_)
             | Self::ResultsList(_)
             | Self::ResultsRead(_)
-            | Self::ResultsProgress(_) => None,
+            | Self::ResultsProgress(_)
+            | Self::HelpSearch(_) => None,
         }
     }
 }
@@ -289,6 +294,7 @@ pub enum ActionOutput {
     ResultsList(ResultsListOutput),
     ResultsRead(ResultsReadOutput),
     ResultsProgress(ResultsProgressOutput),
+    HelpSearch(HelpSearchOutput),
     ResourceList(ResourceListOutput),
     ResourceGet(ResourceGetOutput),
     SequenceList(SequenceListOutput),
@@ -389,6 +395,8 @@ pub enum ActionError {
     ArgumentsTooLarge { limit: usize },
     #[error("action session lock is poisoned")]
     LockPoisoned,
+    #[error(transparent)]
+    Help(#[from] HelpError),
     #[error(transparent)]
     Audit(#[from] AuditError),
     #[error(transparent)]
