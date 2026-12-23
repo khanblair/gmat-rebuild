@@ -3,22 +3,17 @@
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Subscription, Task, Window,
-    component::{ActiveTheme as _, h_resizable, resizable_panel, v_flex, v_resizable},
-    div, px,
+    component::{ActiveTheme as _, v_flex},
 };
 use ui::{
     components::{
         AgentPanel, AgentPanelEvent, MessageList, MessageListState, OutputTree, OutputTreeState,
         ProviderSettings, ReportViewer, RunStatus, RunToolbarFocus,
     },
-    tokens::{
-        AGENT_PANEL_DEFAULT_WIDTH, AGENT_PANEL_MAX_WIDTH, AGENT_PANEL_MIN_WIDTH,
-        LEFT_PANEL_DEFAULT_WIDTH, LEFT_PANEL_MAX_WIDTH, LEFT_PANEL_MIN_WIDTH,
-        MESSAGES_PANEL_DEFAULT_HEIGHT, MESSAGES_PANEL_MAX_HEIGHT, MESSAGES_PANEL_MIN_HEIGHT,
-        WindowTier,
-    },
+    tokens::WindowTier,
 };
 
+use crate::mission_book::MissionBook;
 use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
@@ -33,13 +28,8 @@ use crate::{
     mcp_wiring::McpState,
     output_wiring::OutputState,
     panels::{
-        agent_panel::{render_agent_overlay, render_agent_panel},
-        left_panel::render_left_panel,
-        messages_panel::render_messages_panel,
-        settings_overlay::render_settings_overlay,
-        status_bar::render_status_bar,
-        toolbar::render_toolbar,
-        work_area::{WorkTab, render_work_area},
+        settings_overlay::render_settings_overlay, status_bar::render_status_bar,
+        toolbar::render_toolbar, work_area::WorkTab,
     },
     plots::PlotWorkspace,
     provider_settings_wiring::ProviderSettingsWiring,
@@ -47,7 +37,7 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CompactSide {
+pub(crate) enum CompactSide {
     None,
     Left,
     Agent,
@@ -55,10 +45,10 @@ enum CompactSide {
 
 /// Root view of the desktop application.
 pub struct MainWindow {
-    left_visible: bool,
-    agent_visible: bool,
-    messages_visible: bool,
-    compact_side: CompactSide,
+    pub(crate) left_visible: bool,
+    pub(crate) agent_visible: bool,
+    pub(crate) messages_visible: bool,
+    pub(crate) compact_side: CompactSide,
     pub(crate) active_tab: WorkTab,
     notice: Option<&'static str>,
     last_tier: WindowTier,
@@ -72,6 +62,7 @@ pub struct MainWindow {
     pub(crate) report_viewer: Option<Entity<ReportViewer>>,
     pub(crate) script_pane: Entity<ScriptPane>,
     pub(crate) resource_book: ResourceBook,
+    pub(crate) mission_book: MissionBook,
     pub(crate) plot_workspace: Entity<PlotWorkspace>,
     /// What to do after a save the unsaved-text prompt asked for succeeds.
     pub(crate) script_after_save: Option<AfterConfirm>,
@@ -90,6 +81,7 @@ pub struct MainWindow {
     pub(crate) agent: AgentChat,
     pub(crate) agent_live: Option<LiveTurn>,
     pub(crate) agent_generation: u64,
+    pub(crate) desired_agent_mode: std::sync::Arc<std::sync::Mutex<ui::components::PermissionMode>>,
     pub(crate) agent_start_task: Option<Task<()>>,
     pub(crate) agent_card_task: Option<Task<()>>,
     pub(crate) mcp: McpState,
@@ -139,6 +131,7 @@ impl MainWindow {
             report_viewer: None,
             script_pane,
             resource_book: ResourceBook::new(window, cx),
+            mission_book: MissionBook::new(window, cx),
             plot_workspace: cx.new(PlotWorkspace::new),
             script_after_save: None,
             script_prompt_open: false,
@@ -154,6 +147,7 @@ impl MainWindow {
             agent: AgentChat::new(),
             agent_live: None,
             agent_generation: 0,
+            desired_agent_mode: Default::default(),
             agent_start_task: None,
             agent_card_task: None,
             mcp: McpState::default(),
@@ -368,77 +362,6 @@ impl MainWindow {
         self.messages_visible = true;
         self.messages_focus.focus(window, cx);
         cx.notify();
-    }
-
-    fn render_center(
-        &mut self,
-        wide: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let work = render_work_area(self, wide, window, cx);
-        let messages = render_messages_panel(self, window, cx);
-
-        v_resizable("center-vertical-split")
-            .child(resizable_panel().child(work))
-            .child(
-                resizable_panel()
-                    .size(px(MESSAGES_PANEL_DEFAULT_HEIGHT))
-                    .size_range(px(MESSAGES_PANEL_MIN_HEIGHT)..px(MESSAGES_PANEL_MAX_HEIGHT))
-                    .fixed()
-                    .visible(self.messages_visible)
-                    .child(messages),
-            )
-    }
-
-    fn render_body(
-        &mut self,
-        tier: WindowTier,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let compact = tier == WindowTier::Compact;
-        let wide = tier == WindowTier::Wide;
-        let show_left = if compact {
-            self.compact_side == CompactSide::Left
-        } else {
-            self.left_visible
-        };
-        let show_agent_docked = !compact && self.agent_visible;
-        let show_agent_overlay = compact && self.compact_side == CompactSide::Agent;
-        if self.agent_panel.read(cx).is_overlay() != compact {
-            self.agent_panel.update(cx, |panel, cx| {
-                panel.set_overlay(compact, cx);
-            });
-        }
-
-        let row = h_resizable("main-horizontal-split")
-            .child(
-                resizable_panel()
-                    .size(px(LEFT_PANEL_DEFAULT_WIDTH))
-                    .size_range(px(LEFT_PANEL_MIN_WIDTH)..px(LEFT_PANEL_MAX_WIDTH))
-                    .fixed()
-                    .visible(show_left)
-                    .child(render_left_panel(self, compact, window, cx)),
-            )
-            .child(resizable_panel().child(self.render_center(wide, window, cx)))
-            .child(
-                resizable_panel()
-                    .size(px(AGENT_PANEL_DEFAULT_WIDTH))
-                    .size_range(px(AGENT_PANEL_MIN_WIDTH)..px(AGENT_PANEL_MAX_WIDTH))
-                    .fixed()
-                    .visible(show_agent_docked)
-                    .child(render_agent_panel(self, window, cx)),
-            );
-
-        let overlay = show_agent_overlay.then(|| render_agent_overlay(self, window, cx));
-        div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .child(row)
-            .children(overlay)
     }
 }
 

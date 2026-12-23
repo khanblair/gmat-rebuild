@@ -1,8 +1,8 @@
 //! Left side panel holding the Resources, Mission, and Output sections.
 
 use gpui_kit::{
-    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Styled,
-    TestSupportExt as _, Window,
+    App, Context, InteractiveElement, IntoElement, ParentElement, Styled, TestSupportExt as _,
+    Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Sizable as _,
@@ -11,24 +11,11 @@ use gpui_kit::{
     },
     div,
 };
-use ui::components::{panel_header, panel_placeholder};
+use ui::components::panel_header;
 
+use crate::mission_book::render_mission_section;
 use crate::resource_book::render_resources_section;
 use crate::shell::MainWindow;
-
-struct SectionSpec {
-    header: &'static str,
-    title: &'static str,
-    description: &'static str,
-    icon: LucideIcon,
-}
-
-const MISSION_SECTION: SectionSpec = SectionSpec {
-    header: "Mission",
-    title: "Mission sequence",
-    description: "Mission commands will appear here in execution order.",
-    icon: LucideIcon::ListTree,
-};
 
 fn render_output_section(view: &MainWindow, cx: &App) -> impl IntoElement {
     let output_tree = view.output_tree().clone();
@@ -44,25 +31,6 @@ fn render_output_section(view: &MainWindow, cx: &App) -> impl IntoElement {
                 .min_h_0()
                 .overflow_hidden()
                 .child(output_tree),
-        )
-}
-
-fn render_section(spec: SectionSpec, trailing: Option<AnyElement>, cx: &App) -> impl IntoElement {
-    v_flex()
-        .size_full()
-        .min_h_0()
-        .child(panel_header(spec.header, trailing, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .child(panel_placeholder(
-                    spec.icon,
-                    spec.title,
-                    spec.description,
-                    cx,
-                )),
         )
 }
 
@@ -89,7 +57,7 @@ pub fn render_left_panel(
     });
 
     let resources = render_resources_section(view, close_button, cx);
-    let mission = render_section(MISSION_SECTION, None, cx);
+    let mission = render_mission_section(view, cx);
     let output = render_output_section(view, cx);
 
     v_flex()

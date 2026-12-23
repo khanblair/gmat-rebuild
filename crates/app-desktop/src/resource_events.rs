@@ -19,11 +19,11 @@ use crate::resource_ops::{
 use crate::shell::MainWindow;
 
 /// The message for a form edit or a tree action that the script's unsaved text blocks.
-const UNSAVED_TEXT: &str = "The script has unsaved text. Save it or discard it first.";
+pub(crate) const UNSAVED_TEXT: &str = "The script has unsaved text. Save it or discard it first.";
 
 impl MainWindow {
     /// The open mission's session and its path in the workspace, or `None` with no mission.
-    fn resource_target(&self) -> Option<(Arc<ActionSession>, String)> {
+    pub(crate) fn resource_target(&self) -> Option<(Arc<ActionSession>, String)> {
         let runner = self.runner.as_ref()?;
         let path = runner.mission_relative_path()?.to_owned();
         let session = self.open_mission_session()?;
@@ -41,6 +41,7 @@ impl MainWindow {
         book.records.clear();
         book.item_errors.clear();
         book.push_tree(cx);
+        self.mission_mission_changed(cx);
         let Some(handle) = self.window_handle else {
             return;
         };
@@ -56,6 +57,7 @@ impl MainWindow {
     fn resource_start_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.resource_blank_panel(window, cx);
         self.resource_reload(Vec::new(), window, cx);
+        self.mission_reload(window, cx);
     }
 
     pub(crate) fn on_tree_event(
@@ -306,6 +308,7 @@ impl MainWindow {
                 self.resource_book.notice = (!notes.is_empty()).then(|| notes.join(" "));
                 self.resource_book.records = records;
                 self.resource_book.push_tree(cx);
+                self.mission_push(cx);
                 self.resource_load_detail(errors, window, cx);
             }
             Err(message) => {

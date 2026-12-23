@@ -373,6 +373,9 @@ pub(crate) fn build_session(
 ) -> Result<Arc<ActionSession>, String> {
     let mut session = ActionSession::new(workspace, audit)
         .map_err(|err| format!("Could not open workspace ({}): {err}.", workspace.display()))?;
+    if let Ok(path) = crate::agent_permissions::default_permission_rules_path() {
+        session = session.with_permission_rules(path);
+    }
     if let Some(engine) = engine {
         session = session.with_engine_paths(&engine.host, &engine.engine);
     }
