@@ -53,7 +53,8 @@ impl MainWindow {
     /// either changes. It starts no engine call.
     pub(crate) fn push_completion_names(&self, cx: &mut gpui_kit::Context<Self>) {
         let source = completion_names(&self.resource_book.catalog, &self.resource_book.records);
-        self.script_pane
+        // The mission's names belong to the mission's pane. A file tab gets none.
+        self.mission_pane
             .update(cx, |pane, cx| pane.set_completion_source(source, cx));
     }
 }

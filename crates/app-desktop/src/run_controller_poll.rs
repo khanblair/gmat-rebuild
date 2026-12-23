@@ -171,7 +171,7 @@ impl MainWindow {
             Err(err) => runner.status_message = Some(err),
         }
         if !outcome.live {
-            let pane = self.script_pane.clone();
+            let pane = self.mission_pane.clone();
             pane.update(cx, |pane, cx| pane.apply_run_result(&outcome.record, cx));
         }
         let messages = messages_from_record(
@@ -246,11 +246,16 @@ impl MainWindow {
     /// Handles app-level quit (`cx.on_app_quit` / `cx.shutdown()`) so quits that
     /// bypass the `Quit` action still wait for any live or starting run to stop.
     pub(crate) fn begin_app_quit(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        let recovery = self.script_pane.read(cx).recovery_snapshot(cx);
-        if let Some((path, mission, text)) = recovery
-            && let Err(error) = crate::script_pane::save_recovery(&path, &mission, &text)
-        {
-            eprintln!("Could not save script recovery: {error}");
+        // Every open script pane keeps its unsaved text, shown or not.
+        let snapshots: Vec<_> = self
+            .script_panes()
+            .iter()
+            .filter_map(|pane| pane.read(cx).recovery_snapshot(cx))
+            .collect();
+        for (path, mission, text) in snapshots {
+            if let Err(error) = crate::script_pane::save_recovery(&path, &mission, &text) {
+                eprintln!("Could not save script recovery: {error}");
+            }
         }
         self.agent_on_quit(cx);
         let bg = cx.background_executor().clone();

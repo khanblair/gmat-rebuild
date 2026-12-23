@@ -141,13 +141,13 @@ impl MainWindow {
                 "Another resource change is still running. Try again when it ends.".into(),
             );
         }
-        let pane = self.script_pane.read(cx);
-        if pane.is_unsynchronized() {
+        let panes = self.script_panes();
+        if panes.iter().any(|pane| pane.read(cx).is_unsynchronized()) {
             return Some(
                 "The file changed on disk. Keep the editor text or use the file text first.".into(),
             );
         }
-        if pane.blocks_change(cx) {
+        if panes.iter().any(|pane| pane.read(cx).blocks_change(cx)) {
             return Some(UNSAVED_TEXT.into());
         }
         let book = &self.resource_book;

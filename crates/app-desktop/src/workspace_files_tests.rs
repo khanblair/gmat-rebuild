@@ -375,18 +375,12 @@ fn unsaved_python_text_survives_a_quit_and_is_offered_again(cx: &mut TestAppCont
     open_again_and_restore(cx, new_config());
 }
 
-/// Opens the mission in a new window, opens the `.py` file, and answers "Restore" to the offer.
+/// Opens the mission in a new window and answers the file's automatic recovery offer.
 fn open_again_and_restore(cx: &mut TestAppContext, config: RunAppConfig) {
     let (next, vcx) = open_window(cx, config);
     wait_until(vcx, |cx| {
-        cx.update(|_, cx| next.read(cx).script_pane.read(cx).state() == &PaneState::Ready)
+        cx.has_pending_prompt() && cx.update(|_, cx| next.read(cx).script_files.len() == 1)
     });
-    vcx.update(|window, cx| {
-        next.update(cx, |this, cx| {
-            this.open_listed_file("helper.py".to_owned(), window, cx)
-        });
-    });
-    wait_until(vcx, |cx| cx.has_pending_prompt());
     vcx.simulate_prompt_answer("Restore");
     wait_until(vcx, |cx| {
         cx.update(|_, cx| next.read(cx).script_pane.read(cx).state() == &PaneState::Ready)
