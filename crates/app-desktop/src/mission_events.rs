@@ -217,10 +217,6 @@ impl MainWindow {
     ) {
         let new_statement = match event {
             CommandPanelEvent::StatementChanged { new_statement, .. } => new_statement,
-            CommandPanelEvent::OpenHelp { command_type } => {
-                self.open_help_for(&command_type, window, cx);
-                return;
-            }
             CommandPanelEvent::ShowSummary => {
                 let path = self
                     .mission_book

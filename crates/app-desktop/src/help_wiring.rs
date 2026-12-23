@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use app_core::{HelpBlock, HelpError, HelpLibrary, HelpPage, help_page_for};
+use app_core::{HelpBlock, HelpError, HelpLibrary, HelpPage};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use ui::components::{HelpBlockView, HelpHitView, HelpPanel, HelpPanelEvent, HelpView};
 
@@ -69,17 +69,6 @@ impl MainWindow {
     /// Opens the help overlay on the index page.
     pub fn open_help_index(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.open_help_page("index", window, cx);
-    }
-
-    /// Opens the help page of a resource type or a command name.
-    pub(crate) fn open_help_for(
-        &mut self,
-        type_or_command: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let page = help_page_for(type_or_command);
-        self.open_help_page(page, window, cx);
     }
 
     /// Opens the overlay on one page and drops whatever it showed before.

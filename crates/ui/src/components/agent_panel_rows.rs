@@ -59,12 +59,10 @@ pub(crate) struct AgentHeaderProps<'a> {
     pub settings_focus: &'a gpui_kit::FocusHandle,
     pub overlay: bool,
     pub on_open_settings: Option<CloseCallback>,
-    pub on_help: Option<CloseCallback>,
     pub on_close: Option<CloseCallback>,
 }
 
 pub(crate) fn render_agent_header(props: AgentHeaderProps<'_>, cx: &App) -> gpui_kit::Div {
-    let help_btn = props.on_help.map(render_help_button);
     let settings_btn = props
         .on_open_settings
         .map(|h| render_settings_button(props.settings_focus, h));
@@ -76,24 +74,10 @@ pub(crate) fn render_agent_header(props: AgentHeaderProps<'_>, cx: &App) -> gpui
         .gap(px(SPACE_1))
         .child(props.mode_menu.clone())
         .child(props.thinking_menu.clone())
-        .children(help_btn)
         .children(settings_btn)
         .children(close_btn)
         .into_any_element();
     panel_header("Agent", Some(trailing), cx)
-}
-
-/// The Help button of the agent header. It opens the help index, because GMAT has no agent page.
-pub(crate) fn render_help_button(handler: CloseCallback) -> impl IntoElement + use<> {
-    Button::new("agent-help")
-        .xsmall()
-        .ghost()
-        .label("Open help")
-        .accessibility_label("Open the help page for the agent")
-        .tab_stop(true)
-        .on_click(move |_, window, cx| {
-            handler(window, cx);
-        })
 }
 
 pub(crate) fn render_settings_button(

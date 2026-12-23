@@ -38,8 +38,6 @@ pub enum CommandPanelEvent {
         old_statement: String,
         new_statement: String,
     },
-    /// The user asked for the help page of this command's type.
-    OpenHelp { command_type: String },
     /// The user asked for the summary of this command.
     ShowSummary,
 }
@@ -293,18 +291,6 @@ impl CommandPanel {
                     .text_size(px(TYPE_LABEL_SIZE))
                     .text_color(status_color)
                     .child(status),
-            )
-            .child(
-                Button::new("command-help")
-                    .small()
-                    .ghost()
-                    .label("Open help")
-                    .accessibility_label("Open the help page for this command")
-                    .tab_stop(true)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let command_type = this.command.command_type().to_owned();
-                        cx.emit(CommandPanelEvent::OpenHelp { command_type });
-                    })),
             )
             .child(
                 Button::new("command-summary")

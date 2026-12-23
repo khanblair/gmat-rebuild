@@ -50,8 +50,6 @@ pub enum ResourcePanelEvent {
     },
     /// The user asked to see the script text of this resource.
     ShowScript { resource: String },
-    /// The user asked for the help page of this resource's type.
-    OpenHelp { type_name: String },
 }
 
 /// One field's text input and the subscription that writes its edits back to the model.
@@ -303,7 +301,7 @@ impl ResourcePanel {
         .into_any_element()
     }
 
-    fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_header(&self, theme: &Theme) -> impl IntoElement + use<> {
         let status = self.form.status();
         let status_color = match status {
             FormStatus::Invalid => theme.danger,
@@ -348,18 +346,6 @@ impl ResourcePanel {
                             .font_weight(gpui_kit::FontWeight::MEDIUM)
                             .text_color(status_color)
                             .child(status.label()),
-                    )
-                    .child(
-                        Button::new("resource-help")
-                            .small()
-                            .ghost()
-                            .label("Open help")
-                            .accessibility_label("Open the help page for this resource type")
-                            .tab_stop(true)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let type_name = this.form.type_name().to_owned();
-                                cx.emit(ResourcePanelEvent::OpenHelp { type_name });
-                            })),
                     ),
             )
     }
@@ -471,7 +457,7 @@ impl ResourcePanel {
 impl Render for ResourcePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let header = self.render_header(&theme, cx);
+        let header = self.render_header(&theme);
         let footer = self.render_footer(&theme, cx);
         let body = self.render_body(&theme, cx);
 
