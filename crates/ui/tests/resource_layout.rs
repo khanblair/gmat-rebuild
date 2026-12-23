@@ -176,6 +176,10 @@ const ORBIT_VIEW_SOURCE: &[&str] = &[
     "CelestialPlane",
 ];
 
+// third_party/gmat/plugins/DataInterfacePlugin/src/base/datainterface/FileInterface.cpp and
+// DataInterface.cpp (PARAMETER_LABEL)
+const FILE_INTERFACE_SOURCE: &[&str] = &["Filename", "Format", "SelectedFields", "SupportedFields"];
+
 #[test]
 fn spacecraft_layout_sections_and_names() {
     let layout = layout_for("Spacecraft").expect("layout");
@@ -243,6 +247,53 @@ fn orbit_view_layout_sections_and_names() {
     let layout = layout_for("OrbitView").expect("layout");
     assert_eq!(titles(layout), ["View point", "View direction", "View"]);
     assert_names_in_source("OrbitView", ORBIT_VIEW_SOURCE);
+}
+
+#[test]
+fn file_interface_layout_sections_and_names() {
+    let layout = layout_for("FileInterface").expect("layout");
+    assert_eq!(titles(layout), ["File", "Format", "Fields"]);
+    assert_names_in_source("FileInterface", FILE_INTERFACE_SOURCE);
+}
+
+#[test]
+fn file_interface_panel_groups_reported_fields_into_sections() {
+    let form = ResourceForm::ready(
+        "tvhf",
+        "FileInterface",
+        vec![
+            spec("SupportedFields", FieldKind::Text, ""),
+            spec("Format", FieldKind::Text, "TVHF_ASCII"),
+            spec("Filename", FieldKind::Text, "statevec.txt"),
+        ],
+    );
+    assert_eq!(form.section_title(0).as_deref(), Some("File"));
+    assert_eq!(form.section_title(1).as_deref(), Some("Format"));
+    assert_eq!(form.section_title(2).as_deref(), Some("Fields"));
+    assert_eq!(form.section_title(3), None);
+    assert_eq!(
+        form.rows(),
+        vec![
+            FormRow::Section(0),
+            FormRow::Field(2),
+            FormRow::Section(1),
+            FormRow::Field(1),
+            FormRow::Section(2),
+            FormRow::Field(0),
+        ]
+    );
+}
+
+#[test]
+fn file_interface_panel_shows_no_field_the_engine_does_not_report() {
+    let form = ResourceForm::ready(
+        "tvhf",
+        "FileInterface",
+        vec![spec("Filename", FieldKind::Text, "statevec.txt")],
+    );
+    assert_eq!(form.sections().len(), 1);
+    assert_eq!(form.section_title(0).as_deref(), Some("File"));
+    assert_eq!(form.rows(), vec![FormRow::Section(0), FormRow::Field(0)]);
 }
 
 #[test]

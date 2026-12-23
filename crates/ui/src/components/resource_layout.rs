@@ -27,6 +27,7 @@ pub fn layout_for(type_name: &str) -> Option<&'static [SectionSpec]> {
         "DifferentialCorrector" => Some(DIFFERENTIAL_CORRECTOR),
         "ReportFile" => Some(REPORT_FILE),
         "OrbitView" => Some(ORBIT_VIEW),
+        "FileInterface" => Some(FILE_INTERFACE),
         _ => None,
     }
 }
@@ -218,6 +219,23 @@ const REPORT_FILE: &[SectionSpec] = &[
             "ZeroFill",
             "FixedWidth",
         ],
+    },
+];
+
+// Names from plugins/DataInterfacePlugin/src/base/datainterface/FileInterface.cpp and
+// DataInterface.cpp (PARAMETER_LABEL).
+const FILE_INTERFACE: &[SectionSpec] = &[
+    SectionSpec {
+        title: "File",
+        fields: &["Filename"],
+    },
+    SectionSpec {
+        title: "Format",
+        fields: &["Format"],
+    },
+    SectionSpec {
+        title: "Fields",
+        fields: &["SelectedFields", "SupportedFields"],
     },
 ];
 
