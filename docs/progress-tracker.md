@@ -57,7 +57,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-02 | agy (Gemini), Haiku, lead | Done | Every action of the P1 groups built and tested (mission, script, run, results); run actions checked on the real engine; results reads reviewed |
 | P1-03 | Haiku, Codex, lead | Done | Reviewed and fixed; app-core tests and the live run test pass |
 | P1-04 | agy (Gemini), Haiku, lead | Partly done | The window opens a mission, runs and stops it and shows state, outcome, messages and engine log lines; window tests and four real engine runs pass; `ui` controls are Tab stops, tested; Enter and Space act once. Open: a quit that skips the app's Quit action has 200 ms to stop the run; the owner checks the screen |
-| P1-05 | Haiku, Codex, lead | Partly done | The Script tab opens, saves and runs through audited actions, asks before losing unsaved text, reloads on disk change and keeps text over a system quit. Open: load errors, completion, highlighting (Q17) |
+| P1-05 | Haiku, Codex, lead | Partly done | The Script tab opens, saves and runs through audited actions, asks before losing unsaved text, reloads on disk change and keeps text over a system quit. A run's load errors show on their lines and completion offers the engine's names. Open: highlighting (Q17); the owner checks the screen |
 | P1-06 | agy (Gemini), Haiku, lead | Done | Runs, files and reports from real runs, reports cut at 2 MiB; window tests and a real engine run pass; the owner checks the screen |
 | P1-07 | agy (Gemini), lead | Done | Mode table, audit log and undo tested; two reviews fixed; see `security.md` for one limit |
 | P1-08 | agy (Gemini), Haiku, lead | Partly done | Screen saves, loads and tests real settings, reviewed and fixed; tests use a fake key store. Open: real Keychain and live calls are untested |
@@ -131,7 +131,7 @@ Answered questions: [archive/questions.md](archive/questions.md).
 
 | Date | Who | Done | Next |
 | --- | --- | --- | --- |
-| 2026-12-23 | AI agent, owner away | On `feat/p1-actions-agent-run-wiring`, committed and pushed: ask tool, thinking effort, permission rules and plan mode, resource panel, mission tree, progress and ground track, stock baseline and tolerances, plugin check, release gate | Compare our build with the baseline (P7-01), help panel, agent view actions; questions in [owner-questions.md](owner-questions.md) |
+| 2026-12-23 | AI agent, owner away | On `feat/p1-actions-agent-run-wiring`, committed and pushed: ask tool, thinking effort, permission rules and plan mode, resource panel, mission tree, progress and ground track, stock baseline and tolerances, plugin check, release gate; then our build against the baseline (P7-01), help panel, agent view tools, command templates, Python samples, run time budgets and editor load errors | Field default values (P3-01), ground track names (P2-02), remaining command templates; questions in [owner-questions.md](owner-questions.md) |
 
 ## File changes log
 

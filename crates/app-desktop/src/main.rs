@@ -103,6 +103,12 @@ mod run_test_support;
 mod run_toolbar_tests;
 #[cfg(test)]
 mod run_wiring_tests;
+mod script_completion;
+mod script_diagnostics;
+#[cfg(test)]
+mod script_diagnostics_tests;
+#[cfg(test)]
+mod script_feed_window_tests;
 mod script_gate;
 #[cfg(test)]
 mod script_gate_tests;

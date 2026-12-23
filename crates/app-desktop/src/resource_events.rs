@@ -42,6 +42,7 @@ impl MainWindow {
         book.item_errors.clear();
         book.push_tree(cx);
         self.mission_mission_changed(cx);
+        self.push_completion_names(cx);
         let Some(handle) = self.window_handle else {
             return;
         };
@@ -283,6 +284,7 @@ impl MainWindow {
         self.resource_book.records.clear();
         self.resource_book.notice = Some(crate::resource_book::NO_MISSION.to_string());
         self.resource_book.push_tree(cx);
+        self.push_completion_names(cx);
         self.resource_blank_panel(window, cx);
     }
 
@@ -311,6 +313,7 @@ impl MainWindow {
                 self.resource_book.notice = (!notes.is_empty()).then(|| notes.join(" "));
                 self.resource_book.records = records;
                 self.resource_book.push_tree(cx);
+                self.push_completion_names(cx);
                 self.mission_push(cx);
                 self.resource_load_detail(errors, window, cx);
             }
@@ -318,6 +321,7 @@ impl MainWindow {
                 self.resource_book.records.clear();
                 self.resource_book.notice = Some(format!("Resources could not be read. {message}"));
                 self.resource_book.push_tree(cx);
+                self.push_completion_names(cx);
             }
         }
     }
@@ -371,6 +375,7 @@ impl MainWindow {
                 Some(format!("The engine's fields could not be read. {message}"));
         }
         self.resource_book.push_tree(cx);
+        self.push_completion_names(cx);
         let edited = self.resource_book.panel.read(cx).form().modified_count() > 0;
         if self.resource_book.tree.read(cx).selected().is_some() && !edited {
             self.resource_load_detail(Vec::new(), window, cx);

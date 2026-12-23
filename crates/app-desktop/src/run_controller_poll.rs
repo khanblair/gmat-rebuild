@@ -146,6 +146,10 @@ impl MainWindow {
             Ok(read) => changed |= runner.apply_run_log(run_id, &read),
             Err(err) => runner.status_message = Some(err),
         }
+        if !outcome.live {
+            let pane = self.script_pane.clone();
+            pane.update(cx, |pane, cx| pane.apply_run_result(&outcome.record, cx));
+        }
         let messages = messages_from_record(
             &outcome.record,
             outcome.live,

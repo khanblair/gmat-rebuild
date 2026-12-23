@@ -18,6 +18,7 @@ use gpui_kit::{
 };
 use ui::components::{ScriptEditor, ScriptEditorEvent, ScriptSyncState};
 
+mod feed;
 mod io;
 mod recovery;
 mod recovery_ui;
@@ -25,6 +26,7 @@ mod session;
 mod state;
 mod watch;
 
+use feed::LoadMarks;
 use io::SaveOutcome;
 pub(crate) use io::{LoadedText, read_script};
 pub(crate) use recovery::clear as clear_recovery;
@@ -97,6 +99,7 @@ pub(crate) struct ScriptPane {
     watch_task: Option<Task<()>>,
     /// A mission to show, taken on the next render (which has a window to load into).
     pending_open: Option<Option<Source>>,
+    marks: LoadMarks,
     _subs: Vec<Subscription>,
 }
 
@@ -140,6 +143,7 @@ impl ScriptPane {
             task: None,
             watch_task: None,
             pending_open: None,
+            marks: LoadMarks::default(),
             _subs: subs,
         }
     }
@@ -427,6 +431,7 @@ impl ScriptPane {
         };
         self.editor
             .update(cx, |editor, cx| editor.set_sync_state(sync, window, cx));
+        self.refresh_marks(cx);
     }
 }
 
