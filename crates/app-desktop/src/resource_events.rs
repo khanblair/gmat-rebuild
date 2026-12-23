@@ -98,6 +98,9 @@ impl MainWindow {
                 self.resource_write(ops, window, cx);
             }
             ResourcePanelEvent::ShowScript { .. } => self.set_active_tab(WorkTab::Script, cx),
+            ResourcePanelEvent::OpenHelp { type_name } => {
+                self.open_help_for(&type_name, window, cx);
+            }
         }
     }
 

@@ -20,16 +20,17 @@ use crate::script_pane::ScriptPane;
 use crate::{
     actions::{
         CloseOverlay, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, FocusWorkArea, NextTab,
-        OpenMission, PrevTab, Quit, RunMission, StopRun, ToggleAgentPanel, ToggleLeftPanel,
-        ToggleMessagesPanel,
+        OpenHelp, OpenMission, PrevTab, Quit, RunMission, StopRun, ToggleAgentPanel,
+        ToggleLeftPanel, ToggleMessagesPanel,
     },
     agent_chat::AgentChat,
     agent_wiring::LiveTurn,
+    help_wiring::HelpWiring,
     mcp_wiring::McpState,
     output_wiring::OutputState,
     panels::{
-        settings_overlay::render_settings_overlay, status_bar::render_status_bar,
-        toolbar::render_toolbar, work_area::WorkTab,
+        help_overlay::render_help_overlay, settings_overlay::render_settings_overlay,
+        status_bar::render_status_bar, toolbar::render_toolbar, work_area::WorkTab,
     },
     plots::PlotWorkspace,
     provider_settings_wiring::ProviderSettingsWiring,
@@ -78,6 +79,7 @@ pub struct MainWindow {
     pub(crate) provider_settings: Entity<ProviderSettings>,
     pub(crate) provider_wiring: Entity<ProviderSettingsWiring>,
     pub(crate) provider_settings_open: bool,
+    pub(crate) help: HelpWiring,
     pub(crate) agent: AgentChat,
     pub(crate) agent_live: Option<LiveTurn>,
     pub(crate) agent_generation: u64,
@@ -103,8 +105,7 @@ impl MainWindow {
             ui::sync_system_theme(Some(window), cx);
         });
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
-        let output_tree = cx.new(|cx| OutputTree::new(OutputTreeState::Empty, cx));
-        let output = OutputState::new(&output_tree, window, cx);
+        let (output_tree, output) = Self::build_output(window, cx);
         let message_list = cx.new(|cx| MessageList::new(MessageListState::Empty, cx));
         let agent_panel = Self::build_agent_panel(tier, window, cx);
         let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
@@ -144,6 +145,7 @@ impl MainWindow {
             provider_settings,
             provider_wiring,
             provider_settings_open: false,
+            help: HelpWiring::new(window, cx),
             agent: AgentChat::new(),
             agent_live: None,
             agent_generation: 0,
@@ -321,8 +323,20 @@ impl MainWindow {
         cx.notify();
     }
 
+    /// The output tree and the output state that reads it.
+    fn build_output(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<OutputTree>, OutputState) {
+        let output_tree = cx.new(|cx| OutputTree::new(OutputTreeState::Empty, cx));
+        let output = OutputState::new(&output_tree, window, cx);
+        (output_tree, output)
+    }
+
     pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.provider_settings_open {
+        if self.help.open {
+            self.close_help(window, cx);
+        } else if self.provider_settings_open {
             self.close_provider_settings(window, cx);
         } else if self.compact_side != CompactSide::None {
             self.compact_side = CompactSide::None;
@@ -374,6 +388,7 @@ impl Render for MainWindow {
         let fg = cx.theme().foreground;
 
         let show_settings = self.provider_settings_open;
+        let show_help = self.help.open;
 
         v_flex()
             .id("main-window")
@@ -388,6 +403,7 @@ impl Render for MainWindow {
                 cx.listener(|this, _: &RunMission, window, cx| this.run_from_window(window, cx)),
             )
             .on_action(cx.listener(|this, _: &StopRun, _, cx| this.stop_run(cx)))
+            .on_action(cx.listener(|this, _: &OpenHelp, w, cx| this.open_help_index(w, cx)))
             .on_action(
                 cx.listener(|this, _: &ToggleLeftPanel, w, cx| this.toggle_left_panel(w, cx)),
             )
@@ -416,5 +432,6 @@ impl Render for MainWindow {
             .child(self.render_body(tier, window, cx))
             .child(render_status_bar(self, tier, window, cx))
             .children(show_settings.then(|| render_settings_overlay(self, window, cx)))
+            .children(show_help.then(|| render_help_overlay(self, window, cx)))
     }
 }

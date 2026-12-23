@@ -198,7 +198,13 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let CommandPanelEvent::StatementChanged { new_statement, .. } = event;
+        let new_statement = match event {
+            CommandPanelEvent::StatementChanged { new_statement, .. } => new_statement,
+            CommandPanelEvent::OpenHelp { command_type } => {
+                self.open_help_for(&command_type, window, cx);
+                return;
+            }
+        };
         let Some(path) = self
             .mission_book
             .tree

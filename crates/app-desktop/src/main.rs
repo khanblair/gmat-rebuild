@@ -35,6 +35,9 @@ mod agent_window_tests;
 mod agent_wiring;
 #[cfg(test)]
 mod agent_wiring_tests;
+#[cfg(test)]
+mod help_window_tests;
+mod help_wiring;
 mod mcp_approval;
 #[cfg(test)]
 mod mcp_run_window_tests;

@@ -7,7 +7,9 @@ use gpui_kit::{
     InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement as _,
     Styled, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Theme, h_flex,
+        ActiveTheme as _, Sizable as _, Theme,
+        button::{Button, ButtonVariants as _},
+        h_flex,
         input::{Input, InputEvent, InputState},
         v_flex,
     },
@@ -36,6 +38,8 @@ pub enum CommandPanelEvent {
         old_statement: String,
         new_statement: String,
     },
+    /// The user asked for the help page of this command's type.
+    OpenHelp { command_type: String },
 }
 
 struct FieldInput {
@@ -206,7 +210,7 @@ impl CommandPanel {
             .into_any_element()
     }
 
-    fn render_header(&self, theme: &Theme) -> impl IntoElement + use<> {
+    fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let title = if self.command.command_type().is_empty() {
             "No command".to_owned()
         } else {
@@ -218,11 +222,6 @@ impl CommandPanel {
             "Modified"
         } else {
             "No changes"
-        };
-        let status_color = if self.command.is_modified() {
-            theme.warning
-        } else {
-            theme.muted_foreground
         };
         h_flex()
             .w_full()
@@ -245,12 +244,43 @@ impl CommandPanel {
                     .text_color(theme.foreground)
                     .child(escape_str(&title)),
             )
+            .child(self.render_header_actions(theme, status, cx))
+    }
+
+    /// The state text and the Help button at the right end of the header.
+    fn render_header_actions(
+        &self,
+        theme: &Theme,
+        status: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let status_color = if self.command.is_modified() {
+            theme.warning
+        } else {
+            theme.muted_foreground
+        };
+        h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(SPACE_2))
             .child(
                 div()
                     .flex_shrink_0()
                     .text_size(px(TYPE_LABEL_SIZE))
                     .text_color(status_color)
                     .child(status),
+            )
+            .child(
+                Button::new("command-help")
+                    .small()
+                    .ghost()
+                    .label("Help")
+                    .accessibility_label("Open the help page for this command")
+                    .tab_stop(true)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        let command_type = this.command.command_type().to_owned();
+                        cx.emit(CommandPanelEvent::OpenHelp { command_type });
+                    })),
             )
     }
 
@@ -367,7 +397,7 @@ impl Render for CommandPanel {
             .min_h_0()
             .overflow_hidden()
             .bg(theme.background)
-            .child(self.render_header(&theme))
+            .child(self.render_header(&theme, cx))
             .child(body)
     }
 }

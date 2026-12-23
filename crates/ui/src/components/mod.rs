@@ -13,6 +13,8 @@ mod command_panel;
 mod command_summary_view;
 mod diff_view;
 mod field_row;
+mod help_model;
+mod help_panel;
 mod line_diff;
 #[cfg(test)]
 mod line_diff_tests;
@@ -95,6 +97,8 @@ pub use field_row::{
     ERROR_LINE_CHARS, ERROR_LINE_PX, FIELD_ROW_PX, FieldRowProps, GROUP_ROW_PX, field_row,
     field_row_height, group_header,
 };
+pub use help_model::{HELP_HISTORY_LIMIT, HelpBlockView, HelpHitView, HelpPanelEvent, HelpView};
+pub use help_panel::HelpPanel;
 pub use line_diff::{
     DiffLine, DiffLineKind, LineDiff, MAX_DIFF_LINES, MAX_LCS_CELLS, compute_line_diff,
 };

@@ -19,6 +19,7 @@ actions!(
         OpenMission,
         RunMission,
         StopRun,
+        OpenHelp,
     ]
 );
 
@@ -29,6 +30,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-o", OpenMission, None),
         KeyBinding::new("cmd-r", RunMission, None),
         KeyBinding::new("cmd-.", StopRun, None),
+        KeyBinding::new("f1", OpenHelp, None),
         KeyBinding::new("cmd-b", ToggleLeftPanel, None),
         KeyBinding::new("cmd-shift-a", ToggleAgentPanel, None),
         KeyBinding::new("cmd-j", ToggleMessagesPanel, None),
