@@ -82,6 +82,7 @@ fn state_with_selected(
         .collect();
     ProviderSettingsState {
         selected: provider,
+        in_use: Some(provider),
         entries,
     }
 }

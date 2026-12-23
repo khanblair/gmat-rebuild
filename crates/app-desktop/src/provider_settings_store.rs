@@ -174,7 +174,11 @@ pub fn load_state(storage: &ProviderStorage) -> ProviderSettingsState {
             }
         })
         .collect();
-    ProviderSettingsState { selected, entries }
+    ProviderSettingsState {
+        selected,
+        in_use: doc.selected.as_deref().and_then(kind_for_id),
+        entries,
+    }
 }
 
 /// Save one provider. Order: check the URL, read the file (refuse when it does not load),

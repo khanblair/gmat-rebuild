@@ -166,7 +166,10 @@ impl ProviderEntry {
 /// Complete view state for `ProviderSettings`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderSettingsState {
+    /// The provider whose fields the Settings screen shows.
     pub selected: ProviderKind,
+    /// The provider the agent uses: the one saved as selected. `None` when nothing is saved.
+    pub in_use: Option<ProviderKind>,
     pub entries: Vec<ProviderEntry>,
 }
 
@@ -174,6 +177,7 @@ impl Default for ProviderSettingsState {
     fn default() -> Self {
         Self {
             selected: ProviderKind::Claude,
+            in_use: None,
             entries: ProviderKind::ALL
                 .iter()
                 .copied()
@@ -198,6 +202,7 @@ impl ProviderSettingsState {
         }
         Self {
             selected: self.selected,
+            in_use: self.in_use,
             entries,
         }
     }

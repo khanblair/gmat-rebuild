@@ -6,7 +6,9 @@
 use gpui_kit::{Context, Window};
 
 use super::ProviderSettings;
-use crate::components::provider_settings_model::{ProviderEntry, ProviderSettingsState};
+use crate::components::provider_settings_model::{
+    ProviderEntry, ProviderKind, ProviderSettingsState,
+};
 
 impl ProviderSettings {
     /// Updates one provider's entry. The input fields keep what the user has typed.
@@ -38,6 +40,12 @@ impl ProviderSettings {
         if !typed {
             self.sync_selected_fields(window, cx);
         }
+        cx.notify();
+    }
+
+    /// Records the provider the agent uses, after it was saved.
+    pub fn set_in_use(&mut self, provider: ProviderKind, cx: &mut Context<Self>) {
+        self.state.in_use = Some(provider);
         cx.notify();
     }
 }

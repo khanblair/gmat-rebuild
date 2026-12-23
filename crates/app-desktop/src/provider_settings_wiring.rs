@@ -199,9 +199,12 @@ impl ProviderSettingsWiring {
         }
         match outcome.result {
             Ok(()) => {
+                // Only a save carries these, and a saved provider is the one the agent uses.
                 if let Some((model, base_url)) = outcome.saved {
                     entry.model = model;
                     entry.base_url = base_url;
+                    self.view
+                        .update(cx, |view, cx| view.set_in_use(provider, cx));
                 }
                 entry.status = outcome.ok_status;
             }
@@ -234,6 +237,7 @@ impl ProviderSettingsWiring {
             .collect();
         let state = ProviderSettingsState {
             selected: loaded.selected,
+            in_use: loaded.in_use,
             entries,
         };
         self.view
