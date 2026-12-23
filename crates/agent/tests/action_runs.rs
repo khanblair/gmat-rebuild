@@ -3,6 +3,8 @@
 //! The launcher is a fake, so no engine runs.
 
 mod scripted;
+#[path = "action_runs/time_limit.rs"]
+mod time_limit;
 
 use std::fs;
 use std::path::PathBuf;

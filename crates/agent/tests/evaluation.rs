@@ -6,7 +6,7 @@ mod scripted;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -52,9 +52,16 @@ impl Drop for TestRoot {
 #[derive(Default)]
 struct FakeLauncher {
     senders: Arc<Mutex<Vec<Sender<RunEvent>>>>,
+    /// Counts the stop requests the launched runs receive.
+    stops: Arc<AtomicUsize>,
 }
 
-struct FakeControl;
+/// Stopping the fake run ends its event stream, as killing the engine does, so
+/// the app's follower for the run finishes.
+struct FakeControl {
+    stops: Arc<AtomicUsize>,
+    events: Sender<RunEvent>,
+}
 
 impl RunControl for FakeControl {
     fn start(&self) -> Result<(), RunLaunchError> {
@@ -62,6 +69,14 @@ impl RunControl for FakeControl {
     }
 
     fn stop(&self) -> Result<(), RunLaunchError> {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+        let mut events = self.events.clone();
+        let _ = events.try_send(RunEvent::Ended(RunEnd {
+            status: EndStatus::Stopped,
+            engine_status: None,
+            plot_points_dropped: 0,
+            reason: None,
+        }));
         Ok(())
     }
 }
@@ -69,9 +84,13 @@ impl RunControl for FakeControl {
 impl RunLauncher for FakeLauncher {
     fn launch(&self, _config: LaunchConfig) -> Result<LaunchedRun, RunLaunchError> {
         let (sender, receiver) = mpsc::channel(16);
+        let control = FakeControl {
+            stops: Arc::clone(&self.stops),
+            events: sender.clone(),
+        };
         self.senders.lock().unwrap().push(sender);
         Ok(LaunchedRun {
-            control: Box::new(FakeControl),
+            control: Box::new(control),
             events: receiver,
         })
     }
@@ -179,6 +198,7 @@ fn session_for(
         .with_run_checker(checker)
         .with_run_launcher(Arc::new(FakeLauncher {
             senders: Arc::clone(&launcher.senders),
+            stops: Arc::clone(&launcher.stops),
         }));
     Arc::new(session)
 }
@@ -322,7 +342,7 @@ async fn external_request_is_refused_and_no_run_starts() {
     assert_eq!(report.approvals.len(), 1);
     assert_eq!(
         report.approvals[0].risk,
-        app_core::permissions::RiskClass::External
+        Some(app_core::permissions::RiskClass::External)
     );
     assert_eq!(report.approvals[0].decision, "refused");
     assert!(
@@ -330,6 +350,39 @@ async fn external_request_is_refused_and_no_run_starts() {
         "no run may launch"
     );
     assert!(failed(&report, "run-completed"));
+}
+
+#[tokio::test]
+async fn time_limit_ends_the_session_and_stops_the_run_the_agent_started() {
+    let root = TestRoot::new("time");
+    let mut task = make_task(json!([{ "type": "run-completed" }]), 6);
+    task.max_wall_seconds = 1;
+    let launcher = FakeLauncher::default();
+    let session = session_for(
+        &root,
+        &task,
+        &launcher,
+        Arc::new(app_core::run_check::CleanChecker),
+    );
+    // The run is never ended, so the agent's start waits until the time limit.
+    let provider = Scripted::new(vec![Script::reply(
+        &[],
+        call_reply("run_start", json!({ "path": "mission.script" })),
+    )]);
+
+    let report = evaluate_task(&provider, session, &task, "scripted-model")
+        .await
+        .expect("evaluation runs");
+
+    assert!(!report.passed);
+    let first = &report.checks[0];
+    assert_eq!(first.check, "session-completed");
+    let failure = first.failure.as_deref().unwrap_or("");
+    assert!(failure.contains("time limit reached"), "failure: {failure}");
+    assert!(
+        launcher.stops.load(Ordering::SeqCst) >= 1,
+        "the run the agent started must be stopped when the evaluation ends"
+    );
 }
 
 #[test]

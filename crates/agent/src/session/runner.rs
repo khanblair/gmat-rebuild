@@ -74,6 +74,7 @@ pub async fn run_session(
 
 impl Session<'_> {
     async fn run(mut self) -> SessionOutcome {
+        self.sync_limit();
         let defs = self.tools.definitions();
         let reason = loop {
             if let Some(reason) = self.interruption() {
@@ -111,6 +112,18 @@ impl Session<'_> {
 
     fn active_elapsed(&self) -> Duration {
         self.started.elapsed().saturating_sub(self.paused)
+    }
+
+    /// Publishes the instant the time limit runs out on the stop handle, so
+    /// a tool that waits (a run wait) can end when the session does. The
+    /// instant is `started + max_wall_time + paused`, the same rule as
+    /// `active_elapsed`.
+    pub(super) fn sync_limit(&self) {
+        let at = self
+            .config
+            .max_wall_time
+            .map(|max| self.started + max + self.paused);
+        self.link.stop.set_limit_at(at);
     }
 
     /// A stop or a limit that is already reached.
@@ -163,9 +176,11 @@ impl Session<'_> {
                 return Some(reason);
             }
         };
-        self.tokens = self
-            .tokens
-            .saturating_add(reply.usage.map_or(0, |usage| usage.total_tokens));
+        let used = match &reply.usage {
+            Some(usage) => usage.total_tokens,
+            None => self.estimate_tokens(&reply),
+        };
+        self.tokens = self.tokens.saturating_add(used);
         let calls = reply.tool_calls.clone();
         self.messages.push(Message::Assistant {
             text: reply.text,
@@ -177,6 +192,20 @@ impl Session<'_> {
         }
         self.run_tool_calls(&calls).await;
         None
+    }
+
+    /// Tokens for a reply that reported no usage: the bytes of the messages
+    /// sent and of the reply, at about four bytes per token, rounded up. Call
+    /// it before the reply is added to the history.
+    fn estimate_tokens(&self, reply: &Reply) -> u64 {
+        let sent = serde_json::to_string(&self.messages).map_or(0, |json| json.len());
+        let received = reply.text.len()
+            + reply
+                .tool_calls
+                .iter()
+                .map(|call| call.name.len() + call.arguments.to_string().len())
+                .sum::<usize>();
+        ((sent + received) as u64).div_ceil(4)
     }
 
     fn keep_partial_text(&mut self, partial: String) {

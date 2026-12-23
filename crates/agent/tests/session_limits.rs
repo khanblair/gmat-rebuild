@@ -127,7 +127,9 @@ async fn token_limit_skips_the_calls_of_the_reply_that_went_over() {
 }
 
 #[tokio::test]
-async fn token_limit_cannot_fire_when_the_provider_reports_no_usage() {
+async fn token_limit_fires_when_the_provider_reports_no_usage() {
+    // A reply with no usage is estimated from its size. Any reply is more than
+    // one token, so the limit ends the session before the call runs.
     let provider = Scripted::new(vec![
         Script::reply(&[], tool_reply(&["c1"])),
         Script::reply(&[], tool_reply(&["c2"])),
@@ -140,8 +142,12 @@ async fn token_limit_cannot_fire_when_the_provider_reports_no_usage() {
     let (link, _rx) = link();
     let out = run_session(&provider, &TestTools::default(), user(), &config, &link).await;
 
-    assert_eq!(out.reason, EndReason::Done);
-    assert_eq!(out.executed_call_ids, ["c1", "c2"]);
+    assert_eq!(out.reason, EndReason::Limit(Limit::Tokens(1)));
+    assert!(
+        out.executed_call_ids.is_empty(),
+        "{:?}",
+        out.executed_call_ids
+    );
 }
 
 #[tokio::test]

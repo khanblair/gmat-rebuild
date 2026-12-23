@@ -92,6 +92,43 @@ fn link() -> (SessionLink, mpsc::UnboundedReceiver<SessionEvent>) {
 }
 
 #[tokio::test]
+async fn reply_without_usage_counts_toward_the_token_limit() {
+    // 400 bytes of reply text estimate to about 100 tokens, over the 50 limit,
+    // so the session ends after the first reply and never asks for a second.
+    let long = "a".repeat(400);
+    // The reply has a tool call, so the loop goes on to the limit check.
+    let first = Reply {
+        text: long,
+        ..reply_calls(&["c1"])
+    };
+    let provider = Scripted {
+        steps: Mutex::new(VecDeque::from([first, reply_text("unused")])),
+    };
+    let config = SessionConfig {
+        max_turns: 10,
+        max_retries: 0,
+        base_backoff: std::time::Duration::from_millis(1),
+        max_wall_time: None,
+        max_total_tokens: Some(50),
+        max_tool_calls: 50,
+    };
+    let (link, _rx) = link();
+    let tools = CountingTools::default();
+    let outcome = run_session(
+        &provider,
+        &tools,
+        vec![Message::User("hi".into())],
+        &config,
+        &link,
+    )
+    .await;
+    assert_eq!(outcome.reason, EndReason::Limit(Limit::Tokens(50)));
+    assert_eq!(outcome.turns, 1);
+    assert!(outcome.messages.len() >= 2, "history must keep the reply");
+    assert!(outcome.tokens >= 50, "tokens counted: {}", outcome.tokens);
+}
+
+#[tokio::test]
 async fn tool_call_limit_stops_extra_calls_and_keeps_history_valid() {
     let provider = Scripted {
         steps: Mutex::new(VecDeque::from(vec![reply_calls(&["a", "b", "c"])])),
