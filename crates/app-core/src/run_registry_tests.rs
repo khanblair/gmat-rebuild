@@ -149,6 +149,7 @@ fn registry(store: Arc<RunStore>, launcher: FakeLauncher) -> RunRegistry<FakeLau
         store,
         Some(PathBuf::from("host")),
         Some(PathBuf::from("engine")),
+        None,
         launcher,
     )
 }
@@ -235,7 +236,7 @@ fn changed_script_and_include_fail_before_folder_creation() {
 fn missing_paths_and_slot_cap_are_enforced_and_dropped_slots_release() {
     let (_dir, store) = workspace("slots", "BeginMissionSequence;\n");
     let (launcher, _runs) = FakeLauncher::new();
-    let missing_paths = RunRegistry::with_launcher(Arc::clone(&store), None, None, launcher);
+    let missing_paths = RunRegistry::with_launcher(Arc::clone(&store), None, None, None, launcher);
     assert!(matches!(
         missing_paths.start(missing_paths.inspect("mission.script").unwrap()),
         Err(RunRegistryError::MissingEnginePaths)
@@ -349,6 +350,7 @@ fn missing_engine_paths_create_no_run_folder() {
     let registry = RunRegistry::with_launcher(
         Arc::clone(&store),
         Some(PathBuf::from("host")),
+        None,
         None,
         launcher,
     );

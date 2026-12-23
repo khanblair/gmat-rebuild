@@ -30,6 +30,7 @@ use crate::action_user_write::{
     approve_write, parse_user_args, run_user_mission_new, run_user_script_edit, user_write_failed,
 };
 use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, AuditResult};
+use crate::gmat_install::data_dir_of;
 use crate::permission_rules::PermissionRules;
 use crate::permissions::{Decision, PermissionMode, RiskClass, SessionAllowances};
 use crate::run_check::{EngineRunChecker, RunChecker};
@@ -56,6 +57,8 @@ pub struct ActionSession {
     launcher: Arc<dyn RunLauncher>,
     checker: Arc<dyn RunChecker>,
     pub(crate) engine: Option<(PathBuf, PathBuf)>,
+    /// The GMAT install folder set by `with_gmat_install`.
+    pub(crate) gmat_install: Option<PathBuf>,
     pub(crate) workspace: PathBuf,
     pub(crate) catalog: std::sync::OnceLock<Arc<crate::engine_catalog::EngineCatalog>>,
 }
@@ -88,7 +91,14 @@ impl ActionSession {
                 audit,
             })),
             runs: RunHandles::new(
-                RunRegistry::with_launcher(Arc::clone(&store), None, None, Arc::clone(&launcher)),
+                RunRegistry::with_launcher(
+                    Arc::clone(&store),
+                    None,
+                    None,
+                    None,
+                    Arc::clone(&launcher),
+                ),
+                None,
                 None,
                 Arc::clone(&checker),
             ),
@@ -96,6 +106,7 @@ impl ActionSession {
             launcher,
             checker,
             engine: None,
+            gmat_install: None,
         };
         session.rebuild_runs();
         Ok(session)
@@ -111,6 +122,16 @@ impl ActionSession {
         engine_dir: impl Into<PathBuf>,
     ) -> Self {
         self.engine = Some((host_binary.into(), engine_dir.into()));
+        self.catalog = std::sync::OnceLock::new();
+        self.rebuild_runs();
+        self
+    }
+
+    /// Sets the GMAT install folder (the one that holds `data`, `samples` and `docs`).
+    /// Every engine host launch then gets `<install>/data` as its data folder, and the help
+    /// pages come from `<install>/docs/help/html`. Same timing rule as `with_engine_paths`.
+    pub fn with_gmat_install(mut self, install: impl Into<PathBuf>) -> Self {
+        self.gmat_install = Some(install.into());
         self.catalog = std::sync::OnceLock::new();
         self.rebuild_runs();
         self
@@ -138,14 +159,17 @@ impl ActionSession {
             Some((host, dir)) => (Some(host.clone()), Some(dir.clone())),
             None => (None, None),
         };
+        let data_dir = data_dir_of(self.gmat_install.as_deref());
         self.runs.replace(
             RunRegistry::with_launcher(
                 Arc::clone(&self.store),
                 host,
                 dir,
+                data_dir,
                 Arc::clone(&self.launcher),
             ),
             self.engine.clone(),
+            self.gmat_install.clone(),
             Arc::clone(&self.checker),
         );
     }

@@ -50,11 +50,11 @@ pub struct HelpSearchOutput {
 }
 
 impl ActionSession {
-    /// The help pages of the engine folder, or None when no engine paths are set.
+    /// The help pages: the install's `docs/help/html` when it exists, else the engine
+    /// folder's pages. None when there is neither.
     pub fn help_library(&self) -> Option<HelpLibrary> {
-        self.engine
-            .as_ref()
-            .map(|(_, engine_dir)| HelpLibrary::from_engine_dir(engine_dir))
+        let engine_dir = self.engine.as_ref().map(|(_, dir)| dir.as_path());
+        crate::gmat_install::help_library(self.gmat_install.as_deref(), engine_dir)
     }
 }
 

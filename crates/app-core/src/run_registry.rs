@@ -8,6 +8,7 @@ use engine_client::{LaunchConfig, RunEvent, SummaryError};
 use futures::channel::mpsc::Receiver;
 use thiserror::Error;
 
+use crate::gmat_install::with_data_dir;
 use crate::run_log::RunMessages;
 use crate::run_plots::{PlotPointsRead, RunPlotList};
 use crate::run_progress::RunProgress;
@@ -116,7 +117,7 @@ impl RunRegistry<EngineRunLauncher> {
         host_binary: Option<PathBuf>,
         engine_dir: Option<PathBuf>,
     ) -> Self {
-        Self::with_launcher(store, host_binary, engine_dir, EngineRunLauncher)
+        Self::with_launcher(store, host_binary, engine_dir, None, EngineRunLauncher)
     }
 }
 
@@ -124,14 +125,22 @@ impl<L> RunRegistry<L>
 where
     L: RunLauncher + 'static,
 {
-    /// Builds a registry with an injected launcher.
+    /// Builds a registry with an injected launcher. `data_dir` is the GMAT data folder of
+    /// the user's install, passed to every host launch; None keeps the engine's own data.
     pub fn with_launcher(
         store: Arc<RunStore>,
         host_binary: Option<PathBuf>,
         engine_dir: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
         launcher: L,
     ) -> Self {
-        let inner = Arc::new(RegistryInner::new(store, host_binary, engine_dir, launcher));
+        let inner = Arc::new(RegistryInner::new(
+            store,
+            host_binary,
+            engine_dir,
+            data_dir,
+            launcher,
+        ));
         Self {
             owner: Arc::new(RegistryOwner { inner }),
         }
@@ -225,6 +234,7 @@ where
             true,
         )
         .with_keep_alive_after_end(KEPT_HOST_IDLE);
+        let config = with_data_dir(config, self.inner().data_dir.as_deref());
         let launched = match self.inner().launcher.launch(config) {
             Ok(launched) => launched,
             Err(source) => {

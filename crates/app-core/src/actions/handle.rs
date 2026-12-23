@@ -42,11 +42,13 @@ impl ActionHandle {
         run_status(&self.runs, run_id)
     }
 
-    /// The help pages of the engine folder, or None when no engine paths are set.
+    /// The help pages: the install's `docs/help/html` when it exists, else the engine
+    /// folder's pages. None when there is neither.
     fn help_library(&self) -> Option<HelpLibrary> {
-        self.runs
-            .engine()
-            .map(|(_, engine_dir)| HelpLibrary::from_engine_dir(&engine_dir))
+        let engine = self.runs.engine();
+        let engine_dir = engine.as_ref().map(|(_, dir)| dir.as_path());
+        let install = self.runs.install();
+        crate::gmat_install::help_library(install.as_deref(), engine_dir)
     }
 
     /// Checks a run start with the session lock released, then takes the lock

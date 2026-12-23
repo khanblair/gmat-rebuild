@@ -12,6 +12,7 @@ use crate::action_dispatch::{AuditCtx, SessionState};
 use crate::action_types::{ActionError, ActionOutput, ParsedArgs};
 use crate::actions::ActionSession;
 use crate::audit::{Actor, AuditEvent, AuditLog, AuditResult};
+use crate::gmat_install::{data_dir_of, with_data_dir};
 use crate::permissions::Decision;
 use crate::python_setup::EngineFiles;
 use crate::run_check::{
@@ -31,6 +32,8 @@ pub(crate) type EnginePaths = (PathBuf, PathBuf);
 struct RunConfig {
     registry: SessionRegistry,
     engine: Option<EnginePaths>,
+    /// The GMAT install folder, for the pre-run check's data folder and the help pages.
+    install: Option<PathBuf>,
     checker: Arc<dyn RunChecker>,
 }
 
@@ -55,12 +58,14 @@ impl RunHandles {
     pub(crate) fn new(
         registry: SessionRegistry,
         engine: Option<EnginePaths>,
+        install: Option<PathBuf>,
         checker: Arc<dyn RunChecker>,
     ) -> Self {
         Self {
             config: Arc::new(Mutex::new(RunConfig {
                 registry,
                 engine,
+                install,
                 checker,
             })),
             started: Arc::new(Mutex::new(Vec::new())),
@@ -90,11 +95,13 @@ impl RunHandles {
         &self,
         registry: SessionRegistry,
         engine: Option<EnginePaths>,
+        install: Option<PathBuf>,
         checker: Arc<dyn RunChecker>,
     ) {
         let old = {
             let mut config = lock_config(&self.config);
             config.engine = engine;
+            config.install = install;
             config.checker = checker;
             std::mem::replace(&mut config.registry, registry)
         };
@@ -108,6 +115,10 @@ impl RunHandles {
 
     pub(crate) fn engine(&self) -> Option<EnginePaths> {
         lock_config(&self.config).engine.clone()
+    }
+
+    pub(crate) fn install(&self) -> Option<PathBuf> {
+        lock_config(&self.config).install.clone()
     }
 
     pub(crate) fn checker(&self) -> Arc<dyn RunChecker> {
@@ -161,12 +172,15 @@ pub(crate) fn check_start(
         source,
     })?;
     let engine = EngineFiles::new(&engine_dir);
-    let config = LaunchConfig::new(
-        host_binary,
-        engine_dir,
-        inspection.resolved_mission().to_path_buf(),
-        out.path().to_path_buf(),
-        true,
+    let config = with_data_dir(
+        LaunchConfig::new(
+            host_binary,
+            engine_dir,
+            inspection.resolved_mission().to_path_buf(),
+            out.path().to_path_buf(),
+            true,
+        ),
+        data_dir_of(runs.install().as_deref()).as_deref(),
     );
     let outcome = runs.checker().check(config, CHECK_TIME_LIMIT);
     let scope = CheckScope::new(workspace, out.path(), &inspection);

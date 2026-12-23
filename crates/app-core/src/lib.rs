@@ -35,6 +35,7 @@ mod audit_rotation;
 mod dir_handle;
 pub mod engine_catalog;
 pub mod function_signature;
+mod gmat_install;
 mod help_html;
 mod help_library;
 mod help_topics;

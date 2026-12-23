@@ -34,6 +34,8 @@ pub(crate) struct RegistryInner<L> {
     pub(crate) launcher: L,
     pub(crate) host_binary: Option<PathBuf>,
     pub(crate) engine_dir: Option<PathBuf>,
+    /// The GMAT data folder of the install, given to every host launch.
+    pub(crate) data_dir: Option<PathBuf>,
     slots: Mutex<usize>,
     pub(crate) live: Mutex<HashMap<String, Arc<LiveRun>>>,
     /// Trackers of the newest ended runs, oldest first, for their messages.
@@ -49,6 +51,7 @@ impl<L> RegistryInner<L> {
         store: Arc<RunStore>,
         host_binary: Option<PathBuf>,
         engine_dir: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
         launcher: L,
     ) -> Self {
         Self {
@@ -56,6 +59,7 @@ impl<L> RegistryInner<L> {
             launcher,
             host_binary,
             engine_dir,
+            data_dir,
             slots: Mutex::new(0),
             live: Mutex::new(HashMap::new()),
             kept: Mutex::new(VecDeque::new()),

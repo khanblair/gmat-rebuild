@@ -3,7 +3,7 @@
 //! folder, which is made through folder handles and emptied after each call.
 
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use engine_client::LaunchConfig;
@@ -12,6 +12,7 @@ use crate::action_types::RESERVED_DIR;
 use crate::actions::ActionSession;
 use crate::dir_handle::Root;
 use crate::engine_catalog::{Catalog, CatalogError, EngineCatalog};
+use crate::gmat_install::{data_dir_of, with_data_dir};
 
 /// The folder under the reserved folder that the describe host writes into.
 const DESCRIBE_DIR: &str = "describe";
@@ -39,7 +40,8 @@ impl ActionSession {
         };
         let describe = self.workspace.join(RESERVED_DIR).join(DESCRIBE_DIR);
         let catalog = self.catalog.get_or_init(|| {
-            let config = LaunchConfig::new(host, dir, mission.to_path_buf(), describe, true);
+            let config =
+                describe_config(host, dir, mission, describe, self.gmat_install.as_deref());
             Arc::new(EngineCatalog::engine(Some(config)))
         });
         make_describe_folder(&self.workspace).map_err(CatalogError::Folder)?;
@@ -47,6 +49,18 @@ impl ActionSession {
         empty_describe_folder(&self.workspace);
         answer
     }
+}
+
+/// The launch config of the describe host. With an install, the host gets its data folder.
+fn describe_config(
+    host: PathBuf,
+    engine_dir: PathBuf,
+    mission: &Path,
+    describe: PathBuf,
+    install: Option<&Path>,
+) -> LaunchConfig {
+    let config = LaunchConfig::new(host, engine_dir, mission.to_path_buf(), describe, true);
+    with_data_dir(config, data_dir_of(install).as_deref())
 }
 
 /// The folder parts below the workspace root.
@@ -76,5 +90,27 @@ fn empty_describe_folder(workspace: &Path) {
     };
     for (name, _) in entries {
         let _ = folder.remove(&name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(install: Option<&Path>) -> LaunchConfig {
+        describe_config(
+            PathBuf::from("host"),
+            PathBuf::from("engine"),
+            Path::new("mission.script"),
+            PathBuf::from("describe"),
+            install,
+        )
+    }
+
+    #[test]
+    fn describe_host_gets_the_install_data_folder_only_with_an_install() {
+        let with = config(Some(Path::new("/gmat")));
+        assert_eq!(with.data_dir, Some(PathBuf::from("/gmat/data")));
+        assert_eq!(config(None).data_dir, None);
     }
 }
