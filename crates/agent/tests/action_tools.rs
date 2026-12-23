@@ -326,10 +326,12 @@ fn definitions_come_from_the_action_table() {
         .into_iter()
         .map(|def| def.name)
         .collect();
-    let expected: Vec<String> = app_core::actions::list_actions()
+    let mut expected: Vec<String> = app_core::actions::list_actions()
         .into_iter()
         .map(|spec| spec.tool_name.to_string())
         .collect();
+    // The ask tool is not an action. ActionTools adds it after the action table.
+    expected.push(agent::ASK_USER_TOOL.to_string());
     assert_eq!(names, expected);
     assert!(names.iter().any(|name| name == "run_start"));
 }

@@ -7,6 +7,8 @@ mod approval;
 mod approval_desk;
 mod evaluation;
 mod evaluation_checks;
+mod evaluation_run;
+mod question;
 mod session;
 
 use std::time::Duration;
@@ -19,12 +21,15 @@ use providers::{
 use thiserror::Error;
 
 pub use action_tools::{ActionTools, DEFAULT_RUN_POLL, DEFAULT_RUN_WAIT};
-pub use approval::{ApprovalDecision, CallStart, PendingCall};
+pub use approval::{ApprovalDecision, CallStart, PendingCall, PendingQuestion};
 pub use approval_desk::{ApprovalDesk, ApprovedAction};
 pub use evaluation::{
     ApprovalRecord, CheckDefinition, CheckReport, EvaluationError, EvaluationReport,
     EvaluationWorkspace, StartingFile, TaskDefinition, TaskReport, evaluate_task,
     prepare_workspace,
+};
+pub use question::{
+    ASK_USER_TOOL, AskAnswer, AskOption, AskRequest, QuestionDesk, ask_user_definition,
 };
 pub use session::{
     DEFAULT_SYSTEM_PROMPT, EndReason, Limit, SessionConfig, SessionEvent, SessionLink,

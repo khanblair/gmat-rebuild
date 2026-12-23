@@ -4,7 +4,7 @@ use std::fmt;
 
 use futures::future::BoxFuture;
 
-use crate::ToolError;
+use crate::{AskAnswer, AskRequest, ToolError};
 
 /// What was decided about a call that needed approval.
 ///
@@ -40,10 +40,21 @@ pub struct PendingCall<'a> {
     pub decision: BoxFuture<'a, ApprovalDecision<'a>>,
 }
 
+/// A question the agent asks the user. It is not an approval: its answer is
+/// conversation text only.
+pub struct PendingQuestion<'a> {
+    /// The checked question, shown in the chat.
+    pub request: AskRequest,
+    /// Resolves with the user's answer, or `None` when the wait ends with no answer.
+    pub answer: BoxFuture<'a, Option<AskAnswer>>,
+}
+
 /// How a tool call begins.
 pub enum CallStart<'a> {
     /// No approval needed. The future runs the action.
     Run(BoxFuture<'a, Result<String, ToolError>>),
     /// The action needs approval first.
     Pending(PendingCall<'a>),
+    /// The agent asks the user a question and waits for the answer.
+    Question(PendingQuestion<'a>),
 }

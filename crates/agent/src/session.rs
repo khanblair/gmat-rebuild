@@ -4,11 +4,13 @@ mod runner;
 mod tool_phase;
 
 use std::fmt;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use providers::Message;
 use serde_json::Value;
+
+use crate::AskRequest;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
@@ -77,6 +79,8 @@ pub enum SessionState {
     Idle,
     Streaming,
     AwaitingApproval,
+    /// Waiting for the user to answer a question from the agent.
+    AwaitingAnswer,
     RunningTool,
     Ended(EndReason),
 }
@@ -97,6 +101,11 @@ pub enum SessionEvent {
         call_id: String,
         request_id: String,
     },
+    /// The agent asks the user a question. The answer comes back on `QuestionDesk`.
+    QuestionAsked {
+        call_id: String,
+        request: AskRequest,
+    },
     ToolFinished {
         id: String,
         name: String,
@@ -115,8 +124,9 @@ pub struct SessionConfig {
     pub base_backoff: Duration,
     /// Time waiting for an approval does not count. `None` means no limit.
     pub max_wall_time: Option<Duration>,
-    /// Counted from the usage the provider reports. A provider that reports
-    /// none never reaches it. `None` means no limit.
+    /// Counted from the usage the provider reports. A reply that reports none
+    /// is estimated from its size, at about four bytes per token. `None` means
+    /// no limit.
     pub max_total_tokens: Option<u64>,
     /// Tool calls one session may run, over all replies. A call past the limit does not run
     /// and gets an error result, and the session ends with `Limit::ToolCalls`.
@@ -139,10 +149,12 @@ impl Default for SessionConfig {
 #[cfg(test)]
 mod tests;
 
-/// Cloneable handle that asks a session to stop.
+/// Cloneable handle that asks a session to stop. It also tells the tools when
+/// the session's time limit runs out, so a tool that waits can end in time.
 #[derive(Debug, Clone)]
 pub struct StopHandle {
     flag: Arc<watch::Sender<bool>>,
+    limit_at: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Default for StopHandle {
@@ -155,7 +167,20 @@ impl StopHandle {
     pub fn new() -> Self {
         Self {
             flag: Arc::new(watch::Sender::new(false)),
+            limit_at: Arc::new(Mutex::new(None)),
         }
+    }
+
+    /// When the session's time limit runs out, or `None` when it has no
+    /// limit. Time spent waiting for approval moves this later, as it does
+    /// for the session.
+    pub fn limit_at(&self) -> Option<Instant> {
+        *self.limit_at.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Set by the session as it runs.
+    pub(crate) fn set_limit_at(&self, at: Option<Instant>) {
+        *self.limit_at.lock().unwrap_or_else(PoisonError::into_inner) = at;
     }
 
     /// Ask the session to stop. Stopping twice does nothing more.

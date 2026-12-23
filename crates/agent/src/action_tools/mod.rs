@@ -17,7 +17,13 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use crate::approval_desk::{Answer, ApprovedAction};
-use crate::{ApprovalDecision, ApprovalDesk, CallStart, PendingCall, StopHandle, ToolError, Tools};
+use crate::question::{
+    ASK_USER_TOOL, NO_USER_MESSAGE, answer_content, ask_user_definition, parse_ask,
+};
+use crate::{
+    ApprovalDecision, ApprovalDesk, CallStart, PendingCall, PendingQuestion, QuestionDesk,
+    StopHandle, ToolError, Tools,
+};
 use format::{error_text, output_text};
 
 /// Longest time a `run.start` call waits for its run to end.
@@ -37,6 +43,8 @@ pub struct ActionTools {
     run_wait: Duration,
     run_poll: Duration,
     started: Mutex<Vec<String>>,
+    /// Where `ask_user` waits for the answer. Without one, no user can answer.
+    questions: Option<QuestionDesk>,
 }
 
 impl ActionTools {
@@ -48,7 +56,14 @@ impl ActionTools {
             run_wait: DEFAULT_RUN_WAIT,
             run_poll: DEFAULT_RUN_POLL,
             started: Mutex::new(Vec::new()),
+            questions: None,
         }
+    }
+
+    /// Lets `ask_user` wait for the user's answer on this desk.
+    pub fn with_questions(mut self, questions: QuestionDesk) -> Self {
+        self.questions = Some(questions);
+        self
     }
 
     /// Changes how long a start waits for its run, and how often it polls.
@@ -88,6 +103,9 @@ impl ActionTools {
     }
 
     async fn start<'a>(&'a self, call: &'a ToolCall) -> CallStart<'a> {
+        if call.name == ASK_USER_TOOL {
+            return self.start_question(call);
+        }
         match self.invoke(&call.name, call.arguments.clone()).await {
             Err(err) => CallStart::Run(Box::pin(async move { Err(err) })),
             Ok(CallOutcome::Completed { output }) => CallStart::Run(Box::pin(self.finish(output))),
@@ -101,6 +119,24 @@ impl ActionTools {
                 })
             }
         }
+    }
+
+    /// Checks the question and registers its wait before the session shows it.
+    /// The answer is conversation text, so no approval is involved.
+    fn start_question<'a>(&'a self, call: &'a ToolCall) -> CallStart<'a> {
+        let request = match parse_ask(&call.arguments) {
+            Ok(request) => request,
+            Err(err) => return CallStart::Run(Box::pin(async move { Err(err) })),
+        };
+        let Some(desk) = self.questions.as_ref() else {
+            let no_user = ToolError::new(NO_USER_MESSAGE);
+            return CallStart::Run(Box::pin(async move { Err(no_user) }));
+        };
+        let reply = desk.wait_for(&call.id, &request);
+        CallStart::Question(PendingQuestion {
+            request,
+            answer: Box::pin(async move { reply.await.ok() }),
+        })
     }
 
     async fn decide<'a>(&'a self, answer: oneshot::Receiver<Answer>) -> ApprovalDecision<'a> {
@@ -136,7 +172,8 @@ impl ActionTools {
 
 impl Tools for ActionTools {
     fn definitions(&self) -> Vec<ToolDef> {
-        self.handle
+        let mut defs: Vec<ToolDef> = self
+            .handle
             .list_actions()
             .into_iter()
             .map(|spec| ToolDef {
@@ -144,7 +181,9 @@ impl Tools for ActionTools {
                 description: spec.description.to_string(),
                 schema: spec.input_schema,
             })
-            .collect()
+            .collect();
+        defs.push(ask_user_definition());
+        defs
     }
 
     /// Runs a call to the end, waiting for an answer if it needs approval.
@@ -156,6 +195,10 @@ impl Tools for ActionTools {
                     ApprovalDecision::Approved(action) => action.await,
                     ApprovalDecision::Rejected(err) | ApprovalDecision::Cancelled(err) => Err(err),
                 },
+                CallStart::Question(question) => {
+                    let PendingQuestion { request, answer } = question;
+                    Ok(answer_content(&request, answer.await))
+                }
             }
         })
     }

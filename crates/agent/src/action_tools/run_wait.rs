@@ -34,12 +34,15 @@ impl RunView {
 }
 
 impl ActionTools {
-    /// Poll `run.status` until the run ends, the user stops the turn or the
-    /// time limit passes. The answer carries the run id. A failed status check
-    /// is an error that also names the run. The run is not stopped here; the
-    /// app stops the runs of a stopped turn.
+    /// Poll `run.status` until the run ends, the user stops the turn, the wait
+    /// limit passes or the session's time limit passes. The answer carries the
+    /// run id and why the wait ended. A failed status check is an error that
+    /// also names the run. The run is not stopped here; the app stops the runs
+    /// of a stopped turn.
     pub(super) async fn wait_for_run(&self, run_id: &str) -> Result<String, ToolError> {
         let deadline = Instant::now() + self.run_wait;
+        let session_end = self.stop.limit_at().map(Instant::from_std);
+        let end = session_end.map_or(deadline, |at| at.min(deadline));
         loop {
             let finished = match self.peek_live(run_id).await {
                 // The audited status read below reports the failure with the run id.
@@ -47,6 +50,9 @@ impl ActionTools {
                 Some(false) => Some("ended"),
                 Some(true) if self.stop.is_stopped() => Some("stopped"),
                 Some(true) if Instant::now() >= deadline => Some("timed-out"),
+                Some(true) if session_end.is_some_and(|at| Instant::now() >= at) => {
+                    Some("time-limit")
+                }
                 Some(true) => None,
             };
             if let Some(wait) = finished {
@@ -54,7 +60,7 @@ impl ActionTools {
                 let view = self.run_view(run_id).await?;
                 return Ok(view.summary(run_id, wait));
             }
-            self.pause(deadline).await;
+            self.pause(end).await;
         }
     }
 

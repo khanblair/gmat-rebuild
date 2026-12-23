@@ -6,7 +6,8 @@ use providers::{Message, ToolCall, ToolResult};
 
 use super::runner::Session;
 use super::{EndReason, Limit, SessionEvent, SessionState};
-use crate::{ApprovalDecision, CallStart, PendingCall, ToolError};
+use crate::question::answer_content;
+use crate::{ApprovalDecision, CallStart, PendingCall, PendingQuestion, ToolError};
 
 /// What came of one call.
 struct CallEnd {
@@ -68,6 +69,37 @@ impl Session<'_> {
                 finished(call, action.await)
             }
             CallStart::Pending(pending) => self.wait_for_decision(call, pending).await,
+            CallStart::Question(question) => self.wait_for_answer(call, question).await,
+        }
+    }
+
+    /// Waits for the user's answer to a question. The wait is paused time, as an approval
+    /// wait is. A stop ends it with no answer, and the result says so.
+    async fn wait_for_answer(&mut self, call: &ToolCall, pending: PendingQuestion<'_>) -> CallEnd {
+        let PendingQuestion { request, answer } = pending;
+        self.set_state(SessionState::AwaitingAnswer);
+        self.emit(SessionEvent::QuestionAsked {
+            call_id: call.id.clone(),
+            request: request.clone(),
+        });
+        let waiting_since = Instant::now();
+        let reply = tokio::select! {
+            biased;
+            () = self.link.stop.stopped() => None,
+            answered = answer => answered,
+        };
+        self.paused += waiting_since.elapsed();
+        self.sync_limit();
+        self.set_state(SessionState::RunningTool);
+        CallEnd {
+            result: ToolResult {
+                call_id: call.id.clone(),
+                tool_name: call.name.clone(),
+                content: answer_content(&request, reply),
+                is_error: false,
+            },
+            // A question is not an action. Its answer is never re-run.
+            executed: false,
         }
     }
 
@@ -84,6 +116,7 @@ impl Session<'_> {
             decided = pending.decision => Some(decided),
         };
         self.paused += waiting_since.elapsed();
+        self.sync_limit();
         match decision {
             Some(ApprovalDecision::Approved(action)) => {
                 self.set_state(SessionState::RunningTool);
