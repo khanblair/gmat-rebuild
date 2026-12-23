@@ -45,7 +45,7 @@ Status: designed, not built. Anything marked "confirm in P0" rests on research, 
 | Run host, one per run | Execute one run and stream data | Not restarted; the run ends `run-error` |
 | MCP bridge, started by an MCP client | Pass stdio to the app's socket | Client restarts it |
 
-GMAT holds one engine state per process, so each host does one thing at a time. Separate run hosts keep crashes contained and allow parallel runs.
+GMAT holds one engine state per process, so each host does one thing at a time. Separate run hosts keep crashes contained and allow parallel runs. After a run ends, its host stays open for command summaries (`results.command_summary`): only the newest one, for 10 idle minutes at most; a new run, a mission switch or quitting closes it.
 
 ## Modules and ownership
 
@@ -153,7 +153,7 @@ Actions are named `group.verb`. Types are defined once in `app-core` (actions, e
 | `resource` | list, get, add, set, rename, remove |
 | `sequence` | list, insert, set, move, remove |
 | `run` | start, pause, resume, stop, status, list |
-| `results` | list, read |
+| `results` | list, read, progress, command_summary |
 | `view` | open, arrange, snapshot |
 | `help` | search |
 | `session` | ask_user |

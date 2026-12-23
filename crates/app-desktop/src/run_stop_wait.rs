@@ -316,11 +316,16 @@ pub(crate) async fn drop_session_bounded(session: Arc<ActionSession>, bg: &Backg
     }
 }
 
-/// Drops `session` on a dedicated OS thread without waiting.
+/// Closes the session's kept run host, then drops `session`, on a dedicated OS thread without
+/// waiting. The close comes first, so the host closes even when an agent or MCP handle still
+/// holds the session's registry.
 pub(crate) fn drop_session_detached(session: Arc<ActionSession>) {
     let _ = thread::Builder::new()
         .name("session-drop".to_owned())
-        .spawn(move || drop(session));
+        .spawn(move || {
+            session.close_kept_run_host();
+            drop(session);
+        });
 }
 
 pub(crate) fn run_start_blocking(
@@ -346,3 +351,7 @@ fn lock_slot<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
+
+#[cfg(test)]
+#[path = "run_stop_wait_tests.rs"]
+mod tests;
