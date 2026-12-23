@@ -46,6 +46,8 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `render_progress` | Solver iterations of the current run, above the messages (a function in `app-desktop`) | progress view | filled, failed-status | P4 | building |
 | `HelpPanel` | GMAT help page or search results, in an overlay opened from the toolbar, F1, or a resource or command panel | view state | loading, page, results, empty, not-installed, unknown-page, failed | P3 | building |
 | `ReportViewer` | Report file as table | state with parsed text | loading, filled, too-large, missing | P1 | building |
+| `panel_placeholder`, `panel_placeholder_with_actions` | An empty view that names the next step and offers it as buttons (functions) | icon, title, line, actions | with and without buttons | P1 | building |
+| Settings screen | Full window settings with a searchable page list: Appearance, Providers, Permissions, GMAT engine, Shortcuts, Data, About (in `app-desktop`, on the kit's `setting`) | page, saved settings | one per page | P1 | building |
 
 ### Resources and forms
 
@@ -72,12 +74,15 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 
 | Name | Purpose | Props | States | Phase | Status |
 | --- | --- | --- | --- | --- | --- |
-| `AgentPanel` | Conversation with the agent | session | empty, streaming, awaiting-approval, stopped, error | P1 | building |
+| `AgentPanel` | Conversation with the agent | session | no provider key, empty, streaming, awaiting-approval, stopped, error | P1 | building |
+| `composer::render_composer` | The chat box: text of 1 to 8 lines, mode, model and effort, a round Send or Stop (a function) | input, menus, running | idle, blank, running | P1 | building |
+| `ModelMenu` | Pick a provider that has a key, open provider settings, see tokens used | providers, selected, model, token line | no key, chosen | P1 | building |
+| `agent_markdown` | Formatted agent answers. No image loads, and a link asks before it opens (a function) | text, link callback | text, link prompt | P1 | building |
 | `ToolCallRow` | One action the agent took | action, target, result | running, done, failed, refused | P1 | building |
 | `ApprovalCard` | Ask for permission | action, files, diff, risk | pending, allowed, refused | P1 | building |
 | `QuestionCard` | A question from the agent with choices and a typed answer | question, options | open, answered, expired | P1 | building |
 | `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | building |
-| `ModeMenu` | Choose permission mode | mode | read-only, ask, auto | P1 | building |
+| `ModeMenu` | Choose permission mode, and open the saved rules in Settings | mode | read-only, ask, auto, plan, bypass | P1 | building |
 | `ThinkingMenu` | Choose how hard the model thinks | effort, note | default, low, medium, high, no control | P1 | building |
 | `ThinkingRow` | Reasoning the model streamed, collapsed | text | collapsed, expanded, truncated | P1 | building |
 | `PlanCard` | The agent's plan with Keep planning and Approve plan | plan text, status | waiting, approved, kept planning, expired | P1 | building |
