@@ -67,7 +67,7 @@ pub struct MainWindow {
     pub(crate) messages_visible: bool,
     pub(crate) compact_side: CompactSide,
     pub(crate) active_tab: WorkTab,
-    notice: Option<&'static str>,
+    notice: Option<String>,
     last_tier: WindowTier,
     left_focus: FocusHandle,
     work_focus: FocusHandle,
@@ -271,8 +271,8 @@ impl MainWindow {
         self.active_tab
     }
 
-    pub fn notice(&self) -> Option<&'static str> {
-        self.notice
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
     }
 
     pub fn left_focus(&self) -> &FocusHandle {
@@ -340,8 +340,8 @@ impl MainWindow {
         }
     }
 
-    pub fn set_notice(&mut self, message: &'static str, cx: &mut Context<Self>) {
-        self.notice = Some(message);
+    pub fn set_notice(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        self.notice = Some(message.into());
         cx.notify();
     }
 
@@ -479,7 +479,7 @@ impl Render for MainWindow {
         shell_actions::bind(root, cx)
             .child(render_toolbar(self, window, cx))
             .child(self.render_body(tier, window, cx))
-            .child(render_status_bar(self, tier, window, cx))
+            .child(render_status_bar(self, window, cx))
             .children(show_settings.then(|| render_settings_overlay(self, window, cx)))
             .children(show_help.then(|| render_help_overlay(self, window, cx)))
     }

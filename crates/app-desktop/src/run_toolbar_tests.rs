@@ -7,11 +7,15 @@ use gpui_kit::{
     VisualTestContext, base::Root, component::ActiveTheme as _, px, size, test::TestWindowExt as _,
 };
 use ui::{
-    components::{RunOutcome, RunOutcomeBadge, RunPhase, RunStatus},
+    components::{PermissionMode, RunOutcome, RunOutcomeBadge, RunPhase, RunStatus},
     tokens::{TOOLBAR_HEIGHT, TYPE_LABEL_LINE, WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH},
 };
 
-use crate::{actions, shell::MainWindow};
+use crate::{
+    actions,
+    panels::{status_bar::processor_label, toolbar::mission_label},
+    shell::MainWindow,
+};
 
 fn open_window(
     cx: &mut TestAppContext,
@@ -317,5 +321,143 @@ fn long_detail_text_wraps_at_minimum_window_width(cx: &mut TestAppContext) {
         assert!(!label.contains('\u{202E}'));
         assert!(detail.bounds().right() <= toolbar.right() + px(1.0));
         assert!(detail.bounds().size.height > px(TYPE_LABEL_LINE + 1.0));
+    });
+}
+
+fn overlaps(a: gpui_kit::Bounds<gpui_kit::Pixels>, b: gpui_kit::Bounds<gpui_kit::Pixels>) -> bool {
+    a.left() < b.right() && b.left() < a.right()
+}
+
+#[gpui_kit::test]
+fn toolbar_is_toolbar_height_with_square_icon_buttons(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|window, _| {
+        let bar = window.find("run-toolbar").bounds();
+        assert!(
+            (f32::from(bar.size.height) - TOOLBAR_HEIGHT).abs() <= 1.0,
+            "toolbar should stay at {TOOLBAR_HEIGHT} px, got {:?}",
+            bar.size.height
+        );
+        for id in ["tb-new", "tb-open", "tb-save"] {
+            let size = window.find(id).bounds().size;
+            assert!(
+                (f32::from(size.width) - f32::from(size.height)).abs() <= 1.0,
+                "{id} should be square, got {size:?}"
+            );
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn mission_name_sits_near_the_middle_at_1280(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|window, _| {
+        let bar = window.find("run-toolbar").bounds();
+        let name = window.find("toolbar-mission-name").bounds();
+        let offset = (f32::from(name.center().x) - f32::from(bar.center().x)).abs();
+        assert!(
+            offset <= 40.0,
+            "mission name is {offset} px off the middle of the bar"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn mission_name_overlaps_no_button_at_960(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_window(cx, WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
+    cx.update(|window, _| {
+        let name = window.find("toolbar-mission-name").bounds();
+        let ids = [
+            "tb-new",
+            "tb-open",
+            "tb-recent",
+            "tb-save",
+            "tb-run",
+            "tb-pause",
+            "tb-stop",
+            "run-toolbar-status",
+            "tb-toggle-left",
+            "tb-toggle-messages",
+            "tb-toggle-agent",
+        ];
+        for id in ids {
+            if let Some(node) = window.try_find(id) {
+                let other = node.bounds();
+                assert!(!overlaps(name, other), "{id} overlaps the mission name");
+            }
+        }
+    });
+}
+
+#[test]
+fn mission_label_keeps_direction_characters_escaped() {
+    let label = mission_label(Some("Alpha\u{202E}gnp.script"), Some("Missions"));
+    assert!(label.contains("\\u{202E}"), "got: {label}");
+    assert!(!label.contains('\u{202E}'), "got: {label}");
+    assert_eq!(mission_label(None, None), "No mission open");
+}
+
+#[gpui_kit::test]
+fn status_bar_shows_no_sync_state_without_a_mission(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|window, _| {
+        assert!(
+            window.try_find("sb-sync").is_none(),
+            "there is nothing to be in sync with"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn status_bar_shows_no_mode_outside_bypass(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|window, _| {
+        assert!(
+            window.try_find("sb-permission-mode").is_none(),
+            "mode text should show only in Bypass"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn status_bar_shows_bypass_mode(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|_, cx| {
+        shell.update(cx, |this, _| {
+            *this.desired_agent_mode.lock().expect("mode lock") = PermissionMode::Bypass;
+        });
+    });
+    settle(cx);
+    cx.update(|window, _| {
+        let mode = window.find("sb-permission-mode");
+        assert_eq!(mode.label(), Some("Permission mode: Bypass"));
+    });
+}
+
+#[gpui_kit::test]
+fn status_bar_engine_label_starts_with_gmat(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|window, _| {
+        assert_eq!(
+            window.find("sb-engine-version").label(),
+            Some("GMAT R2026a")
+        );
+    });
+}
+
+#[test]
+fn processor_label_names_apple_silicon_as_arm64() {
+    assert_eq!(processor_label("aarch64"), "arm64");
+    assert_eq!(processor_label("x86_64"), "x86_64");
+}
+
+#[gpui_kit::test]
+fn status_bar_shows_the_processor_type(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_window(cx, 1280.0, 800.0);
+    cx.update(|window, _| {
+        assert_eq!(
+            window.find("sb-processor").label(),
+            Some(processor_label(std::env::consts::ARCH))
+        );
     });
 }

@@ -31,8 +31,11 @@ use crate::{
     shell::MainWindow,
 };
 
-/// Shown when the socket cannot start, for example when another copy of the app holds it.
-pub(crate) const START_FAILED: &str = "MCP clients cannot connect: the MCP socket could not start. Another copy of the app may be running.";
+/// Starts every notice about a socket that cannot start. The error's own text follows it.
+pub(crate) const START_FAILED_PREFIX: &str = "MCP clients cannot connect: ";
+/// Shown when the app has no background runtime to serve the socket.
+pub(crate) const NO_RUNTIME: &str =
+    "MCP clients cannot connect: the app could not start its background runtime.";
 /// The reason an MCP client sees when the user refuses its request.
 pub(crate) const REFUSED_BY_USER: &str = "The user refused the request in the app.";
 /// The reason an MCP client sees when its request is no longer pending.
@@ -183,7 +186,7 @@ impl MainWindow {
             return;
         };
         let Some(runtime) = self.mcp.runtime() else {
-            self.set_notice(START_FAILED, cx);
+            self.set_notice(NO_RUNTIME, cx);
             return;
         };
         let generation = self.mcp.bump();
@@ -217,7 +220,9 @@ impl MainWindow {
         let newest = generation == self.mcp.generation();
         match outcome {
             SocketOutcome::Live if newest => self.mcp_watch(cx),
-            SocketOutcome::Failed if newest => self.set_notice(START_FAILED, cx),
+            SocketOutcome::Failed(err) if newest => {
+                self.set_notice(format!("{START_FAILED_PREFIX}{err}"), cx);
+            }
             _ => {}
         }
         self.agent_render(cx);

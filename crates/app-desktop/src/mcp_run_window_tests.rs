@@ -22,7 +22,8 @@ use crate::mcp_window_tests::{
     Client, TempFolder, WAIT, edit_call, is_tool_error, tool_call, wait_for,
 };
 use crate::mcp_wiring::{
-    McpApprovalLimit, McpFolderOverride, START_FAILED, mcp_card_id, mcp_queued, mcp_socket_started,
+    McpApprovalLimit, McpFolderOverride, START_FAILED_PREFIX, mcp_card_id, mcp_queued,
+    mcp_socket_started,
 };
 use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, pump_until, settle};
 use crate::shell::MainWindow;
@@ -274,12 +275,36 @@ fn listen_failure_shows_a_message_and_the_app_keeps_working(cx: &mut TestAppCont
         Some(provider),
         ScriptedLauncher::new(FakePlan::Complete),
     );
-    pump_until(cx, &shell, |this| this.notice() == Some(START_FAILED));
+    pump_until(cx, &shell, |this| {
+        this.notice().is_some_and(|text| {
+            text.starts_with(START_FAILED_PREFIX) && text.contains("another app is serving")
+        })
+    });
     cx.update(|_, cx| assert!(!mcp_socket_started(shell.read(cx))));
     send(&shell, cx, "hello");
     pump_until(cx, &shell, |this| {
         this.agent.turn == AgentTurnState::Ended(TurnEnd::Done)
     });
+}
+
+#[gpui_kit::test]
+fn socket_path_too_long_shows_the_real_cause(cx: &mut TestAppContext) {
+    let folder = TempFolder::new(&format!("long-{}", "x".repeat(120)));
+    fs::create_dir_all(&folder.0).expect("folder");
+    cx.update(|cx| cx.set_global(McpFolderOverride(folder.0.clone())));
+    let (_env, shell, cx) = open_mission_window(
+        cx,
+        "mcp-long",
+        None,
+        ScriptedLauncher::new(FakePlan::Complete),
+    );
+    pump_until(cx, &shell, |this| {
+        this.notice()
+            .is_some_and(|text| text.contains("macOS allows at most"))
+    });
+    let notice = cx.update(|_, cx| shell.read(cx).notice().map(str::to_owned));
+    let notice = notice.expect("a notice");
+    assert!(notice.starts_with(START_FAILED_PREFIX), "got: {notice}");
 }
 
 #[gpui_kit::test]

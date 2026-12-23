@@ -21,7 +21,7 @@ use crate::{
         run_state::{ButtonRule, RunPhase, RunStatus},
         safe_text::escape_visible_text,
     },
-    tokens::{ICON_SMALL, SPACE_1, SPACE_2, SPACE_3, TYPE_LABEL_SIZE},
+    tokens::{CONTROL_HEIGHT, ICON_SMALL, SPACE_1, SPACE_2, SPACE_3, TYPE_LABEL_SIZE},
 };
 
 /// Action emitted by `RunToolbar` controls when enabled.
@@ -81,7 +81,8 @@ pub fn render_run_controls(
             rule: controls.run,
             override_disabled_reason: status.cleaned_run_blocked_reason(),
             icon: LucideIcon::Play,
-            enabled_tooltip: "Run the mission in the GMAT engine",
+            enabled_tooltip: "Run the mission in the GMAT engine (Cmd+R)",
+            icon_only: false,
             primary: true,
             action: RunToolbarAction::Run,
         },
@@ -95,7 +96,8 @@ pub fn render_run_controls(
             rule: controls.stop,
             override_disabled_reason: None,
             icon: LucideIcon::Square,
-            enabled_tooltip: "Stop the current run",
+            enabled_tooltip: "Stop the current run (Cmd+.)",
+            icon_only: true,
             primary: false,
             action: RunToolbarAction::Stop,
         },
@@ -138,6 +140,7 @@ fn build_pause_button(
             override_disabled_reason: None,
             icon,
             enabled_tooltip,
+            icon_only: true,
             primary: false,
             action,
         },
@@ -152,6 +155,8 @@ struct RunButtonSpec<'a> {
     override_disabled_reason: Option<&'a str>,
     icon: LucideIcon,
     enabled_tooltip: &'static str,
+    /// Icon only, with the word kept as the accessibility label.
+    icon_only: bool,
     primary: bool,
     action: RunToolbarAction,
 }
@@ -183,9 +188,13 @@ fn build_run_button(
     let button = Button::new(spec.id)
         .small()
         .icon(spec.icon)
-        .label(spec.rule.label)
         .tooltip(tooltip)
         .accessibility_label(aria);
+    let button = if spec.icon_only {
+        button.w(px(CONTROL_HEIGHT)).h(px(CONTROL_HEIGHT))
+    } else {
+        button.label(spec.rule.label)
+    };
     // A disabled button is not a Tab stop, so its handle is not tracked.
     let button = if enabled {
         button.track_focus(focus).tab_stop(true)

@@ -109,7 +109,8 @@ fn second_open_request_does_not_replace_first_prompt(cx: &mut TestAppContext) {
         });
     });
     assert_eq!(
-        vcx.update(|_, cx| shell.read(cx).notice()),
+        vcx.update(|_, cx| shell.read(cx).notice().map(str::to_owned))
+            .as_deref(),
         Some("Answer the script prompt first.")
     );
     vcx.simulate_prompt_answer("Save");

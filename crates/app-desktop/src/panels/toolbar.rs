@@ -20,7 +20,7 @@ use ui::{
         RunStatus, RunToolbarAction, RunToolbarFocus, escape_visible_text, render_run_controls,
         render_run_detail_strip, render_run_status,
     },
-    tokens::{SPACE_2, SPACE_3, TOOLBAR_HEIGHT, TYPE_DENSE_SIZE},
+    tokens::{CONTROL_HEIGHT, SPACE_2, SPACE_3, SPACE_5, TOOLBAR_HEIGHT, TYPE_DENSE_SIZE},
 };
 
 use crate::shell::MainWindow;
@@ -29,11 +29,7 @@ fn build_open_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button 
     let has_runner = view.has_runner();
     let blocked = view.run_actions_blocked();
     let focus = view.open_focus().clone();
-    Button::new("tb-open")
-        .small()
-        .ghost()
-        .icon(LucideIcon::FolderOpen)
-        .label("Open")
+    icon_button("tb-open", LucideIcon::FolderOpen)
         .tooltip("Open a mission file (Cmd+O)")
         .accessibility_label("Open mission")
         .track_focus(&focus)
@@ -53,15 +49,22 @@ fn build_open_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button 
 
 fn build_new_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button {
     let blocked = view.run_actions_blocked();
-    Button::new("tb-new")
-        .small()
-        .ghost()
-        .icon(LucideIcon::FilePlus)
-        .label("New")
-        .tooltip("Create a new mission")
+    icon_button("tb-new", LucideIcon::FilePlus)
+        .tooltip("Create a new mission (Cmd+N)")
         .accessibility_label("New mission")
         .disabled(blocked)
         .on_click(cx.listener(|this, _, window, cx| this.new_mission_dialog(window, cx)))
+}
+
+/// A square, borderless icon button at the control height. Its name and tooltip are set by the
+/// caller, so every icon button says what it does.
+fn icon_button(id: &'static str, icon: LucideIcon) -> Button {
+    Button::new(id)
+        .small()
+        .ghost()
+        .icon(icon)
+        .w(px(CONTROL_HEIGHT))
+        .h(px(CONTROL_HEIGHT))
 }
 
 /// The recent missions as menu items. The list is the one shown now: a file that has gone is
@@ -113,8 +116,9 @@ fn build_recent_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> impl 
     Button::new("tb-recent")
         .small()
         .ghost()
-        .icon(LucideIcon::FileClock)
-        .label("Recent")
+        .icon(LucideIcon::ChevronDown)
+        .w(px(SPACE_5))
+        .h(px(CONTROL_HEIGHT))
         .tooltip("Open a recent mission")
         .accessibility_label("Recent missions")
         .disabled(blocked)
@@ -123,12 +127,8 @@ fn build_recent_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> impl 
 
 fn build_save_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button {
     let blocked = view.save_blocked_reason(cx);
-    Button::new("tb-save")
-        .small()
-        .ghost()
-        .icon(LucideIcon::Save)
-        .label("Save")
-        .tooltip(blocked.unwrap_or("Save the script"))
+    icon_button("tb-save", LucideIcon::Save)
+        .tooltip(blocked.unwrap_or("Save the script (Cmd+S)"))
         .accessibility_label("Save")
         .disabled(blocked.is_some())
         .on_click(cx.listener(|this, _, window, cx| this.save_from_toolbar(window, cx)))
@@ -140,17 +140,34 @@ fn panel_toggle_button(
     icon: LucideIcon,
     active: bool,
 ) -> Button {
-    Button::new(id)
-        .small()
-        .ghost()
-        .icon(icon)
+    icon_button(id, icon)
         .tooltip(label)
         .accessibility_label(label)
         .toggled(active)
 }
 
-/// Renders the title bar with mission actions, run controls, status badge,
-/// optional wrapped detail strip, and panel toggles.
+/// The widest the mission name may grow before it truncates.
+const MISSION_MAX_WIDTH: f32 = 320.0;
+
+/// The mission name, with its folder name in brackets when there is a folder. Control and
+/// direction characters stay escaped. Without a mission it says so.
+pub(crate) fn mission_label(name: Option<&str>, folder: Option<&str>) -> String {
+    match (name, folder) {
+        (Some(name), Some(folder)) => escape_visible_text(&format!("{name} ({folder})")).text,
+        (Some(name), None) => escape_visible_text(name).text,
+        (None, _) => "No mission open".to_owned(),
+    }
+}
+
+/// The name of the folder the open mission works in.
+fn mission_folder(view: &MainWindow) -> Option<String> {
+    let folder = view.mission_workspace()?;
+    let name = folder.file_name()?.to_str()?;
+    Some(name.to_owned())
+}
+
+/// Renders the title bar with mission actions, run controls, the mission name in the middle,
+/// the run result, optional wrapped detail strip, and panel toggles.
 pub fn render_toolbar(
     view: &MainWindow,
     _: &mut Window,
@@ -174,10 +191,10 @@ pub fn render_toolbar(
                 .h_full()
                 .min_w_0()
                 .items_center()
-                .justify_between()
                 .gap(px(SPACE_3))
                 .pr(px(SPACE_3))
                 .child(render_left_actions(view, &status, &focus, has_runner, cx))
+                .child(render_mission_name(view, cx))
                 .child(render_right_controls(view, &status, cx)),
         );
     let bar = if has_detail { bar } else { bar.border_b_1() };
@@ -214,18 +231,56 @@ fn render_left_actions(
             }
         });
     });
+    let divider = div()
+        .flex_shrink_0()
+        .w(px(1.0))
+        .h(px(SPACE_5))
+        .bg(cx.theme().border);
 
     h_flex()
-        .flex_shrink_0()
+        .flex_1()
+        .min_w_0()
         .items_center()
         .gap(px(SPACE_2))
         .child(build_new_button(view, cx))
-        .child(build_open_button(view, cx))
-        .child(build_recent_button(view, cx))
+        .child(
+            h_flex()
+                .flex_shrink_0()
+                .items_center()
+                .child(build_open_button(view, cx))
+                .child(build_recent_button(view, cx)),
+        )
         .child(build_save_button(view, cx))
+        .child(divider)
         .child(run_controls)
 }
 
+/// The mission file name and folder, in the middle of the bar. It truncates before it can
+/// reach a button.
+fn render_mission_name(view: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement {
+    let folder = mission_folder(view);
+    let visible = mission_label(view.mission_name(), folder.as_deref());
+    let spoken = mission_label(view.mission_name(), None);
+    let theme = cx.theme();
+    h_flex()
+        .flex_shrink(1.0)
+        .min_w_0()
+        .max_w(px(MISSION_MAX_WIDTH))
+        .justify_center()
+        .child(
+            div()
+                .id("toolbar-mission-name")
+                .test_support()
+                .aria_label(spoken)
+                .min_w_0()
+                .truncate()
+                .text_size(px(TYPE_DENSE_SIZE))
+                .text_color(theme.foreground)
+                .child(visible),
+        )
+}
+
+/// The run result, then the three panel toggles at the far right.
 fn render_right_controls(
     view: &MainWindow,
     status: &RunStatus,
@@ -233,33 +288,15 @@ fn render_right_controls(
 ) -> impl IntoElement {
     let toggles = render_panel_toggles(view, cx);
     let theme = cx.theme();
-    let display_mission = view
-        .mission_name()
-        .map(|name| escape_visible_text(name).text)
-        .unwrap_or_else(|| "No mission open".to_owned());
-    let mission_text = div()
-        .id("toolbar-mission-name")
-        .test_support()
-        .aria_label(display_mission.clone())
-        .min_w_0()
-        .truncate()
-        .text_size(px(TYPE_DENSE_SIZE))
-        .text_color(theme.foreground)
-        .child(display_mission);
     let status_view = render_run_status(status, theme);
 
     h_flex()
+        .flex_1()
         .min_w_0()
         .items_center()
+        .justify_end()
         .gap(px(SPACE_3))
-        .child(
-            h_flex()
-                .min_w_0()
-                .items_center()
-                .gap(px(SPACE_2))
-                .child(mission_text)
-                .child(status_view),
-        )
+        .child(status_view)
         .child(toggles)
 }
 

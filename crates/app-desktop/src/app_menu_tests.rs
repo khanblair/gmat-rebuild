@@ -78,8 +78,8 @@ pub(crate) fn pump_until(
 }
 
 /// The notice line the window shows, if any.
-fn notice(cx: &mut VisualTestContext, shell: &Shell) -> Option<&'static str> {
-    cx.update(|_, cx| shell.read(cx).notice())
+fn notice(cx: &mut VisualTestContext, shell: &Shell) -> Option<String> {
+    cx.update(|_, cx| shell.read(cx).notice().map(str::to_owned))
 }
 
 /// Whether the provider settings overlay is open.
@@ -143,11 +143,11 @@ fn new_mission_and_open_menu_items_reach_their_handlers(cx: &mut TestAppContext)
     let (shell, cx) = open_plain(cx);
 
     cx.dispatch_action(NewMission);
-    assert_eq!(notice(cx, &shell), Some(NO_MISSION_NOTICE));
+    assert_eq!(notice(cx, &shell).as_deref(), Some(NO_MISSION_NOTICE));
 
     cx.update(|_, cx| shell.update(cx, |this, cx| this.set_notice("", cx)));
     cx.dispatch_action(OpenMission);
-    assert_eq!(notice(cx, &shell), Some(NO_OPEN_NOTICE));
+    assert_eq!(notice(cx, &shell).as_deref(), Some(NO_OPEN_NOTICE));
 }
 
 #[gpui_kit::test]
@@ -191,7 +191,7 @@ fn new_mission_key_starts_new_mission_when_no_dialog_is_open(cx: &mut TestAppCon
 
     press_key(cx, "cmd-n");
 
-    assert_eq!(notice(cx, &shell), Some(NO_MISSION_NOTICE));
+    assert_eq!(notice(cx, &shell).as_deref(), Some(NO_MISSION_NOTICE));
 }
 
 #[gpui_kit::test]
@@ -201,7 +201,10 @@ fn stop_menu_item_reaches_the_stop_handler(cx: &mut TestAppContext) {
 
     cx.dispatch_action(StopRun);
 
-    assert_eq!(notice(cx, &shell), Some("Stop run is not available yet."));
+    assert_eq!(
+        notice(cx, &shell).as_deref(),
+        Some("Stop run is not available yet.")
+    );
 }
 
 #[gpui_kit::test]

@@ -59,7 +59,8 @@ pub(crate) struct SocketJob {
 /// What a socket job ended with.
 pub(crate) enum SocketOutcome {
     Live,
-    Failed,
+    /// The socket could not start. The text is the error's own message.
+    Failed(String),
     /// A newer start or stop came first, so nothing was kept.
     Stale,
 }
@@ -75,8 +76,9 @@ impl SocketJob {
         if let Some((_, older)) = slot.take() {
             self.runtime.block_on(older.stop());
         }
-        let Ok(socket) = start_socket(self.start, &self.runtime) else {
-            return SocketOutcome::Failed;
+        let socket = match start_socket(self.start, &self.runtime) {
+            Ok(socket) => socket,
+            Err(err) => return SocketOutcome::Failed(err),
         };
         if self.current.load(Ordering::SeqCst) == self.generation {
             *slot = Some((self.generation, socket));

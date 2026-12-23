@@ -31,8 +31,9 @@ fn run_to_completed_shows_badge_messages_and_stops_polling(cx: &mut TestAppConte
         assert!(!runner.is_run_live());
         assert_eq!(
             window.find("sb-engine-version").label(),
-            Some("Engine: R2026a-fake")
+            Some("GMAT R2026a-fake")
         );
+        assert_eq!(window.find("sb-sync").label(), Some("In sync"));
         assert!(
             window
                 .find("run-outcome-badge")

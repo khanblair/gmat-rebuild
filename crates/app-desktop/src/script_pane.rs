@@ -430,6 +430,11 @@ impl ScriptPane {
         cx.notify();
     }
 
+    /// The sync state the Script tab shows, for the status bar.
+    pub(crate) fn sync_state(&self, cx: &gpui_kit::App) -> ScriptSyncState {
+        self.editor.read(cx).sync_state()
+    }
+
     /// Shows the sync state beside the editor.
     fn refresh_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let sync = match self.state {
