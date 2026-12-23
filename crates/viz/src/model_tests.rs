@@ -9,6 +9,7 @@ use super::{XyPlotModel, format_value};
 fn model(curves: usize) -> XyPlotModel {
     XyPlotModel::from_open(&PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,
@@ -172,6 +173,7 @@ fn infinite_values_are_shown_as_inf_not_as_missing() {
 fn column_names_fall_back_when_missing() {
     let mut plot = XyPlotModel::from_open(&PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,

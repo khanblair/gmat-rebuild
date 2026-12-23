@@ -19,6 +19,7 @@ mod orbit_disc;
 pub mod orbit_model;
 mod orbit_paint;
 mod orbit_playback;
+mod orbit_reference;
 pub mod orbit_scene;
 mod orbit_sphere;
 pub mod orbit_state;

@@ -51,6 +51,14 @@ pub fn paint_plan(
         };
         stroke(window, origin, line, pen, grid);
     }
+    for line in &plan.reference {
+        let dash: Vec<Pixels> = line.kind.dash().iter().map(|&len| px(len)).collect();
+        let pen = Pen {
+            width: GRID_WIDTH,
+            dash: (!dash.is_empty()).then_some(dash.as_slice()),
+        };
+        stroke(window, origin, &line.run, pen, grid);
+    }
     let halo = disc.map(|_| Hsla::from(rgb(HALO_RGB)));
     for trail in &plan.trails {
         paint_trail(window, origin, trail, style(trail.object), halo);

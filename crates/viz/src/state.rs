@@ -137,6 +137,7 @@ mod tests {
     fn open_frame(kind: PlotKind) -> PlotOpenFrame {
         PlotOpenFrame {
             central_body: None,
+            view: None,
             satellites: 0,
             max_rows: 0,
             max_cols: 0,

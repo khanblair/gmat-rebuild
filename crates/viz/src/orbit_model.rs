@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use engine_protocol::{OrbitPoint, PlotOpenFrame};
+use engine_protocol::{OrbitPoint, PlotOpenFrame, ViewOptions};
 
 use crate::model::format_value;
 
@@ -45,6 +45,8 @@ pub struct OrbitPlotModel {
     extent: f64,
     dropped: u64,
     revision: u64,
+    /// Switches and camera from the script. All off when the engine sent none.
+    view: ViewOptions,
 }
 
 impl OrbitPlotModel {
@@ -53,12 +55,23 @@ impl OrbitPlotModel {
     pub fn from_open(frame: &PlotOpenFrame) -> Self {
         let mut model = Self {
             name: frame.name.clone(),
+            view: frame.view.unwrap_or_default(),
             ..Self::default()
         };
         for object in &frame.objects {
             model.object_id(object);
         }
         model
+    }
+
+    /// The switches and camera the script set for this view.
+    pub fn view(&self) -> ViewOptions {
+        self.view
+    }
+
+    /// Sets the switches and camera, as a plot-open frame would.
+    pub fn set_view(&mut self, view: ViewOptions) {
+        self.view = view;
     }
 
     /// Plot name from the mission script.

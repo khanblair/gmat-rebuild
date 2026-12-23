@@ -224,6 +224,7 @@ fn position_keys_step_jump_and_go_to_the_ends() {
 fn orbit_model() -> OrbitPlotModel {
     let frame = PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,

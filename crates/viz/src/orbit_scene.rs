@@ -7,6 +7,7 @@
 
 use crate::orbit_camera::{OrbitCamera, Projected};
 use crate::orbit_model::OrbitPlotModel;
+use crate::orbit_reference::{ReferenceLine, reference_lines};
 use crate::playback::shows;
 
 /// Vertices kept across all trails in one frame, before the last point of each run.
@@ -35,28 +36,32 @@ pub struct Trail {
 pub struct ScenePlan {
     /// Centre and radius of the body, in pixels.
     pub body: (f32, f32, f32),
+    /// The body's latitude and longitude lines. Empty unless the script turns the grid on.
     pub grid: Vec<Polyline>,
     pub trails: Vec<Trail>,
+    /// Axes, planes and the Sun line that the script switches on.
+    pub reference: Vec<ReferenceLine>,
 }
 
 impl ScenePlan {
-    /// Vertices across the grid and all trail runs.
+    /// Vertices across the grid, the reference lines and all trail runs.
     pub fn vertex_count(&self) -> usize {
         let grid: usize = self.grid.iter().map(Vec::len).sum();
+        let reference: usize = self.reference.iter().map(|line| line.run.len()).sum();
         let trails: usize = self
             .trails
             .iter()
             .flat_map(|trail| trail.runs.iter())
             .map(Vec::len)
             .sum();
-        grid + trails
+        grid + reference + trails
     }
 
     /// Paths and markers to draw, besides the body.
     pub fn primitive_count(&self) -> usize {
         let runs: usize = self.trails.iter().map(|trail| trail.runs.len()).sum();
         let markers = self.trails.iter().filter(|t| t.marker.is_some()).count();
-        self.grid.len() + runs + markers
+        self.grid.len() + self.reference.len() + runs + markers
     }
 }
 
@@ -91,10 +96,16 @@ pub fn plan_at(
     let centre = view.project([0.0; 3]);
     let (cx, cy) = centre.map_or((width * 0.5, height * 0.5), |p| (p.x, p.y));
     let radius = camera.body_pixel_radius(width, height, body_radius);
+    let grid = if model.view().grid {
+        grid_lines(&view)
+    } else {
+        Vec::new()
+    };
     ScenePlan {
         body: (cx, cy, radius),
-        grid: grid_lines(&view),
+        grid,
         trails: trails(model, &view, cursor),
+        reference: reference_lines(model, cursor, camera.extent, |p| view.project(p)),
     }
 }
 

@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 use std::time::Instant;
 
-use engine_protocol::{OrbitPoint, PlotKind, PlotOpenFrame};
+use engine_protocol::{OrbitPoint, PlotKind, PlotOpenFrame, ViewOptions};
 
 use super::*;
 
@@ -21,6 +21,7 @@ fn level() -> OrbitCamera {
 fn model_with(points: Vec<OrbitPoint>) -> OrbitPlotModel {
     let frame = PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,
@@ -134,7 +135,12 @@ fn the_body_is_drawn_at_the_middle_with_its_pixel_radius() {
 fn the_grid_has_no_point_behind_the_body() {
     // Viewed from a point level with the equator, the back half of each parallel is removed.
     let camera = level();
-    let plan = plan(&model_with(Vec::new()), &camera, W, H, 1.0);
+    let mut model = model_with(Vec::new());
+    model.set_view(ViewOptions {
+        grid: true,
+        ..ViewOptions::default()
+    });
+    let plan = plan(&model, &camera, W, H, 1.0);
     assert!(!plan.grid.is_empty());
     let behind = camera
         .project([0.0, 1.0, 0.0], W, H, 1.0)
@@ -162,6 +168,7 @@ fn orbit_points(total: usize, orbits: usize) -> Vec<OrbitPoint> {
 fn big_model(total: usize) -> OrbitPlotModel {
     let frame = PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,
