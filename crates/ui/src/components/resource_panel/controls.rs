@@ -5,7 +5,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement, IntoElement,
     ParentElement, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
     component::{
-        Sizable as _, Theme,
+        ActiveTheme as _, Sizable as _, Theme,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
@@ -100,12 +100,29 @@ impl ResourcePanel {
                 button.outline()
             });
         }
-        h_flex()
+        let row = h_flex()
             .w_full()
             .min_w_0()
             .flex_wrap()
             .gap(px(SPACE_2))
-            .children(buttons)
+            .children(buttons);
+        if current.is_empty() || field.spec().allowed.contains(&current) {
+            return row.into_any_element();
+        }
+        // The script's value is not one of the choices. It stays shown, and it is written only
+        // when the user picks a choice.
+        let theme = cx.theme().clone();
+        gpui_kit::component::v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(SPACE_1))
+            .child(row)
+            .child(
+                div()
+                    .text_size(px(TYPE_DENSE_SIZE))
+                    .text_color(theme.muted_foreground)
+                    .child(format!("Script value {current} is not one of the choices.")),
+            )
             .into_any_element()
     }
 

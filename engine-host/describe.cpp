@@ -13,6 +13,7 @@
 #include "GmatBase.hpp"
 #include "GmatGlobal.hpp"
 #include "Spacecraft.hpp"
+#include "TimeSystemConverter.hpp"
 #include "gmatdefs.hpp"
 #include "host.hpp"
 #include "protocol.hpp"
@@ -26,6 +27,10 @@ constexpr std::size_t kDescribeLimit = 1000;
 constexpr std::size_t kCommandsPerFrame = 500;
 // Longest default text sent for one field. A longer value is left out, not cut.
 constexpr std::size_t kDefaultLimit = 256;
+// Most choices sent for one enumerated field, and longest text for one choice. A list
+// over either cap, or with an empty choice, is left out, not cut.
+constexpr std::size_t kChoiceLimit = 256;
+constexpr std::size_t kChoiceBytes = 256;
 
 struct DescribeTotals {
    std::size_t resource_types = 0;
@@ -141,6 +146,44 @@ std::string default_part(GmatBase* probe, Integer id, bool settable)
    return "";
 }
 
+// True for the epoch format fields. GMAT's panels fill their dropdowns with the time
+// representations from TimeSystemConverter, not from GetPropertyEnumStrings.
+bool is_epoch_format_field(GmatBase* probe, Integer id)
+{
+   const std::string name = probe->GetParameterText(id);
+   return name == "DateFormat" || name == "EpochFormat" || name == "InputEpochFormat";
+}
+
+// The ,"choices":[...] part for one settable field: the list GMAT's panels show. An
+// enumeration uses GetPropertyEnumStrings; an epoch format field uses the time
+// representations. Returns nothing when the engine gives no list or it is over a cap.
+std::string choices_part(GmatBase* probe, Integer id, bool settable)
+{
+   try {
+      if (!settable)
+         return "";
+      const auto type = probe->GetParameterType(id);
+      std::vector<std::string> choices;
+      if (type == Gmat::ENUMERATION_TYPE) {
+         // Copy the list now: an engine may return a reference to a shared array.
+         const StringArray& values = probe->GetPropertyEnumStrings(id);
+         choices.assign(values.begin(), values.end());
+      }
+      if (choices.empty() && (type == Gmat::ENUMERATION_TYPE || type == Gmat::STRING_TYPE) &&
+          is_epoch_format_field(probe, id))
+         choices = TimeSystemConverter::Instance()->GetValidTimeRepresentations();
+      if (choices.empty() || choices.size() > kChoiceLimit)
+         return "";
+      for (const std::string& choice : choices) {
+         if (choice.empty() || choice.size() > kChoiceBytes)
+            return "";
+      }
+      return ",\"choices\":" + string_list(choices);
+   } catch (const BaseException&) {
+      return "";
+   }
+}
+
 // Reads every parameter. A parameter whose name or type the engine will not
 // report is counted as skipped, never invented. A name listed twice is sent once.
 FieldScan scan_fields(GmatBase* probe)
@@ -182,7 +225,8 @@ FieldScan scan_fields(GmatBase* probe)
       if (count != 0)
          fields += ",";
       fields += "{" + json_string("name", name) + "," + json_string("type", type) +
-                ",\"read_only\":" + read_only + default_part(probe, id, settable) + "}";
+                ",\"read_only\":" + read_only + default_part(probe, id, settable) +
+                choices_part(probe, id, settable) + "}";
       ++count;
    }
    scan.json = "[" + fields + "]";

@@ -68,6 +68,7 @@ fn field(name: &str, field_type: &str, read_only: Option<bool>) -> ResourceField
         field_type: field_type.to_owned(),
         read_only,
         default: None,
+        choices: Vec::new(),
     }
 }
 

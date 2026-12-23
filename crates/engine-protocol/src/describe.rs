@@ -42,6 +42,10 @@ pub struct ResourceField {
     /// None when the engine gives no value, or the value is longer than the host's cap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
+    /// The engine's own list of values for an enumerated field, in the engine's order. Empty
+    /// when the engine gives none, or when the host left the list out for going over its cap.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
 }
 
 /// A block of mission command names.
@@ -74,6 +78,7 @@ mod tests {
                 field_type: "Real".to_owned(),
                 read_only: Some(false),
                 default: None,
+                choices: Vec::new(),
             }],
             fields_truncated: false,
             skipped_fields: 2,
@@ -106,6 +111,7 @@ mod tests {
             field_type: "Real".to_owned(),
             read_only: Some(false),
             default: Some("850".to_owned()),
+            choices: Vec::new(),
         };
         let text = serde_json::to_string(&with_default).unwrap();
         assert!(text.contains("\"default\":\"850\""), "{text}");
@@ -117,6 +123,7 @@ mod tests {
             field_type: "Real".to_owned(),
             read_only: None,
             default: None,
+            choices: Vec::new(),
         };
         let text = serde_json::to_string(&without).unwrap();
         assert!(!text.contains("default"), "{text}");
@@ -132,6 +139,21 @@ mod tests {
         let text = "{\"name\":\"DateFormat\",\"type\":\"String\",\"read_only\":false,\"default\":\"TAIModJulian\"}";
         let field: ResourceField = serde_json::from_str(text).unwrap();
         assert_eq!(field.default.as_deref(), Some("TAIModJulian"));
+    }
+
+    #[test]
+    fn choices_are_optional_on_the_wire() {
+        let text = "{\"name\":\"ErrorControl\",\"type\":\"Enumeration\",\"read_only\":false}";
+        let field: ResourceField = serde_json::from_str(text).unwrap();
+        assert!(field.choices.is_empty(), "{field:?}");
+        assert!(!serde_json::to_string(&field).unwrap().contains("choices"));
+
+        let text = "{\"name\":\"SPADSRPInterpolationMethod\",\"type\":\"Enumeration\",\"read_only\":false,\"choices\":[\"Bilinear\",\"Bicubic\"]}";
+        let field: ResourceField = serde_json::from_str(text).unwrap();
+        assert_eq!(field.choices, ["Bilinear", "Bicubic"]);
+        let back: ResourceField =
+            serde_json::from_str(&serde_json::to_string(&field).unwrap()).unwrap();
+        assert_eq!(back, field);
     }
 
     #[test]

@@ -38,6 +38,7 @@ fn field(name: &str, field_type: &str, read_only: Option<bool>) -> ResourceField
         field_type: field_type.to_owned(),
         read_only,
         default: None,
+        choices: Vec::new(),
     }
 }
 
@@ -120,6 +121,21 @@ fn engine_default_is_carried_to_an_unset_field_and_not_into_its_value() {
     let specs = engine_field_specs(&[mass], &detail(None, &[]));
     assert_eq!(specs[0].default.as_deref(), Some("850"));
     assert_eq!(specs[0].value, "", "the script does not set the field");
+}
+
+#[test]
+fn engine_choices_become_the_allowed_values_and_an_over_cap_list_is_dropped() {
+    let mut format = field("DateFormat", "Enumeration", Some(false));
+    format.choices = vec!["UTCGregorian".to_owned(), "TAIModJulian".to_owned()];
+    let mut too_many = field("Other", "Enumeration", Some(false));
+    too_many.choices = (0..257).map(|index| index.to_string()).collect();
+    let specs = engine_field_specs(&[format, too_many], &detail(None, &[]));
+    assert_eq!(specs[0].allowed, ["UTCGregorian", "TAIModJulian"]);
+    assert_eq!(specs[0].value, "", "the choices do not set the value");
+    assert!(
+        specs[1].allowed.is_empty(),
+        "a list over the cap is dropped whole"
+    );
 }
 
 #[test]

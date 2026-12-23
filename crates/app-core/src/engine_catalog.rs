@@ -35,6 +35,28 @@ impl DescribeSource for EngineDescriber {
     }
 }
 
+/// Most choices the host sends for one enumerated field.
+pub const CHOICE_LIMIT: usize = 256;
+
+/// Longest text for one choice. A longer choice drops the whole list.
+pub const CHOICE_BYTES: usize = 256;
+
+/// The engine's choices for a field, shown whole or not at all. A list over either cap, or
+/// with an empty choice, gives none, so the field stays text.
+#[must_use]
+pub fn field_choices(field: &ResourceField) -> Vec<String> {
+    let fits = field.choices.len() <= CHOICE_LIMIT
+        && field
+            .choices
+            .iter()
+            .all(|choice| !choice.is_empty() && choice.len() <= CHOICE_BYTES);
+    if fits {
+        field.choices.clone()
+    } else {
+        Vec::new()
+    }
+}
+
 /// Why the catalog could not be given.
 #[derive(Debug, Error)]
 pub enum CatalogError {

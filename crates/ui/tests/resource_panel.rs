@@ -139,6 +139,39 @@ fn choice_buttons_are_tab_stops_and_enter_picks_a_value(cx: &mut TestAppContext)
 }
 
 #[gpui_kit::test]
+fn picking_a_choice_makes_one_change(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let second = focus_of(cx, &panel, |p, _| p.option_focus(1, Some(1)).cloned());
+    assert!(tab_reaches(cx, &second), "Tab reaches the second choice");
+    press(cx, "enter");
+    let changes = with_panel(cx, &panel, |p, _| p.form().changes());
+    assert_eq!(
+        changes.len(),
+        1,
+        "the picked field is the one change for Apply"
+    );
+}
+
+#[gpui_kit::test]
+fn value_outside_the_choices_is_not_written_until_one_is_picked(cx: &mut TestAppContext) {
+    let mut format = spec("DateFormat", FieldKind::Text, "Other");
+    format.allowed = vec!["UTCGregorian".to_owned(), "TAIModJulian".to_owned()];
+    let (panel, cx) = open_panel(cx, ResourceForm::ready("Sat", "Spacecraft", vec![format]));
+    let (value, changes) = with_panel(cx, &panel, |p, _| {
+        (
+            p.form().field(0).map(|f| f.value().to_owned()),
+            p.form().changes(),
+        )
+    });
+    assert_eq!(
+        value.as_deref(),
+        Some("Other"),
+        "the script value stays shown"
+    );
+    assert!(changes.is_empty(), "nothing is written before a pick");
+}
+
+#[gpui_kit::test]
 fn edit_marks_the_page_modified_and_revert_restores(cx: &mut TestAppContext) {
     let (panel, cx) = open_panel(cx, sample_form());
     cx.update(|_, app| panel.update(app, |p, cx| p.set_field_text(0, "7100", cx)));

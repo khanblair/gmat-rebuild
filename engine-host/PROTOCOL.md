@@ -233,6 +233,14 @@ mission output. The host sends each answer part in its own `describe` frame:
   `skipped_fields`, never invented. A settable field may also carry `default`:
   the value a new object holds, as text, at most 256 bytes. The key is absent
   when the engine gives no value (lists and arrays included) or a longer one.
+  A settable enumeration field may also carry `choices`: the engine's own list
+  of values, in its order, from GMAT's enumeration strings, for example
+  `"choices":["Bilinear","Bicubic"]`. An epoch format field (`DateFormat`,
+  `EpochFormat`, `InputEpochFormat`) with no enumeration strings gets the time
+  representations from `TimeSystemConverter::GetValidTimeRepresentations`, the
+  list GMAT's panels show. It holds at most 256 choices of at most
+  256 bytes each. A list over either cap, or with an empty choice, is left out
+  (the key is absent), never cut. A client that finds no key shows a text field.
 * `{"kind":"commands","names":["Propagate"]}`, in blocks of at most 500 names.
 * `{"kind":"summary","resource_types_truncated":false,"commands_truncated":false,"skipped_types":0}`
   once, after every other part. A resource type the engine lists but cannot

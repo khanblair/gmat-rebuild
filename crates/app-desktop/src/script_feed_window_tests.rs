@@ -81,6 +81,7 @@ fn field(name: &str) -> ResourceField {
         field_type: "Real".to_owned(),
         read_only: None,
         default: None,
+        choices: Vec::new(),
     }
 }
 

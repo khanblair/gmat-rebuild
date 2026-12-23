@@ -42,6 +42,7 @@ fn spacecraft() -> DescribeFrame {
             field_type: "Real".to_owned(),
             read_only: Some(false),
             default: None,
+            choices: Vec::new(),
         }],
         fields_truncated: false,
         skipped_fields: 2,
@@ -217,6 +218,7 @@ fn fields_over_the_cap_are_a_failure() {
             field_type: "Real".to_owned(),
             read_only: Some(false),
             default: None,
+            choices: Vec::new(),
         })
         .collect();
     let got = run_fake(Duration::from_secs(10), move |sock| {

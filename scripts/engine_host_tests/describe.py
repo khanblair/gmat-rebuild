@@ -143,6 +143,8 @@ def describe_case(start, wait_ready, send, frame, finish):
         raise RuntimeError("describe did not list the Propagate command")
     expect_default(spacecraft, "DryMass", "850")
     expect_default(spacecraft, "DateFormat", "TAIModJulian")
+    expect_choices(spacecraft, "SPADSRPInterpolationMethod", ["Bilinear", "Bicubic"])
+    expect_choices_include(spacecraft, "DateFormat", ["TAIModJulian", "UTCGregorian"])
     expect_default(resources["ReportFile"], "LeftJustify", "On")
     propagator = resources["PropSetup"]
     propagator_fields = {field.get("name") for field in propagator["fields"]}
@@ -205,3 +207,25 @@ def expect_default(resource, name, value):
     if field.get("default") != value:
         raise RuntimeError(resource_name + "." + name + " default is " + repr(field.get("default")) +
                            ", expected " + repr(value))
+
+
+def expect_choices(resource, name, choices):
+    resource_name = resource["name"]
+    field = next((f for f in resource.get("fields", []) if f.get("name") == name), None)
+    if field is None:
+        raise RuntimeError(resource_name + " has no " + name + " field")
+    if field.get("choices") != choices:
+        raise RuntimeError(resource_name + "." + name + " choices are " + repr(field.get("choices")) +
+                           ", expected " + repr(choices))
+
+
+def expect_choices_include(resource, name, choices):
+    resource_name = resource["name"]
+    field = next((f for f in resource.get("fields", []) if f.get("name") == name), None)
+    if field is None:
+        raise RuntimeError(resource_name + " has no " + name + " field")
+    listed = field.get("choices") or []
+    missing = [choice for choice in choices if choice not in listed]
+    if missing:
+        raise RuntimeError(resource_name + "." + name + " choices lack " + repr(missing) +
+                           "; got " + repr(listed))

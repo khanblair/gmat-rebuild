@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use app_core::engine_catalog::{Catalog, CatalogError};
+use app_core::engine_catalog::{Catalog, CatalogError, field_choices};
 use engine_protocol::ResourceField;
 use ui::components::{FieldKind, FieldSpec, ResourceGroup};
 
@@ -134,7 +134,7 @@ pub(crate) fn engine_field_specs(
             name: field.name.clone(),
             kind: FieldKind::from_engine_type(&field.field_type),
             value: script_value(detail, &field.name),
-            allowed: Vec::new(),
+            allowed: field_choices(field),
             unit: None,
             read_only: from_include
                 || field.read_only.unwrap_or(false)
