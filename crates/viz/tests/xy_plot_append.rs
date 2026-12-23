@@ -9,6 +9,7 @@ use viz::decimate::decimate;
 fn model(curves: usize) -> XyPlotModel {
     XyPlotModel::from_open(&PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,

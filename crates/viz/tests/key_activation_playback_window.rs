@@ -44,6 +44,7 @@ fn init(cx: &mut TestAppContext) {
 fn orbit_frame() -> PlotOpenFrame {
     PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,
