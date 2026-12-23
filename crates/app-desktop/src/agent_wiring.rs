@@ -107,10 +107,10 @@ impl MainWindow {
                 self.agent_plan_answer(id, *approved, cx);
             }
             AgentPanelEvent::ToggleToolCall { .. } => {}
+            AgentPanelEvent::UndoEdit { .. } => self.agent_undo_edit(event, cx),
         }
     }
 
-    /// Pushes the chat state into the panel.
     /// Ends the turn with a message and redraws the agent panel.
     fn agent_fail_turn(&mut self, message: &str, cx: &mut Context<Self>) {
         self.agent.fail_turn(message);

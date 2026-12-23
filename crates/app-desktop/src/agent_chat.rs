@@ -195,6 +195,7 @@ impl AgentChat {
                     detail: None,
                     diff: DiffContent::None,
                     expanded: false,
+                    undo: None,
                 }));
             }
             SessionEvent::ApprovalNeeded { request_id, .. } => {
@@ -348,6 +349,7 @@ impl AgentChat {
     }
 
     fn finish_tool(&mut self, id: &str, is_error: bool, content: String) {
+        self.offer_undo(id, is_error, &content);
         let state = if is_error {
             ToolCallState::Failed
         } else {

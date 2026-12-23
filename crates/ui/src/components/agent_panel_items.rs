@@ -37,10 +37,20 @@ impl AgentPanel {
         let row_ix = self.rows.len();
         let row = cx.new(|cx| ToolCallRow::new(item, cx));
         let scroller = self.scroller_state.clone();
-        let sub = cx.subscribe(&row, move |_, _, event, cx| {
-            let ToolCallRowEvent::ToggleExpanded { id } = event;
-            scroller.update(cx, |s, cx| s.remeasure_items(row_ix..row_ix + 1, cx));
-            cx.emit(AgentPanelEvent::ToggleToolCall { id: id.clone() });
+        let sub = cx.subscribe(&row, move |_, _, event, cx| match event {
+            ToolCallRowEvent::ToggleExpanded { id } => {
+                scroller.update(cx, |s, cx| s.remeasure_items(row_ix..row_ix + 1, cx));
+                cx.emit(AgentPanelEvent::ToggleToolCall { id: id.clone() });
+            }
+            ToolCallRowEvent::UndoRequested {
+                id,
+                path,
+                after_digest,
+            } => cx.emit(AgentPanelEvent::UndoEdit {
+                id: id.clone(),
+                path: path.clone(),
+                after_digest: after_digest.clone(),
+            }),
         });
         self.rows.push(AgentConversationRow::ToolCall(row.clone()));
         self.entry_views.push(AgentEntryView::ToolCall(row));

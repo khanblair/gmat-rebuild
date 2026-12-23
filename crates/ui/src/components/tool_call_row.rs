@@ -5,14 +5,18 @@ use gpui_kit::{
     IntoElement, ParentElement, Render, Role, StatefulInteractiveElement as _, Styled,
     TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
-    component::{ActiveTheme as _, Icon, Sizable as _, Theme, h_flex, spinner::Spinner, v_flex},
+    component::{
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, button::Button, h_flex,
+        spinner::Spinner, v_flex,
+    },
     div, px,
 };
 
 use crate::{
     components::{
         agent_model::{
-            DiffContent, ToolCallItem, ToolCallRowEvent, ToolCallState, diff_too_large_reason,
+            DiffContent, ToolCallItem, ToolCallRowEvent, ToolCallState, UndoOffer, UndoStatus,
+            diff_too_large_reason,
         },
         diff_view::DiffView,
         safe_text::escape_visible_text,
@@ -210,6 +214,73 @@ impl ToolCallRow {
         }
         container
     }
+
+    /// Emits the undo request for this row's offer. A row without an open offer emits nothing.
+    fn request_undo(&mut self, cx: &mut Context<Self>) {
+        let Some(offer) = self
+            .item
+            .undo
+            .as_ref()
+            .filter(|offer| offer.button_enabled())
+        else {
+            return;
+        };
+        let event = ToolCallRowEvent::UndoRequested {
+            id: self.item.id.clone(),
+            path: offer.path.clone(),
+            after_digest: offer.after_digest.clone(),
+        };
+        cx.emit(event);
+    }
+
+    fn undo_button(&self, offer: &UndoOffer, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = &self.item.id;
+        Button::new(ElementId::Name(format!("tool-undo-{id}").into()))
+            .small()
+            .outline()
+            .label("Undo edit")
+            .accessibility_label("Undo edit")
+            .tab_stop(true)
+            .disabled(!offer.button_enabled())
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.request_undo(cx);
+            }))
+    }
+
+    /// The undo button while the offer is open, then the result or the refusal in words.
+    fn render_undo(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let offer = self.item.undo.as_ref()?;
+        let show_button = offer.shows_button(self.item.state);
+        let message = offer.message();
+        if !show_button && message.is_none() {
+            return None;
+        }
+        let button = show_button.then(|| self.undo_button(offer, cx));
+        let text = message.map(|raw| {
+            let color = match offer.status {
+                UndoStatus::Refused { .. } => theme.warning,
+                _ => theme.muted_foreground,
+            };
+            div()
+                .flex_1()
+                .min_w_0()
+                .whitespace_normal()
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(color)
+                .child(escape_visible_text(&raw).text)
+        });
+        Some(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .px(px(SPACE_2))
+                .pb(px(SPACE_2))
+                .gap(px(SPACE_2))
+                .items_center()
+                .children(button)
+                .children(text),
+        )
+    }
 }
 
 fn build_diff_view(
@@ -352,6 +423,7 @@ impl Render for ToolCallRow {
             .bg(theme.background)
             .overflow_hidden()
             .child(self.render_header(&theme, cx))
+            .children(self.render_undo(&theme, cx))
             .children(details)
     }
 }

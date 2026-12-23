@@ -46,6 +46,7 @@ fn tool_call_item() -> ToolCallItem {
         detail: None,
         diff: DiffContent::None,
         expanded: false,
+        undo: None,
     }
 }
 

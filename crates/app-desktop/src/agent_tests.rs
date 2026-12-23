@@ -104,6 +104,7 @@ fn tool_item(id: &str, state: ToolCallState) -> ToolCallItem {
             after: "new\u{202E}\r\n".to_owned(),
         },
         expanded: false,
+        undo: None,
     }
 }
 

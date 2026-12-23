@@ -83,6 +83,7 @@ fn tool_call_row_is_a_tab_stop(cx: &mut TestAppContext) {
         detail: None,
         diff: DiffContent::None,
         expanded: false,
+        undo: None,
     };
     let (row, cx) = open_in_root(cx, |_, cx| ToolCallRow::new(item, cx));
     let focus = cx.update(|_, app| row.read(app).focus_handle().clone());

@@ -2,6 +2,8 @@
 
 mod agent_conversation_model;
 mod agent_model;
+#[cfg(test)]
+mod agent_model_tests;
 mod agent_panel;
 mod agent_panel_items;
 mod agent_panel_question;
@@ -81,7 +83,7 @@ pub use agent_conversation_model::{
 pub use agent_model::{
     AgentEntry, AgentPanelEvent, AgentPanelState, ApprovalCardEvent, ApprovalDecision,
     ApprovalRequest, ApprovalState, DiffContent, RiskClass, ToolCallItem, ToolCallRowEvent,
-    ToolCallState,
+    ToolCallState, UndoOffer, UndoStatus,
 };
 pub use agent_panel::AgentPanel;
 pub use agent_panel_rows::{

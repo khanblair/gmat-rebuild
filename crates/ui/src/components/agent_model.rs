@@ -104,6 +104,53 @@ pub enum DiffContent {
     Text { before: String, after: String },
     Unavailable { reason: String },
 }
+
+/// Where the undo of one agent edit stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoStatus {
+    /// The button can be used.
+    Offered,
+    /// The undo is running; the button is shown but disabled.
+    Running,
+    /// The file was put back to its state before the edit.
+    Restored,
+    /// The undo did not run. The reason is in words.
+    Refused { reason: String },
+}
+
+/// The undo offer on a finished edit row: the file and the digest it had right after the edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoOffer {
+    pub path: String,
+    pub after_digest: String,
+    pub status: UndoStatus,
+}
+
+impl UndoOffer {
+    /// The button shows on a finished row while the offer is open or its undo is running.
+    pub fn shows_button(&self, state: ToolCallState) -> bool {
+        let open = matches!(self.status, UndoStatus::Offered | UndoStatus::Running);
+        state == ToolCallState::Done && open
+    }
+
+    /// True only while the undo can still be started.
+    pub fn button_enabled(&self) -> bool {
+        self.status == UndoStatus::Offered
+    }
+
+    /// The result or the refusal in words, once the undo has run.
+    pub fn message(&self) -> Option<String> {
+        match &self.status {
+            UndoStatus::Restored => Some(format!(
+                "Restored {} to its state before this edit.",
+                self.path
+            )),
+            UndoStatus::Refused { reason } => Some(format!("Undo refused: {reason}")),
+            UndoStatus::Offered | UndoStatus::Running => None,
+        }
+    }
+}
+
 /// Plain data describing one tool call row in the agent panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolCallItem {
@@ -115,6 +162,8 @@ pub struct ToolCallItem {
     pub detail: Option<String>,
     pub diff: DiffContent,
     pub expanded: bool,
+    /// Set only on the newest file edit that can still be undone.
+    pub undo: Option<UndoOffer>,
 }
 
 /// Lifecycle state of an approval card.
@@ -300,7 +349,15 @@ pub enum AgentPanelState {
 /// Event emitted by a `ToolCallRow`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolCallRowEvent {
-    ToggleExpanded { id: String },
+    ToggleExpanded {
+        id: String,
+    },
+    /// The user pressed "Undo edit" on this row. Path and digest are the offer's.
+    UndoRequested {
+        id: String,
+        path: String,
+        after_digest: String,
+    },
 }
 
 /// Event emitted by an `ApprovalCard`.
@@ -316,6 +373,12 @@ pub enum ApprovalCardEvent {
 pub enum AgentPanelEvent {
     ToggleToolCall {
         id: String,
+    },
+    /// The user asked to undo the newest agent edit. The app runs `edit.undo` as the user.
+    UndoEdit {
+        id: String,
+        path: String,
+        after_digest: String,
     },
     ApprovalAction {
         id: String,
@@ -349,152 +412,4 @@ pub enum AgentPanelEvent {
     ThinkingEffortChanged {
         effort: crate::components::thinking_effort::ThinkingEffort,
     },
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn base_request(risk: RiskClass) -> ApprovalRequest {
-        ApprovalRequest {
-            id: "req-1".to_owned(),
-            action: "Edit Hohmann.script".to_owned(),
-            changes_files: true,
-            files: vec!["Hohmann.script".to_owned()],
-            arguments: vec![("path".to_owned(), "Hohmann.script".to_owned())],
-            diff: DiffContent::Text {
-                before: "a\n".to_owned(),
-                after: "b\n".to_owned(),
-            },
-            risk,
-            state: ApprovalState::Pending,
-            incomplete_reason: None,
-        }
-    }
-
-    #[test]
-    fn only_edit_risk_shows_session_button() {
-        assert!(!base_request(RiskClass::Read).shows_session_button());
-        assert!(base_request(RiskClass::Edit).shows_session_button());
-        assert!(!base_request(RiskClass::External).shows_session_button());
-        assert!(!base_request(RiskClass::Forbidden).shows_session_button());
-    }
-
-    #[test]
-    fn forbidden_request_cannot_be_allowed() {
-        let req = base_request(RiskClass::Forbidden);
-        assert!(!req.allow_enabled());
-        assert!(!req.session_allow_enabled());
-    }
-
-    #[test]
-    fn unshowable_content_disables_both_allow_buttons() {
-        let mut unavailable = base_request(RiskClass::Edit);
-        unavailable.diff = DiffContent::Unavailable {
-            reason: "Binary file cannot be shown as a diff.".to_owned(),
-        };
-        assert!(!unavailable.allow_enabled());
-        assert!(!unavailable.session_allow_enabled());
-        assert!(unavailable.unshowable_reason().is_some());
-
-        let mut incomplete = base_request(RiskClass::Edit);
-        incomplete.incomplete_reason = Some("Diff was truncated by the host.".to_owned());
-        assert!(!incomplete.allow_enabled());
-        assert!(!incomplete.session_allow_enabled());
-
-        let mut huge_line = base_request(RiskClass::Edit);
-        huge_line.diff = DiffContent::Text {
-            before: "x".repeat(MAX_DIFF_LINE_BYTES + 1),
-            after: "y".to_owned(),
-        };
-        assert!(!huge_line.allow_enabled());
-        assert!(!huge_line.session_allow_enabled());
-
-        let mut huge_path = base_request(RiskClass::Edit);
-        huge_path.files = vec!["a".repeat(MAX_FIELD_BYTES + 1)];
-        assert!(!huge_path.allow_enabled());
-        assert!(!huge_path.session_allow_enabled());
-    }
-
-    #[test]
-    fn diff_and_file_requirement_follows_changes_files_not_risk_class() {
-        let mut edit_run = base_request(RiskClass::Edit);
-        edit_run.action = "Run Hohmann.script".to_owned();
-        edit_run.changes_files = false;
-        edit_run.files.clear();
-        edit_run.diff = DiffContent::None;
-        assert!(edit_run.allow_enabled());
-        assert!(edit_run.shows_session_button());
-        assert!(edit_run.session_allow_enabled());
-        assert!(edit_run.unshowable_reason().is_none());
-
-        let mut edit_file_no_diff = base_request(RiskClass::Edit);
-        edit_file_no_diff.changes_files = true;
-        edit_file_no_diff.diff = DiffContent::None;
-        assert!(!edit_file_no_diff.allow_enabled());
-        assert!(!edit_file_no_diff.session_allow_enabled());
-
-        let mut ext_file_no_diff = base_request(RiskClass::External);
-        ext_file_no_diff.changes_files = true;
-        ext_file_no_diff.diff = DiffContent::None;
-        assert!(!ext_file_no_diff.allow_enabled());
-        assert!(!ext_file_no_diff.shows_session_button());
-        assert!(ext_file_no_diff.unshowable_reason().is_some());
-
-        let mut ext_file_no_files = base_request(RiskClass::External);
-        ext_file_no_files.changes_files = true;
-        ext_file_no_files.files.clear();
-        assert!(!ext_file_no_files.allow_enabled());
-
-        let mut ext_no_change = base_request(RiskClass::External);
-        ext_no_change.changes_files = false;
-        ext_no_change.diff = DiffContent::None;
-        ext_no_change.files.clear();
-        assert!(ext_no_change.allow_enabled());
-        assert!(!ext_no_change.shows_session_button());
-
-        let mut unavailable_non_file = base_request(RiskClass::Edit);
-        unavailable_non_file.changes_files = false;
-        unavailable_non_file.files.clear();
-        unavailable_non_file.diff = DiffContent::Unavailable {
-            reason: "Output could not be shown.".to_owned(),
-        };
-        assert!(!unavailable_non_file.allow_enabled());
-        assert!(!unavailable_non_file.session_allow_enabled());
-    }
-
-    #[test]
-    fn empty_required_fields_count_as_unshowable() {
-        let mut empty_action = base_request(RiskClass::External);
-        empty_action.action = "   ".to_owned();
-        assert!(!empty_action.allow_enabled());
-        assert!(empty_action.unshowable_reason().is_some());
-
-        let mut edit_no_files = base_request(RiskClass::Edit);
-        edit_no_files.files.clear();
-        assert!(!edit_no_files.allow_enabled());
-        assert!(!edit_no_files.session_allow_enabled());
-
-        let mut empty_path = base_request(RiskClass::External);
-        empty_path.files = vec!["valid.script".to_owned(), "  ".to_owned()];
-        assert!(!empty_path.allow_enabled());
-
-        let mut empty_arg_name = base_request(RiskClass::Edit);
-        empty_arg_name.arguments = vec![("".to_owned(), "value".to_owned())];
-        assert!(!empty_arg_name.allow_enabled());
-        assert!(!empty_arg_name.session_allow_enabled());
-    }
-
-    #[test]
-    fn settled_requests_disable_allow_buttons() {
-        let mut allowed = base_request(RiskClass::Edit);
-        allowed.state = ApprovalState::Allowed;
-        assert!(!allowed.allow_enabled());
-        assert!(!allowed.session_allow_enabled());
-
-        let mut refused = base_request(RiskClass::Edit);
-        refused.state = ApprovalState::Refused;
-        assert!(!refused.allow_enabled());
-        assert!(!refused.session_allow_enabled());
-    }
 }

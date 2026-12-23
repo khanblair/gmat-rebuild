@@ -32,6 +32,7 @@ mod agent_tests;
 mod agent_window_support;
 #[cfg(test)]
 mod agent_window_tests;
+mod agent_undo;
 mod agent_wiring;
 #[cfg(test)]
 mod agent_wiring_tests;

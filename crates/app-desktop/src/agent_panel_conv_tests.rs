@@ -36,6 +36,7 @@ fn sample_tool(id: &str) -> ToolCallItem {
         detail: None,
         diff: DiffContent::None,
         expanded: false,
+        undo: None,
     }
 }
 
