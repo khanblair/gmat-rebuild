@@ -2,11 +2,18 @@
 
 use gpui_kit::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
-    Styled, TestSupportExt as _, Window, component::ActiveTheme as _, div, px,
+    Styled, TestSupportExt as _, Window,
+    component::{
+        ActiveTheme as _, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        h_flex, v_flex,
+    },
+    div, px,
 };
-use ui::tokens::SPACE_5;
+use ui::tokens::{SPACE_2, SPACE_5};
 
 use crate::shell::MainWindow;
+use crate::ui_settings::ScriptNameDisplay;
 
 const SETTINGS_DIALOG_MAX_WIDTH: f32 = 720.0;
 const SETTINGS_DIALOG_MAX_HEIGHT: f32 = 580.0;
@@ -51,6 +58,49 @@ pub fn render_settings_overlay(
                 .on_click(|_, _, cx| {
                     cx.stop_propagation();
                 })
-                .child(view.provider_settings().clone()),
+                .child(
+                    v_flex()
+                        .size_full()
+                        .min_h_0()
+                        .gap(px(SPACE_2))
+                        .child(render_display_row(view, cx))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .child(view.provider_settings().clone()),
+                        ),
+                ),
         )
+}
+
+/// The display choices: when a field shows its GMAT script name. The chosen one is filled.
+fn render_display_row(view: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement + use<> {
+    let current = view.resource_book.script_names;
+    let choice = |value: ScriptNameDisplay, cx: &mut Context<MainWindow>| {
+        let id = match value {
+            ScriptNameDisplay::Always => "settings-script-names-always",
+            ScriptNameDisplay::OnHover => "settings-script-names-on-hover",
+        };
+        let button = Button::new(id)
+            .small()
+            .label(format!("Field script names: {}", value.label()))
+            .accessibility_label(format!("Show field script names: {}", value.label()))
+            .tab_stop(true)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.set_script_name_display(value, window, cx);
+            }));
+        if value == current {
+            button.primary()
+        } else {
+            button.outline()
+        }
+    };
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .flex_shrink_0()
+        .gap(px(SPACE_2))
+        .child(choice(ScriptNameDisplay::Always, cx))
+        .child(choice(ScriptNameDisplay::OnHover, cx))
 }

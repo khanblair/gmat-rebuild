@@ -18,6 +18,7 @@ use crate::resource_ops::{
 use crate::shell::MainWindow;
 
 mod detail;
+mod unsaved;
 
 /// The message for a form edit or a tree action that the script's unsaved text blocks.
 pub(crate) const UNSAVED_TEXT: &str = "The script has unsaved text. Save it or discard it first.";
@@ -107,6 +108,10 @@ impl MainWindow {
     }
 
     fn resource_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Typed values that are not applied wait for the owner's answer first.
+        if self.hold_unapplied_select(window, cx) {
+            return;
+        }
         self.resource_book.generation = self.resource_book.generation.wrapping_add(1);
         self.resource_load_detail(Vec::new(), window, cx);
     }
@@ -167,6 +172,8 @@ impl MainWindow {
 
     /// Shows a refusal beside the field of a form edit, or on the tree row of a tree action.
     fn refuse_writes(&mut self, ops: &[WriteOp], message: String, cx: &mut Context<Self>) {
+        // A refused Apply keeps the typed text on the shown resource, so the pick is dropped.
+        self.resource_book.pending_select = None;
         match ops.first() {
             Some(WriteOp::Set { field, .. }) => {
                 let errors = [(field.clone(), message)];
@@ -219,6 +226,8 @@ impl MainWindow {
     ) {
         self.resource_book.busy = false;
         self.resource_book.write_task = None;
+        let pick = self.resource_book.pending_select.take();
+        let succeeded = result.is_ok();
         let errors = match result {
             Ok(()) => {
                 self.resource_book.item_errors.clear();
@@ -228,6 +237,11 @@ impl MainWindow {
         };
         // The editor re-reads the file. Its own guard refuses if the user typed meanwhile.
         self.script_mission_changed(cx);
+        if let Some(name) = pick.filter(|_| succeeded) {
+            // The applied values are in the file now, so the panel can leave them behind.
+            self.resource_blank_panel(window, cx);
+            self.select_pending(&name, cx);
+        }
         self.resource_reload(errors, window, cx);
     }
 

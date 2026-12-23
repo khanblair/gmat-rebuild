@@ -39,6 +39,9 @@ mod agent_wiring_tests;
 mod command_templates;
 #[cfg(test)]
 mod completion_live_tests;
+// Wired to runs, help and textures by task P7-09b, which removes this allow.
+#[allow(dead_code)]
+mod gmat_install;
 #[cfg(test)]
 mod help_window_tests;
 mod help_wiring;
@@ -156,6 +159,7 @@ mod summary_tests;
 #[cfg(test)]
 mod summary_window_tests;
 mod summary_wiring;
+mod ui_settings;
 mod view_actions;
 mod view_arrange;
 mod view_facts;

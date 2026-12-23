@@ -3,6 +3,7 @@
 //! work runs in `resource_ops`; the event handling and writes are in `resource_events`.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Styled,
@@ -17,6 +18,7 @@ use ui::components::{
 use crate::resource_catalog::{CatalogState, addable_types_for};
 use crate::resource_ops::{ResourceRecord, tree_items};
 use crate::shell::MainWindow;
+use crate::ui_settings::{self, ScriptNameDisplay};
 
 /// The notice shown when no mission is open.
 pub(crate) const NO_MISSION: &str = "No mission is open.";
@@ -45,6 +47,13 @@ pub(crate) struct ResourceBook {
     /// The engine catalog for the open mission's session.
     pub(crate) catalog: CatalogState,
     pub(crate) catalog_task: Option<Task<()>>,
+    /// When a field shows its script name. Saved in `ui-settings.json`.
+    pub(crate) script_names: ScriptNameDisplay,
+    /// Where the display settings are saved. `None` in tests, so no test touches the home folder.
+    pub(crate) ui_settings_path: Option<PathBuf>,
+    /// The resource the user picked while the panel held typed values that are not applied.
+    /// It is selected once the user applies or discards those values.
+    pub(crate) pending_select: Option<String>,
     _subs: Vec<Subscription>,
 }
 
@@ -67,9 +76,18 @@ impl ResourceBook {
                 this.on_panel_event(event.clone(), window, cx);
             },
         );
+        let ui_settings_path = ui_settings::default_path();
+        let script_names = ui_settings_path
+            .as_deref()
+            .and_then(|path| ui_settings::load(path).ok())
+            .map(|settings| settings.script_names)
+            .unwrap_or_default();
         Self {
             tree,
             panel,
+            script_names,
+            ui_settings_path,
+            pending_select: None,
             records: Vec::new(),
             notice: Some(NO_MISSION.to_string()),
             item_errors: BTreeMap::new(),
