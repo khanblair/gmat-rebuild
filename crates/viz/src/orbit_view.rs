@@ -11,18 +11,20 @@ use gpui_kit::{
     ScrollEvent, ScrollStrategy, StatefulInteractiveElement as _, Styled, Task,
     TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
-    component::{ActiveTheme as _, Icon, Sizable as _, Theme, h_flex, v_flex},
+    component::{ActiveTheme as _, Theme, h_flex, v_flex},
     div, px,
 };
 use ui::{
     components::panel_placeholder,
-    tokens::{ICON_SMALL, SPACE_2, SPACE_3, SPACE_4, TYPE_DENSE_SIZE},
+    tokens::{SPACE_2, SPACE_3},
 };
 
 use crate::{
     orbit_camera::OrbitCamera,
     orbit_chrome::{orbit_canvas, reset_button},
+    orbit_error::error_view,
     orbit_model::OrbitPlotModel,
+    orbit_start,
     orbit_state::OrbitPlotState,
     orbit_table::render_orbit_table,
     orbit_texture::OrbitTextureState,
@@ -153,6 +155,10 @@ impl OrbitPlotView {
         self.state.open(frame);
         self.selected_row = 0;
         self.auto_fit = true;
+        self.camera = orbit_start::start_camera(&self.state).unwrap_or(OrbitCamera {
+            frame: None,
+            ..self.camera
+        });
         self.playback.stop();
         self.sync_ticks(cx);
         self.refit();
@@ -194,7 +200,7 @@ impl OrbitPlotView {
 
     /// Fits all the data again, and sets the default angles.
     pub fn reset_view(&mut self, cx: &mut Context<Self>) {
-        self.camera.reset();
+        self.camera = orbit_start::start_camera(&self.state).unwrap_or_default();
         self.auto_fit = true;
         self.refit();
         cx.notify();
@@ -459,37 +465,7 @@ impl Render for OrbitPlotView {
                     .error()
                     .unwrap_or("The plot could not be shown.")
                     .to_owned();
-                v_flex()
-                    .id("orbit-plot-error")
-                    .test_support()
-                    .aria_label(message.clone())
-                    .size_full()
-                    .p(px(SPACE_4))
-                    .gap(px(SPACE_2))
-                    .bg(theme.background)
-                    .child(
-                        h_flex()
-                            .items_center()
-                            .gap(px(SPACE_2))
-                            .child(
-                                Icon::new(LucideIcon::TriangleAlert)
-                                    .with_size(px(ICON_SMALL))
-                                    .text_color(theme.danger),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(TYPE_DENSE_SIZE))
-                                    .text_color(theme.foreground)
-                                    .child("Plot could not be shown"),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_DENSE_SIZE))
-                            .text_color(theme.muted_foreground)
-                            .child(message),
-                    )
-                    .into_any_element()
+                error_view(message, &theme).into_any_element()
             }
             Status::Streaming | Status::Filled => match self.state.model().cloned() {
                 Some(model) => self.render_data(model, &theme, cx).into_any_element(),

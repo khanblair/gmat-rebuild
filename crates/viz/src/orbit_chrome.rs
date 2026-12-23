@@ -105,8 +105,10 @@ pub fn orbit_canvas(
                         cursor,
                     );
                     let side = disc_side(2.0 * plan.body.2);
+                    // The body texture is laid out for the turntable: a framed camera gets a plain disc.
                     let request = source
                         .as_ref()
+                        .filter(|_| camera.frame.is_none())
                         .map(|source| source.request(camera.yaw, camera.pitch, side));
                     let disc = disc_cache.borrow_mut().disc(window, request);
                     let frame = PlanFrame {

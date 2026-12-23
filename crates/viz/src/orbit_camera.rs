@@ -36,6 +36,30 @@ pub struct Projected {
     pub hidden: bool,
 }
 
+/// A frame for a script camera whose up is not Z or whose target is not the origin. Data points
+/// are turned into the frame before the yaw and pitch apply, so the turntable math stays the same.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewFrame {
+    /// Rows are the frame's x, y and z axes in data units. They are unit vectors and right-handed.
+    /// The z row is the script's up.
+    pub basis: [[f32; 3]; 3],
+    /// The point the camera looks at, in data units. It is the centre of the view.
+    pub target: [f32; 3],
+}
+
+impl ViewFrame {
+    /// Turns a data point into the frame: its offset from the target, turned by the basis.
+    pub fn to_frame(&self, p: [f32; 3]) -> [f32; 3] {
+        let d = [
+            p[0] - self.target[0],
+            p[1] - self.target[1],
+            p[2] - self.target[2],
+        ];
+        self.basis
+            .map(|row| row[0] * d[0] + row[1] * d[1] + row[2] * d[2])
+    }
+}
+
 /// Camera state. `extent` is the radius of everything the view must show.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OrbitCamera {
@@ -46,6 +70,8 @@ pub struct OrbitCamera {
     pub pan: [f32; 2],
     /// Radius of the data and the body, in data units.
     pub extent: f32,
+    /// Set for a script camera with another up or target. None for the turntable around the origin.
+    pub frame: Option<ViewFrame>,
 }
 
 impl Default for OrbitCamera {
@@ -56,6 +82,7 @@ impl Default for OrbitCamera {
             zoom: 1.0,
             pan: [0.0, 0.0],
             extent: 1.0,
+            frame: None,
         }
     }
 }
@@ -73,12 +100,13 @@ impl OrbitCamera {
         self.pan = [0.0, 0.0];
     }
 
-    /// Back to the default angles, and the fit.
+    /// Back to the default turntable angles, and the fit. The frame goes too.
     pub fn reset(&mut self) {
         self.yaw = DEFAULT_YAW;
         self.pitch = DEFAULT_PITCH;
         self.zoom = 1.0;
         self.pan = [0.0, 0.0];
+        self.frame = None;
     }
 
     /// Turns the view by `dyaw` and `dpitch` radians.
@@ -127,13 +155,8 @@ impl OrbitCamera {
         height: f32,
         body_radius: f32,
     ) -> Option<Projected> {
-        let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
-        let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
-        let x1 = p[0] * cos_yaw - p[1] * sin_yaw;
-        let y1 = p[0] * sin_yaw + p[1] * cos_yaw;
-        let sx = x1;
-        let sy = y1 * sin_pitch + p[2] * cos_pitch;
-        let toward = -y1 * cos_pitch + p[2] * sin_pitch;
+        let q = self.frame.map_or(p, |frame| frame.to_frame(p));
+        let (sx, sy, toward) = self.turn(q);
         let distance = DISTANCE_FACTOR * self.extent;
         let depth = distance - toward;
         if depth <= 0.05 * distance {
@@ -141,13 +164,31 @@ impl OrbitCamera {
         }
         let scale = self.focal(width, height) / depth;
         let half = width.min(height) * 0.5;
+        // The body sits at the data origin, which a frame may move on screen.
+        let body = self
+            .frame
+            .map_or([0.0; 3], |frame| frame.to_frame([0.0; 3]));
+        let (bx, by, body_toward) = self.turn(body);
+        let (dx, dy) = (sx - bx, sy - by);
         let body_r2 = body_radius * body_radius;
         Some(Projected {
             x: width * 0.5 + self.pan[0] * half + sx * scale,
             y: height * 0.5 + self.pan[1] * half - sy * scale,
             toward,
-            hidden: toward < 0.0 && sx * sx + sy * sy < body_r2,
+            hidden: toward - body_toward < 0.0 && dx * dx + dy * dy < body_r2,
         })
+    }
+
+    /// Turns a point in frame coordinates by the yaw and pitch. Returns the screen x and y,
+    /// before the scale, and the distance towards the camera.
+    fn turn(&self, q: [f32; 3]) -> (f32, f32, f32) {
+        let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
+        let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
+        let x1 = q[0] * cos_yaw - q[1] * sin_yaw;
+        let y1 = q[0] * sin_yaw + q[1] * cos_yaw;
+        let sy = y1 * sin_pitch + q[2] * cos_pitch;
+        let toward = -y1 * cos_pitch + q[2] * sin_pitch;
+        (x1, sy, toward)
     }
 
     /// Focal length in pixels. With the depth in data units it gives pixels per unit.

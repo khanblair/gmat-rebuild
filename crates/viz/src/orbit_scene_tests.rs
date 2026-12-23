@@ -15,6 +15,7 @@ fn level() -> OrbitCamera {
         zoom: 1.0,
         pan: [0.0, 0.0],
         extent: 1.0,
+        frame: None,
     }
 }
 
