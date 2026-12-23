@@ -71,6 +71,7 @@ mod run_state;
 mod run_toolbar;
 mod safe_text;
 mod script_editor;
+mod script_editor_menu;
 mod script_editor_model;
 #[cfg(test)]
 mod script_editor_model_tests;
@@ -184,8 +185,11 @@ pub use safe_text::{
     escape_str, escape_visible_text, is_control_or_direction_char, layout_rows, wrap_text_columns,
 };
 pub use script_editor::{
-    ScriptBarControl, ScriptCommand, ScriptEditor, ScriptEditorEvent, command_for_key,
+    ScriptBarControl, ScriptCommand, ScriptComment, ScriptComplete, ScriptEditor,
+    ScriptEditorEvent, ScriptFind, ScriptGoToLine, ScriptIndent, ScriptNextProblem, ScriptOutdent,
+    ScriptSaveAndSync, command_for_key,
 };
+pub use script_editor_menu::bind_script_editor_keys;
 pub use script_editor_model::{
     CompletionSource, DiagnosticList, DiagnosticSeverity, ScriptDiagnostic, ScriptSyncState,
     TextEdit, change_indent, find_next, line_offset, line_start, replace_all, toggle_comment,

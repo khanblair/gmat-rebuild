@@ -39,7 +39,7 @@ fn marked(
 fn replace_current_replaces_the_selected_match_and_moves_on(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "Run;\nRun;\n");
-    run_from_toolbar(cx, &editor, ScriptCommand::Find);
+    run_editor_command(cx, &editor, ScriptCommand::Find);
     cx.simulate_keystrokes("r u n");
     settle(cx);
     press(cx, "enter");
@@ -64,7 +64,7 @@ fn replace_current_replaces_the_selected_match_and_moves_on(cx: &mut TestAppCont
 fn replace_all_replaces_every_match_in_one_edit(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "Run;\nRun;\n");
-    run_from_toolbar(cx, &editor, ScriptCommand::Find);
+    run_editor_command(cx, &editor, ScriptCommand::Find);
     cx.simulate_keystrokes("r u n");
     settle(cx);
     press(cx, "tab");
@@ -79,7 +79,7 @@ fn replace_all_replaces_every_match_in_one_edit(cx: &mut TestAppContext) {
 fn replace_all_with_no_match_says_so(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "Run;\n");
-    run_from_toolbar(cx, &editor, ScriptCommand::Find);
+    run_editor_command(cx, &editor, ScriptCommand::Find);
     cx.simulate_keystrokes("m i s s");
     settle(cx);
     press_bar(cx, &editor, ScriptBarControl::ReplaceAll);
@@ -91,7 +91,7 @@ fn replace_all_with_no_match_says_so(cx: &mut TestAppContext) {
 fn find_next_button_moves_to_the_match(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "a\nb\nRun;\n");
-    run_from_toolbar(cx, &editor, ScriptCommand::Find);
+    run_editor_command(cx, &editor, ScriptCommand::Find);
     cx.simulate_keystrokes("r u n");
     settle(cx);
     press_bar(cx, &editor, ScriptBarControl::FindNext);

@@ -4,12 +4,28 @@
 
 use std::ops::Range;
 
-use gpui_kit::{Context, Window};
+use gpui_kit::{Context, Window, actions};
 
 use super::{OpenBar, ScriptEditor, ScriptEditorEvent};
 use crate::components::script_editor_model::{self as model, TextEdit};
 
 const READ_ONLY_MESSAGE: &str = "The script is read only. Unlock it to edit.";
+
+// The Edit menu and the right-click menu send these. Each one runs the matching command
+// on the editor that has focus, or the editor the app shows.
+actions!(
+    script_editor,
+    [
+        ScriptFind,
+        ScriptGoToLine,
+        ScriptComment,
+        ScriptIndent,
+        ScriptOutdent,
+        ScriptComplete,
+        ScriptNextProblem,
+        ScriptSaveAndSync,
+    ]
+);
 
 /// Every command with a shortcut or a visible control.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +43,8 @@ pub enum ScriptCommand {
 }
 
 impl ScriptCommand {
-    /// Controls in the toolbar, in tab order.
+    /// Every command. The editor has no toolbar: the Edit menu, the right-click menu and the
+    /// keys run them, and tests walk this list.
     pub const TOOLBAR: [ScriptCommand; 10] = [
         ScriptCommand::Find,
         ScriptCommand::GoToLine,
@@ -117,7 +134,8 @@ fn line_of(text: &str, offset: usize) -> usize {
 }
 
 impl ScriptEditor {
-    pub(super) fn run_command(
+    /// Runs one command on this editor, as its key or its menu item does.
+    pub fn run_command(
         &mut self,
         command: ScriptCommand,
         window: &mut Window,

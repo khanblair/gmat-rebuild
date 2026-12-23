@@ -75,18 +75,8 @@ pub fn focus_editor(cx: &mut VisualTestContext, editor: &Entity<ScriptEditor>) {
     settle(cx);
 }
 
-pub fn command_handle(
-    cx: &mut VisualTestContext,
-    editor: &Entity<ScriptEditor>,
-    command: ScriptCommand,
-) -> FocusHandle {
-    cx.update(|_, app| {
-        editor
-            .read(app)
-            .command_focus(command)
-            .expect("toolbar control exists")
-            .clone()
-    })
+pub fn status_handle(cx: &mut VisualTestContext, editor: &Entity<ScriptEditor>) -> FocusHandle {
+    cx.update(|_, app| editor.read(app).status_focus().clone())
 }
 
 pub fn bar_handle(
@@ -103,15 +93,14 @@ pub fn bar_handle(
     })
 }
 
-/// Focuses a toolbar control and presses Enter on it.
-pub fn run_from_toolbar(
+/// Runs one command on the editor, as its Edit-menu item or key does.
+pub fn run_editor_command(
     cx: &mut VisualTestContext,
     editor: &Entity<ScriptEditor>,
     command: ScriptCommand,
 ) {
-    let handle = command_handle(cx, editor, command);
-    focus_on(cx, &handle);
-    press(cx, "enter");
+    cx.update(|window, app| editor.update(app, |e, cx| e.run_command(command, window, cx)));
+    settle(cx);
 }
 
 /// Focuses a bar control and presses Enter on it.

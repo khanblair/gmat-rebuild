@@ -26,7 +26,10 @@ mod ops;
 #[path = "script_editor_rows.rs"]
 mod rows;
 
-pub use ops::{ScriptCommand, command_for_key};
+pub use ops::{
+    ScriptCommand, ScriptComment, ScriptComplete, ScriptFind, ScriptGoToLine, ScriptIndent,
+    ScriptNextProblem, ScriptOutdent, ScriptSaveAndSync, command_for_key,
+};
 
 /// Events the caller handles. The editor never writes a file or starts a run itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +95,8 @@ pub struct ScriptEditor {
     open_bar: Option<OpenBar>,
     case_sensitive: bool,
     status: SharedString,
-    command_focus: Vec<(ScriptCommand, FocusHandle)>,
+    /// The status line below the text. Escape moves focus here, out of the text.
+    status_focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -123,11 +127,6 @@ impl ScriptEditor {
             }),
         ];
 
-        let command_focus = ScriptCommand::TOOLBAR
-            .iter()
-            .map(|command| (*command, cx.focus_handle().tab_stop(true)))
-            .collect();
-
         let bar_focus = [
             ScriptBarControl::FindNext,
             ScriptBarControl::Replace,
@@ -154,7 +153,7 @@ impl ScriptEditor {
             open_bar: None,
             case_sensitive: false,
             status: SharedString::default(),
-            command_focus,
+            status_focus: cx.focus_handle().tab_stop(true),
             _subs: subs,
         }
     }
@@ -263,12 +262,9 @@ impl ScriptEditor {
         self.editor.read(cx).input_bounds()
     }
 
-    /// Focus handle for a toolbar command, for keyboard tests and focus order.
-    pub fn command_focus(&self, command: ScriptCommand) -> Option<&FocusHandle> {
-        self.command_focus
-            .iter()
-            .find(|(c, _)| *c == command)
-            .map(|(_, handle)| handle)
+    /// Focus handle for the status line, where Escape leaves the text. Tests use it.
+    pub fn status_focus(&self) -> &FocusHandle {
+        &self.status_focus
     }
 
     /// Focus handle for a control in the find or go-to bar.
@@ -330,12 +326,10 @@ impl ScriptEditor {
         cx.stop_propagation();
     }
 
-    /// Escape moves focus to the first toolbar control. Tab is not used for this because
-    /// Tab inside the script indents.
+    /// Escape moves focus to the status line, outside the text. Tab is not used for this
+    /// because Tab inside the script indents, so Escape is the only keyboard way out.
     fn leave_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, handle)) = self.command_focus.first() {
-            handle.focus(window, cx);
-        }
+        self.status_focus.focus(window, cx);
     }
 }
 
@@ -343,22 +337,22 @@ impl Render for ScriptEditor {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Capture-phase action listeners run before the text widget's own bindings for
         // Cmd+F, Cmd+Shift+F, Cmd+] and Cmd+[, so there is one search and one indent step.
-        let mut column = rows::column_root(cx)
-            .capture_action(cx.listener(|this, _: &Search, window, cx| {
-                this.take_action(ScriptCommand::Find, window, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &Replace, window, cx| {
-                this.take_action(ScriptCommand::Find, window, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &Indent, window, cx| {
-                this.take_action(ScriptCommand::Indent, window, cx);
-            }))
-            .capture_action(cx.listener(|this, _: &Outdent, window, cx| {
-                this.take_action(ScriptCommand::Outdent, window, cx);
-            }))
-            .on_key_down(cx.listener(Self::on_key_down));
-        column = column.child(rows::render_sync_header(self, cx));
-        column = column.child(rows::render_toolbar(self, cx));
+        let read_only = self.is_read_only();
+        let mut column =
+            crate::components::script_editor_menu::bind_commands(rows::column_root(cx), cx)
+                .capture_action(cx.listener(|this, _: &Search, window, cx| {
+                    this.take_action(ScriptCommand::Find, window, cx);
+                }))
+                .capture_action(cx.listener(|this, _: &Replace, window, cx| {
+                    this.take_action(ScriptCommand::Find, window, cx);
+                }))
+                .capture_action(cx.listener(|this, _: &Indent, window, cx| {
+                    this.take_action(ScriptCommand::Indent, window, cx);
+                }))
+                .capture_action(cx.listener(|this, _: &Outdent, window, cx| {
+                    this.take_action(ScriptCommand::Outdent, window, cx);
+                }))
+                .on_key_down(cx.listener(Self::on_key_down));
         if let Some(bar) = self.open_bar {
             column = column.child(rows::render_bar(self, bar, cx));
         }
@@ -379,7 +373,10 @@ impl Render for ScriptEditor {
                 // builder value on every render, so the flag must be passed here.
                 .child(
                     Editor::new(&self.editor)
-                        .readonly(self.is_read_only())
+                        .readonly(read_only)
+                        .context_menu(move |menu, _, _| {
+                            crate::components::script_editor_menu::context_menu(menu, read_only)
+                        })
                         .size_full(),
                 ),
         );

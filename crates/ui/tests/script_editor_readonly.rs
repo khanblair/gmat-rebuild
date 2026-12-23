@@ -126,7 +126,7 @@ fn read_only_blocks_comment(cx: &mut TestAppContext) {
 fn read_only_blocks_replace_and_replace_all(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "Run;\nRun;\n");
-    run_from_toolbar(cx, &editor, ScriptCommand::Find);
+    run_editor_command(cx, &editor, ScriptCommand::Find);
     cx.simulate_keystrokes("r u n");
     settle(cx);
     set_sync(cx, &editor, ScriptSyncState::ReadOnly);

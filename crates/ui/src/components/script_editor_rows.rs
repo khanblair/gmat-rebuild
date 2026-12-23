@@ -2,99 +2,20 @@
 //! completion list, problem list and status line. Colors come from the theme.
 
 use gpui_kit::{
-    Context, FontWeight, IntoElement, ParentElement, Styled,
+    Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement, Styled,
     assets::IconName as LucideIcon,
-    component::{
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _, button::Button, h_flex,
-        input::Input, v_flex,
-    },
+    component::{ActiveTheme as _, Sizable as _, button::Button, h_flex, input::Input, v_flex},
     div, px,
 };
 
-use super::{OpenBar, ScriptBarControl, ScriptCommand, ScriptEditor};
+use super::{OpenBar, ScriptBarControl, ScriptEditor};
 use crate::{
-    components::script_editor_model::{DiagnosticSeverity, ScriptSyncState},
-    tokens::{ICON_SMALL, SPACE_1, SPACE_2, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE, TYPE_TITLE_SIZE},
+    components::script_editor_model::DiagnosticSeverity,
+    tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE},
 };
 
 pub(super) fn column_root(_cx: &mut Context<ScriptEditor>) -> gpui_kit::Div {
     v_flex().size_full().min_h_0().gap(px(SPACE_1))
-}
-
-fn sync_icon(sync: ScriptSyncState) -> LucideIcon {
-    match sync {
-        ScriptSyncState::Synchronized => LucideIcon::CircleCheck,
-        ScriptSyncState::ReadOnly => LucideIcon::Info,
-        ScriptSyncState::GuiModified
-        | ScriptSyncState::ScriptModified
-        | ScriptSyncState::Unsynchronized => LucideIcon::TriangleAlert,
-    }
-}
-
-pub(super) fn render_sync_header(
-    this: &ScriptEditor,
-    cx: &mut Context<ScriptEditor>,
-) -> impl IntoElement {
-    let theme = cx.theme().clone();
-    let sync = this.sync_state();
-    let color = match sync {
-        ScriptSyncState::Synchronized => theme.success,
-        ScriptSyncState::ReadOnly => theme.muted_foreground,
-        _ => theme.warning,
-    };
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .gap(px(SPACE_2))
-        .items_center()
-        .child(
-            Icon::new(sync_icon(sync))
-                .with_size(px(ICON_SMALL))
-                .text_color(color),
-        )
-        .child(
-            div()
-                .text_size(px(TYPE_TITLE_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.foreground)
-                .child(sync.label()),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(sync.detail()),
-        )
-}
-
-pub(super) fn render_toolbar(
-    this: &ScriptEditor,
-    cx: &mut Context<ScriptEditor>,
-) -> impl IntoElement {
-    let read_only = this.is_read_only();
-    let mut row = h_flex().w_full().min_w_0().gap(px(SPACE_1)).flex_wrap();
-    for (command, handle) in &this.command_focus {
-        let command = *command;
-        let edits_text = matches!(
-            command,
-            ScriptCommand::Comment | ScriptCommand::Indent | ScriptCommand::Outdent
-        );
-        let label = format!("{} ({})", command.label(), command.shortcut());
-        row = row.child(
-            Button::new(command.id())
-                .xsmall()
-                .outline()
-                .label(label)
-                .track_focus(handle)
-                .tab_stop(true)
-                .disabled(edits_text && read_only)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.run_command(command, window, cx);
-                })),
-        );
-    }
-    row
 }
 
 pub(super) fn render_bar(
@@ -246,6 +167,7 @@ pub(super) fn render_diagnostics(
     list
 }
 
+/// The status line below the text. It can take focus: Escape moves focus here.
 pub(super) fn render_status(
     this: &ScriptEditor,
     cx: &mut Context<ScriptEditor>,
@@ -255,6 +177,8 @@ pub(super) fn render_status(
         .w_full()
         .min_w_0()
         .py(px(SPACE_2))
+        .track_focus(this.status_focus())
+        .tab_stop(true)
         .text_size(px(TYPE_DENSE_SIZE))
         .text_color(theme.muted_foreground)
         .child(this.status().clone())

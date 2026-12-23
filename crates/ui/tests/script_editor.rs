@@ -1,5 +1,5 @@
 //! Script editor window tests, inside `Root`. Commands run from the keyboard: each
-//! toolbar control is focused and Enter is pressed, or the editor gets a key press.
+//! command runs on the editor, as its menu item does, or the editor gets a key press.
 
 use std::{cell::RefCell, rc::Rc, time::Instant};
 
@@ -75,58 +75,60 @@ fn focus_editor(cx: &mut VisualTestContext, editor: &Entity<ScriptEditor>) {
     settle(cx);
 }
 
-fn command_handle(
+fn status_handle(
     cx: &mut VisualTestContext,
     editor: &Entity<ScriptEditor>,
-    command: ScriptCommand,
 ) -> gpui_kit::FocusHandle {
-    cx.update(|_, app| {
-        editor
-            .read(app)
-            .command_focus(command)
-            .expect("toolbar control exists")
-            .clone()
-    })
+    cx.update(|_, app| editor.read(app).status_focus().clone())
 }
 
-/// Focuses a toolbar control and presses Enter on it.
-fn run_from_toolbar(
+/// Runs one command on the editor, as its Edit-menu item or key does.
+fn run_editor_command(
     cx: &mut VisualTestContext,
     editor: &Entity<ScriptEditor>,
     command: ScriptCommand,
 ) {
-    let handle = command_handle(cx, editor, command);
-    focus_on(cx, &handle);
-    press(cx, "enter");
+    cx.update(|window, app| editor.update(app, |e, cx| e.run_command(command, window, cx)));
+    settle(cx);
 }
 
 // ---------- Keyboard path ----------
 
 #[gpui_kit::test]
-fn every_toolbar_command_is_a_tab_stop(cx: &mut TestAppContext) {
+fn every_command_runs_on_the_editor(cx: &mut TestAppContext) {
+    // The editor has no toolbar now: each command runs from its menu item or key, and
+    // this walks every command through the same entry point those use.
     let (editor, _, cx) = open_editor(cx);
+    set_text(cx, &editor, "a\nb");
     for command in ScriptCommand::TOOLBAR {
-        let handle = command_handle(cx, &editor, command);
-        assert!(tab_reaches(cx, &handle), "Tab reaches {}", command.label());
+        run_editor_command(cx, &editor, command);
     }
+    assert!(
+        !text_of(cx, &editor).is_empty(),
+        "the text survives every command"
+    );
 }
 
 #[gpui_kit::test]
-fn escape_in_the_text_moves_focus_to_the_toolbar(cx: &mut TestAppContext) {
+fn escape_in_the_text_moves_focus_to_the_status_line(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "Create Spacecraft sat;");
     focus_editor(cx, &editor);
     press(cx, "escape");
-    let first = command_handle(cx, &editor, ScriptCommand::TOOLBAR[0]);
-    assert_eq!(focused(cx).as_ref(), Some(&first), "Escape leaves the text");
+    let outside = status_handle(cx, &editor);
+    assert_eq!(
+        focused(cx).as_ref(),
+        Some(&outside),
+        "Escape leaves the text"
+    );
 }
 
 #[gpui_kit::test]
 fn enter_on_save_emits_save(cx: &mut TestAppContext) {
     let (editor, events, cx) = open_editor(cx);
-    run_from_toolbar(cx, &editor, ScriptCommand::Save);
-    run_from_toolbar(cx, &editor, ScriptCommand::SaveAndSync);
-    run_from_toolbar(cx, &editor, ScriptCommand::SyncAndRun);
+    run_editor_command(cx, &editor, ScriptCommand::Save);
+    run_editor_command(cx, &editor, ScriptCommand::SaveAndSync);
+    run_editor_command(cx, &editor, ScriptCommand::SyncAndRun);
     assert_eq!(
         *events.borrow(),
         vec![
@@ -181,9 +183,9 @@ fn comment_and_uncomment_the_selection(cx: &mut TestAppContext) {
     focus_editor(cx, &editor);
     cx.simulate_keystrokes("cmd-a");
     settle(cx);
-    run_from_toolbar(cx, &editor, ScriptCommand::Comment);
+    run_editor_command(cx, &editor, ScriptCommand::Comment);
     assert_eq!(text_of(cx, &editor), "%a\n%b");
-    run_from_toolbar(cx, &editor, ScriptCommand::Comment);
+    run_editor_command(cx, &editor, ScriptCommand::Comment);
     assert_eq!(text_of(cx, &editor), "a\nb");
 }
 
@@ -194,9 +196,9 @@ fn indent_and_outdent_the_selection(cx: &mut TestAppContext) {
     focus_editor(cx, &editor);
     cx.simulate_keystrokes("cmd-a");
     settle(cx);
-    run_from_toolbar(cx, &editor, ScriptCommand::Indent);
+    run_editor_command(cx, &editor, ScriptCommand::Indent);
     assert_eq!(text_of(cx, &editor), "   Run;");
-    run_from_toolbar(cx, &editor, ScriptCommand::Outdent);
+    run_editor_command(cx, &editor, ScriptCommand::Outdent);
     assert_eq!(text_of(cx, &editor), "Run;");
 }
 
@@ -220,10 +222,11 @@ fn read_only_blocks_typing_and_edit_commands(cx: &mut TestAppContext) {
     assert_eq!(text_of(cx, &editor), "Run;", "typing is blocked");
     assert!(!events.borrow().contains(&ScriptEditorEvent::TextChanged));
 
-    let comment = command_handle(cx, &editor, ScriptCommand::Comment);
+    run_editor_command(cx, &editor, ScriptCommand::Comment);
+    assert_eq!(text_of(cx, &editor), "Run;", "Comment is blocked too");
     assert!(
-        !tab_reaches(cx, &comment),
-        "disabled Comment is not a Tab stop"
+        status_of(cx, &editor).contains("read only"),
+        "the status line says why"
     );
     assert!(cx.update(|_, app| editor.read(app).is_read_only()));
 }
@@ -244,7 +247,7 @@ fn each_sync_state_is_shown_with_its_word(cx: &mut TestAppContext) {
 fn find_moves_to_the_match_and_reports_the_line(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "Run;\nReport Sat;\n");
-    run_from_toolbar(cx, &editor, ScriptCommand::Find);
+    run_editor_command(cx, &editor, ScriptCommand::Find);
     cx.simulate_keystrokes("r e p o r t");
     settle(cx);
     press(cx, "enter");
@@ -255,7 +258,7 @@ fn find_moves_to_the_match_and_reports_the_line(cx: &mut TestAppContext) {
 fn go_to_line_moves_to_the_typed_line(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
     set_text(cx, &editor, "a\nb\nc");
-    run_from_toolbar(cx, &editor, ScriptCommand::GoToLine);
+    run_editor_command(cx, &editor, ScriptCommand::GoToLine);
     cx.simulate_keystrokes("2");
     settle(cx);
     press(cx, "enter");
@@ -279,7 +282,7 @@ fn next_problem_moves_to_the_line_and_states_the_message(cx: &mut TestAppContext
         })
     });
     settle(cx);
-    run_from_toolbar(cx, &editor, ScriptCommand::NextProblem);
+    run_editor_command(cx, &editor, ScriptCommand::NextProblem);
     assert_eq!(status_of(cx, &editor), "Error on line 2: Unknown field");
 }
 
@@ -351,7 +354,7 @@ fn ten_thousand_line_script_stays_usable(cx: &mut TestAppContext) {
 
     let started = Instant::now();
     cx.simulate_keystrokes("cmd-a");
-    run_from_toolbar(cx, &editor, ScriptCommand::Comment);
+    run_editor_command(cx, &editor, ScriptCommand::Comment);
     let commented = started.elapsed();
 
     eprintln!("10,000 lines: load {loaded:?}, one key {typed:?}, comment all {commented:?}");
