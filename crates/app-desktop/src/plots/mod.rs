@@ -203,7 +203,12 @@ impl PlotWorkspace {
         entry.stats.observe(&batch.summary, &batch.points);
         entry.summary = batch.summary.clone();
         let view = &self.entries[index].view;
-        append_points(view, points_frame(&batch.summary, &batch.points), cx);
+        append_points(
+            view,
+            points_frame(&batch.summary, &batch.points),
+            &batch.summary,
+            cx,
+        );
         end_view(view, &batch.summary, cx);
         self.cursors.insert(id, batch.summary.last_point);
     }
@@ -397,7 +402,12 @@ fn kept_samples<T: Clone>(
         .collect()
 }
 
-fn append_points(view: &PlotView, frame: PlotPointsFrame, cx: &mut Context<PlotWorkspace>) {
+fn append_points(
+    view: &PlotView,
+    frame: PlotPointsFrame,
+    summary: &PlotSummary,
+    cx: &mut Context<PlotWorkspace>,
+) {
     match view {
         PlotView::Xy(view) => {
             if let PlotPointsFrame::Xy { .. } = frame {
@@ -409,7 +419,9 @@ fn append_points(view: &PlotView, frame: PlotPointsFrame, cx: &mut Context<PlotW
                 view.update(cx, |view, cx| view.append(frame, cx));
             }
         }
-        PlotView::Ground(view) => ground::append(view, frame, cx),
+        PlotView::Ground(view) => {
+            ground::append(view, frame, &summary.objects, summary.satellites, cx)
+        }
         PlotView::Display(view) => display::append(view, frame, cx),
     }
 }

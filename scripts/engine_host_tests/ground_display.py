@@ -1,4 +1,6 @@
 import math
+import os
+import tempfile
 
 
 def _collect(start, wait_ready, send, frame, finish, script_name, output_name):
@@ -28,6 +30,16 @@ def _collect(start, wait_ready, send, frame, finish, script_name, output_name):
     if load_error is not None:
         raise RuntimeError("ground/display fixture did not load: " + repr(load_error))
     return opens, frames, ends, end
+
+
+def _collect_script(start, wait_ready, send, frame, finish, script, output_name):
+    descriptor, path = tempfile.mkstemp(suffix=".script")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as destination:
+            destination.write(script)
+        return _collect(start, wait_ready, send, frame, finish, path, output_name)
+    finally:
+        os.unlink(path)
 
 
 def _finite(value):
@@ -74,6 +86,46 @@ def _check_ground_track(start, wait_ready, send, frame, finish):
         raise RuntimeError("ground track plot-end count is wrong: " + repr(ends))
     if ground_ends[0].get("dropped_points") != 0 or ground_ends[0].get("dropped_satellites") != 0:
         raise RuntimeError("ground track dropped data: " + repr(ground_ends))
+
+
+def _check_ground_track_names(start, wait_ready, send, frame, finish):
+    script = """Create Spacecraft First;
+Create Spacecraft Second;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+Create GroundTrack GT;
+GT.CentralBody = Earth;
+GT.Add = {Second, First};
+GT.DataCollectFrequency = 1;
+GT.UpdatePlotFrequency = 1;
+GT.ShowPlot = true;
+
+BeginMissionSequence;
+Propagate Prop(Second) {Second.ElapsedDays = 0.1};
+Propagate Prop(First) {First.ElapsedDays = 0.1};
+"""
+    opens, frames, ends, end = _collect_script(
+        start, wait_ready, send, frame, finish, script, "plot-ground-track-names"
+    )
+    if end.get("status") != "completed":
+        raise RuntimeError("named ground track ended badly: " + repr(end))
+    ground_opens = [item for item in opens if item.get("kind") == "ground-track"]
+    if len(ground_opens) != 1 or ground_opens[0].get("satellites") != 2:
+        raise RuntimeError("named ground track open is wrong: " + repr(opens))
+    if ground_opens[0].get("objects") != ["Second", "First"]:
+        raise RuntimeError("ground track names are not in data order: " + repr(ground_opens[0]))
+    points = [
+        point
+        for payload in frames
+        if payload.get("kind") == "ground-track"
+        for point in payload.get("points", [])
+    ]
+    if not points or any(
+            [item.get("object_index") for item in point.get("satellites", [])] != [0, 1]
+            for point in points):
+        raise RuntimeError("named ground track indexes are wrong: " + repr(points))
 
 
 def _check_data_display(start, wait_ready, send, frame, finish):
@@ -123,4 +175,5 @@ def _check_data_display(start, wait_ready, send, frame, finish):
 
 def ground_display_cases(start, wait_ready, send, frame, finish):
     _check_ground_track(start, wait_ready, send, frame, finish)
+    _check_ground_track_names(start, wait_ready, send, frame, finish)
     _check_data_display(start, wait_ready, send, frame, finish)

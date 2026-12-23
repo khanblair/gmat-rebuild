@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include "plot_limits.hpp"
 #include "plot_receiver.hpp"
@@ -13,7 +14,8 @@ bool HostPlotReceiver::CreateGroundTrackWindow(const std::string& name,
                                                const std::string&, Real, Real, Real, Real,
                                                bool)
 {
-   renamed_plot(name, old_name, "ground-track");
+   Plot& item = renamed_plot(name, old_name, "ground-track");
+   item.objects.clear();
    return true;
 }
 
@@ -56,6 +58,26 @@ bool HostPlotReceiver::UpdateGroundTrackData(const std::string& name, double epo
 bool HostPlotReceiver::TakeGroundTrackAction(const std::string& name,
                                              const std::string& action)
 {
+   constexpr const char* satellites_prefix = "Satellites=";
+   if (action.rfind(satellites_prefix, 0) == 0) {
+      Plot& item = plot(name, "ground-track");
+      item.objects.clear();
+      const std::string names =
+         action.substr(std::char_traits<char>::length(satellites_prefix));
+      if (!names.empty()) {
+         std::size_t start = 0;
+         while (start <= names.size() && item.objects.size() < kMaxSatellites) {
+            const std::size_t separator = names.find('|', start);
+            const std::size_t end = separator == std::string::npos ? names.size() : separator;
+            bool truncated = false;
+            item.objects.push_back(bounded_text(names.substr(start, end - start), truncated));
+            if (separator == std::string::npos)
+               break;
+            start = separator + 1;
+         }
+      }
+      return true;
+   }
    // Only the actions that move data are handled. Map settings such as UseGrid and
    // AddStation are not sent.
    if (action != "RunComplete" && action != "Refresh")

@@ -95,12 +95,16 @@ The host must not be rebuilt for use until the Rust client accepts these two kin
 `RunComplete` flush the batch), then one update per step, then the end-of-run
 `plot-end`.
 
-* plot-open (7): `{"name":"GroundTrack1","kind":"ground-track","satellites":2}`
+* plot-open (7): `{"name":"GroundTrack1","kind":"ground-track","satellites":2,"objects":["Sat1","Sat2"]}`
   * `name` (string): the plot name.
   * `satellites` (integer): satellites in each point, as GMAT counts them when the
-    first batch is sent. No satellite names are sent: GMAT's `theSats` order is
-    set by `SetRefObject` calls (`GroundTrack.cpp:1404`), and the host could not
-    confirm that this order matches the `Add` list, so it sends the count only.
+    first batch is sent.
+  * `objects` (array): spacecraft names in `object_index` order. GMAT appends
+    spacecraft to `theSats` in `SetRefObject` (`GroundTrack.cpp:1404`), emits the
+    `Satellites=` action by iterating `theSats` (`GroundTrack.cpp:1540-1551`), and
+    writes each point by iterating the same vector (`GroundTrack.cpp:1611-1632`).
+    The host sends names only when their count matches `satellites`; otherwise it
+    sends an empty array. Names are capped at 256 entries and 256 bytes each.
     The open is sent when the first batch is flushed: at 32 points, or at
     `RunComplete`, `Refresh` or the end of the run.
 * plot-points (8): `{"name":"GroundTrack1","kind":"ground-track","points":[{"epoch":21545.0,"satellites":[{"object_index":0,"longitude_deg":-75.2,"latitude_deg":12.4},{"object_index":1,"longitude_deg":10.0,"latitude_deg":-3.5}],"satellites_truncated":false}]}`
@@ -160,7 +164,7 @@ cells per snapshot, 256 bytes per label or value, one snapshot per frame. JSON
 escaping can make a text field up to six times longer, so a worst-case snapshot
 is about 3.5 MB. Both are well under the 16 MiB frame limit.
 
-**Not sent:** satellite names (see `satellites` above), station names, `AddStation`, grid lines, the texture
+**Not sent:** station names, `AddStation`, grid lines, the texture
 map, window position and size, colour and line-width options, and any
 `SetDynamicDataTextColor` call (GMAT's `DynamicDataDisplay` does not make it).
 

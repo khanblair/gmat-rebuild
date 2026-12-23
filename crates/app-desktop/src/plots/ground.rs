@@ -10,8 +10,14 @@ use super::PlotWorkspace;
 /// Most satellite labels made for one open. The app caps the count at this too.
 const MAX_LABELS: u64 = 256;
 
-/// The label of a satellite. The engine sends no names, so satellites are labelled by number.
-fn satellite_label(object_index: u64) -> String {
+/// The label of a satellite. A count mismatch invalidates every name.
+fn satellite_label(objects: &[String], satellites: u64, object_index: u64) -> String {
+    if objects.len() == usize::try_from(satellites).unwrap_or(usize::MAX)
+        && object_index < MAX_LABELS
+        && let Some(object) = objects.get(object_index as usize)
+    {
+        return escape_visible_text(object).text;
+    }
     format!("Satellite {}", object_index.saturating_add(1))
 }
 
@@ -22,7 +28,7 @@ pub(super) fn open(
     cx: &mut Context<PlotWorkspace>,
 ) {
     let labels: Vec<String> = (0..frame.satellites.min(MAX_LABELS))
-        .map(satellite_label)
+        .map(|index| satellite_label(&frame.objects, frame.satellites, index))
         .collect();
     let name = escape_visible_text(&frame.name).text;
     view.update(cx, |view, cx| view.open(&name, &labels, cx));
@@ -32,6 +38,8 @@ pub(super) fn open(
 pub(super) fn append(
     view: &Entity<GroundTrackView>,
     frame: PlotPointsFrame,
+    objects: &[String],
+    satellites: u64,
     cx: &mut Context<PlotWorkspace>,
 ) {
     let PlotPointsFrame::GroundTrack { points, .. } = frame else {
@@ -41,7 +49,7 @@ pub(super) fn append(
         .iter()
         .flat_map(|point| {
             point.satellites.iter().map(move |satellite| GroundPoint {
-                object: satellite_label(satellite.object_index),
+                object: satellite_label(objects, satellites, satellite.object_index),
                 epoch: format_value(point.epoch),
                 latitude_deg: satellite.latitude_deg,
                 longitude_deg: satellite.longitude_deg,
@@ -60,4 +68,23 @@ pub(super) fn end(
     view.update(cx, |view, cx| {
         view.end(&frame.name, frame.dropped_points, cx)
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::satellite_label;
+
+    #[test]
+    fn names_follow_object_index_order() {
+        let objects = vec!["Second".to_owned(), "First".to_owned()];
+        assert_eq!(satellite_label(&objects, 2, 0), "Second");
+        assert_eq!(satellite_label(&objects, 2, 1), "First");
+    }
+
+    #[test]
+    fn count_mismatch_uses_numeric_labels() {
+        let objects = vec!["Only".to_owned()];
+        assert_eq!(satellite_label(&objects, 2, 0), "Satellite 1");
+        assert_eq!(satellite_label(&objects, 2, 1), "Satellite 2");
+    }
 }

@@ -60,9 +60,13 @@ bool HostPlotReceiver::open(Plot& item)
 
    std::string payload;
    if (item.kind == "ground-track") {
+      const std::vector<std::string> names = item.objects.size() == item.satellites
+                                                ? item.objects
+                                                : std::vector<std::string>{};
       payload = "{" + json_value("name", item.name) + "," +
                 json_value("kind", item.kind) + ",\"satellites\":" +
-                std::to_string(item.satellites) + "}";
+                std::to_string(item.satellites) + ",\"objects\":" +
+                strings(names) + "}";
    } else if (item.kind == "data-display") {
       payload = "{" + json_value("name", item.name) + "," +
                 json_value("kind", item.kind) + ",\"max_rows\":" +
