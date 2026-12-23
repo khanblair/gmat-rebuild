@@ -12,9 +12,7 @@ use std::sync::Arc;
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement, Render, Styled,
-    Subscription, Task, Window,
-    component::{ActiveTheme as _, v_flex},
-    div,
+    Subscription, Task, Window, component::v_flex,
 };
 use ui::components::{CompletionSource, ScriptEditor, ScriptEditorEvent, ScriptSyncState};
 
@@ -189,7 +187,7 @@ impl ScriptPane {
         &self.state
     }
 
-    #[cfg(test)]
+    /// The editor the pane shows. The Edit menu runs its commands on it.
     pub(crate) fn editor(&self) -> &Entity<ScriptEditor> {
         &self.editor
     }
@@ -477,17 +475,10 @@ impl Render for ScriptPane {
             }
             (None, PaneState::Failed(message)) => message.clone(),
         };
-        let message_line = div()
-            .px_2()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(message);
-        v_flex()
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .child(message_line)
-            .child(self.render_actions(cx))
-            .child(self.render_body(cx))
+        let mut column = v_flex().size_full().min_h_0().min_w_0();
+        if let Some(line) = self.render_message_line(message, cx) {
+            column = column.child(line);
+        }
+        column.child(self.render_body(cx))
     }
 }

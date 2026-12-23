@@ -15,9 +15,10 @@ use crate::run_test_support::{
 use crate::script_pane::PaneState;
 use crate::{
     actions,
-    actions::{NewMission, OpenMission, OpenSettings, RunMission, StopRun},
+    actions::{NewMission, OpenMission, OpenSettings, RunMission, ShowScriptChanges, StopRun},
     shell::MainWindow,
 };
+use ui::components::ScriptComment;
 
 pub(crate) const ORIGINAL: &str = "Create Spacecraft Sat;\nBeginMissionSequence;\n";
 pub(crate) const EDITED: &str = "Create Spacecraft Sat;\nSat.SMA = 7000;\nBeginMissionSequence;\n";
@@ -266,4 +267,119 @@ fn run_menu_item_starts_one_run(cx: &mut TestAppContext) {
     pump_until(cx, |_| launcher.launches() == 1);
 
     assert_eq!(launcher.launches(), 1);
+}
+
+#[test]
+fn edit_menu_lists_the_script_editor_commands_after_a_separator() {
+    let bar = menus(&[]);
+    let edit = bar
+        .iter()
+        .find(|menu| menu.name == "Edit")
+        .expect("Edit menu");
+    let names: Vec<String> = edit
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            MenuItem::Action { name, .. } => Some(name.to_string()),
+            _ => None,
+        })
+        .collect();
+    let wanted = [
+        "Find...",
+        "Go to Line...",
+        "Comment or Uncomment",
+        "Indent",
+        "Outdent",
+        "Complete",
+        "Next Problem",
+        "Save and Sync",
+        "Show Changes",
+    ];
+    for name in wanted {
+        assert!(names.iter().any(|item| item == name), "missing {name}");
+    }
+    let first = edit
+        .items
+        .iter()
+        .position(|item| matches!(item, MenuItem::Action { name, .. } if name == "Find..."))
+        .expect("Find item");
+    assert!(
+        matches!(edit.items[first - 1], MenuItem::Separator),
+        "the script commands follow a separator"
+    );
+}
+
+/// Whether the shown script pane has its "Show changes" comparison open.
+fn diff_open(cx: &mut VisualTestContext, shell: &Shell) -> bool {
+    cx.update(|_, cx| shell.read(cx).script_pane.read(cx).diff_open())
+}
+
+#[gpui_kit::test]
+fn show_changes_menu_item_opens_the_comparison_and_does_not_close_it(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("menu-show-changes");
+    let (shell, cx) = open_mission(cx, &env);
+    assert!(!diff_open(cx, &shell));
+
+    cx.dispatch_action(ShowScriptChanges);
+    settle(cx);
+    assert!(diff_open(cx, &shell), "Show Changes opens the comparison");
+
+    cx.dispatch_action(ShowScriptChanges);
+    settle(cx);
+    assert!(
+        diff_open(cx, &shell),
+        "a second Show Changes leaves it open"
+    );
+}
+
+#[gpui_kit::test]
+fn show_changes_menu_item_does_nothing_without_a_script(cx: &mut TestAppContext) {
+    let (shell, cx) = open_plain(cx);
+    cx.dispatch_action(ShowScriptChanges);
+    settle(cx);
+    assert!(!diff_open(cx, &shell), "no script, nothing to compare");
+}
+
+/// The text the shown script editor holds.
+fn shown_script_text(cx: &mut VisualTestContext, shell: &Shell) -> String {
+    cx.update(|_, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.read(cx).text(cx).to_string()
+    })
+}
+
+#[gpui_kit::test]
+fn script_menu_item_acts_on_the_shown_editor(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("menu-script-comment");
+    let (shell, cx) = open_mission(cx, &env);
+    let before = shown_script_text(cx, &shell);
+
+    cx.dispatch_action(ScriptComment);
+    settle(cx);
+
+    let after = shown_script_text(cx, &shell);
+    assert_ne!(after, before, "Comment changed the shown script");
+    assert!(
+        after.contains("%Create Spacecraft Sat;"),
+        "line 1 is commented"
+    );
+}
+
+#[gpui_kit::test]
+fn script_menu_item_does_nothing_while_settings_is_open(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("menu-script-dialog");
+    let (shell, cx) = open_mission(cx, &env);
+    cx.dispatch_action(OpenSettings);
+    assert!(settings_open(cx, &shell));
+    let before = shown_script_text(cx, &shell);
+
+    cx.dispatch_action(ScriptComment);
+    settle(cx);
+
+    assert_eq!(
+        shown_script_text(cx, &shell),
+        before,
+        "a dialog blocks the command"
+    );
 }

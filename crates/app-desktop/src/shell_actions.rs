@@ -15,10 +15,12 @@ use crate::actions::{
 use crate::documents::DocKind;
 use crate::panels::work_area::WorkTab;
 use crate::shell::MainWindow;
+use crate::shell_editor_actions;
 
 /// Attaches the window's action handlers to its root element.
 pub(crate) fn bind(root: Stateful<Div>, cx: &mut Context<MainWindow>) -> Stateful<Div> {
-    root.on_action(cx.listener(|this, _: &Quit, w, cx| this.request_quit(w, cx)))
+    let root = root
+        .on_action(cx.listener(|this, _: &Quit, w, cx| this.request_quit(w, cx)))
         .on_action(cx.listener(|this, _: &OpenMission, w, cx| this.open_mission_dialog(w, cx)))
         .on_action(cx.listener(|this, _: &NewMission, w, cx| this.new_mission_action(w, cx)))
         .on_action(cx.listener(|this, _: &SaveScript, w, cx| this.save_from_toolbar(w, cx)))
@@ -44,7 +46,8 @@ pub(crate) fn bind(root: Stateful<Div>, cx: &mut Context<MainWindow>) -> Statefu
         .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab_action(w, cx)))
         .on_action(cx.listener(|this, _: &CloseOverlay, w, cx| this.close_overlay(w, cx)))
         .on_action(cx.listener(|_, _: &MinimizeWindow, w, _| w.minimize_window()))
-        .on_action(cx.listener(|_, _: &ZoomWindow, w, _| w.zoom_window()))
+        .on_action(cx.listener(|_, _: &ZoomWindow, w, _| w.zoom_window()));
+    shell_editor_actions::bind(root, cx)
 }
 
 impl MainWindow {

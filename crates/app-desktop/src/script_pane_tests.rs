@@ -6,7 +6,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use app_core::audit::Actor;
-use gpui_kit::{TestAppContext, VisualTestContext};
+use gpui_kit::{Modifiers, TestAppContext, VisualTestContext, test::TestWindowExt as _};
 
 use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, open_window, settle};
 use crate::script_pane::{PaneState, SaveIntent, ScriptPane, ScriptPaneEvent};
@@ -253,4 +253,102 @@ fn show_changes_names_both_texts_when_the_file_changed_on_disk(cx: &mut TestAppC
     assert!(pane_value(cx, &shell, |pane| pane.diff_has_view()));
     let compared = pane_value(cx, &shell, |pane| pane.diff_compared_text());
     assert!(compared.contains("file on disk"), "{compared}");
+}
+
+// ---- The one line above the text -------------------------------------------------------------
+
+/// Whether a control with `id` is on the window.
+fn shown(cx: &mut VisualTestContext, id: &'static str) -> bool {
+    cx.update(|window, _| window.try_find(id).is_some())
+}
+
+/// Clicks the control with `id` at its centre, as the user does.
+fn click(cx: &mut VisualTestContext, id: &'static str) {
+    let center = cx.update(|window, _| window.find(id).bounds().center());
+    cx.simulate_click(center, Modifiers::default());
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn nothing_pending_shows_no_line_above_the_text(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-line-none");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    assert!(!shown(cx, "script-keep-editor"), "no keep button");
+    assert!(!shown(cx, "script-use-file"), "no use button");
+    assert!(!shown(cx, "script-show-changes"), "no show-changes button");
+}
+
+#[gpui_kit::test]
+fn a_changed_file_puts_one_line_with_its_choices_above_the_text(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-line-conflict");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    fs::write(&env.mission_a, EXTERNAL).expect("external change");
+    set_editor_text(cx, &shell, EDITED);
+    send_event(cx, &shell, ScriptPaneEvent::SaveRequested(SaveIntent::Save));
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Unsynchronized);
+
+    let (keep, use_file, show, text_top) = cx.update(|window, cx| {
+        let keep = window.find("script-keep-editor").bounds();
+        let use_file = window.find("script-use-file").bounds();
+        let show = window.find("script-show-changes").bounds();
+        let text = shell
+            .read(cx)
+            .script_pane
+            .read(cx)
+            .editor()
+            .read(cx)
+            .text_area_bounds(cx);
+        (keep, use_file, show, text.origin.y)
+    });
+    assert!(keep.bottom() <= text_top, "keep sits above the text");
+    assert!(
+        use_file.bottom() <= text_top,
+        "use file sits above the text"
+    );
+    assert!(
+        show.bottom() <= text_top,
+        "show changes sits above the text"
+    );
+}
+
+#[gpui_kit::test]
+fn hide_changes_closes_the_comparison_from_the_line(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-line-hide");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    set_editor_text(cx, &shell, EDITED);
+    toggle_diff(cx, &shell);
+    settle(cx);
+    assert!(
+        shown(cx, "script-show-changes"),
+        "Hide changes shows while open"
+    );
+    click(cx, "script-show-changes");
+    assert!(
+        !pane_value(cx, &shell, |pane| pane.diff_open()),
+        "the same control closes the comparison"
+    );
+    assert!(!shown(cx, "script-show-changes"), "and the line goes away");
+}
+
+#[gpui_kit::test]
+fn the_status_bar_shows_the_sync_state_while_a_script_is_open(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-status-sync");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    assert!(shown(cx, "sb-sync"), "the sync state is on the status bar");
 }

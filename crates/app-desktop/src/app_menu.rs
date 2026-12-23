@@ -11,14 +11,15 @@ use gpui_kit::{
 use ui::components::{
     CommandAppend, CommandDelete, CommandInsertAfter, CommandInsertBefore, CommandMoveDown,
     CommandMoveUp, CommandRename, CommandSummary, ResourceAdd, ResourceClone, ResourceDelete,
-    ResourceRename,
+    ResourceRename, ScriptComment, ScriptComplete, ScriptFind, ScriptGoToLine, ScriptIndent,
+    ScriptNextProblem, ScriptOutdent, ScriptSaveAndSync,
 };
 
 use crate::actions::{
     CloseOverlay, CloseTab, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, MinimizeWindow,
     NewMission, NextTab, OpenHelp, OpenMission, OpenRecent, OpenSettings, PauseRun, PrevTab, Quit,
-    RunMission, SaveScript, StopRun, ToggleAgentPanel, ToggleLeftPanel, ToggleMessagesPanel,
-    ZoomWindow,
+    RunMission, SaveScript, ShowScriptChanges, StopRun, ToggleAgentPanel, ToggleLeftPanel,
+    ToggleMessagesPanel, ZoomWindow,
 };
 
 /// The menu bar for the given recent mission paths, newest first.
@@ -118,5 +119,15 @@ fn edit_items() -> Vec<MenuItem> {
         MenuItem::action("Move Command Up", CommandMoveUp),
         MenuItem::action("Move Command Down", CommandMoveDown),
         MenuItem::action("Show Command Summary", CommandSummary),
+        MenuItem::separator(),
+        MenuItem::action("Find...", ScriptFind),
+        MenuItem::action("Go to Line...", ScriptGoToLine),
+        MenuItem::action("Comment or Uncomment", ScriptComment),
+        MenuItem::action("Indent", ScriptIndent),
+        MenuItem::action("Outdent", ScriptOutdent),
+        MenuItem::action("Complete", ScriptComplete),
+        MenuItem::action("Next Problem", ScriptNextProblem),
+        MenuItem::action("Save and Sync", ScriptSaveAndSync),
+        MenuItem::action("Show Changes", ShowScriptChanges),
     ]
 }

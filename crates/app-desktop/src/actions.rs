@@ -23,6 +23,7 @@ actions!(
         OpenHelp,
         NewMission,
         SaveScript,
+        ShowScriptChanges,
         OpenSettings,
         PauseRun,
         MinimizeWindow,
@@ -61,4 +62,5 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-w", CloseTab, None),
         KeyBinding::new("escape", CloseOverlay, Some("MainWindow")),
     ]);
+    ui::components::bind_script_editor_keys(cx);
 }

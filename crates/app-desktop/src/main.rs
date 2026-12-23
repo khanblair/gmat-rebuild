@@ -159,6 +159,7 @@ mod shell_actions;
 mod shell_agent_panel;
 mod shell_body;
 mod shell_documents;
+mod shell_editor_actions;
 mod shell_provider_settings;
 #[cfg(test)]
 mod shell_test_api;
