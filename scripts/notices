@@ -4,6 +4,10 @@
 # its name, version, licence name and licence text. The output has no dates and
 # no local paths, so the same inputs always give the same file.
 #
+# The texts come from the project's licenses/ folder, so the output needs no
+# network and nothing under third_party/. A crate that ships no licence file
+# takes its text from licenses/crates/<name>-<version>/.
+#
 # Usage: sh scripts/notices [--project-root <dir>] [--metadata <json file>] <output file>
 #
 # --metadata reads a saved `cargo metadata` JSON instead of running cargo.
@@ -42,31 +46,30 @@ PROJECT = {
 }
 
 # Components that are not Rust crates. Each text path is relative to the
-# project root. A missing file is an error: the script never writes a text it
+# project root. The copies live in licenses/ so a release needs nothing under
+# third_party/. A missing file is an error: the script never writes a text it
 # did not find, and never guesses a licence.
 COMPONENTS = (
     {
         "name": "NASA GMAT (engine and data files)",
         "version": "R2026a",
         "licence": "Apache-2.0",
-        "texts": ("third_party/gmat/License.txt",),
+        "texts": ("licenses/gmat-License.txt",),
     },
     {
         "name": "Apache Xerces-C++",
         "version": "3.2.2",
         "licence": "Apache-2.0",
         "texts": (
-            "third_party/xerces-c-3.2.2/LICENSE",
-            "third_party/xerces-c-3.2.2/NOTICE",
+            "licenses/xerces-LICENSE",
+            "licenses/xerces-NOTICE",
         ),
     },
     {
-        # The NAIF terms are published on the NAIF rules web page and are not in
-        # the third_party tree. The owner must save that text to this path.
         "name": "NAIF CSPICE Toolkit",
         "version": "N0067",
-        "licence": "NAIF SPICE Toolkit terms (text not yet in the tree)",
-        "texts": ("third_party/cspice/NAIF-RULES.txt",),
+        "licence": "NAIF SPICE Toolkit terms",
+        "texts": ("licenses/cspice-NAIF-RULES.txt",),
     },
 )
 
@@ -160,6 +163,19 @@ def section(name, version, licence, files, note=None):
     return "\n".join(lines)
 
 
+def collect_texts(folder, label, errors):
+    """Read every licence or notice file in a folder, sorted by name."""
+    files = []
+    if not folder.is_dir():
+        return files
+    for candidate in sorted(folder.iterdir()):
+        if candidate.is_file() and TEXT_FILE.match(candidate.name):
+            text = read_licence_text(candidate, label, errors)
+            if text is not None:
+                files.append((candidate.name, text))
+    return files
+
+
 def cargo_metadata(project_root):
     result = subprocess.run(
         [
@@ -218,10 +234,10 @@ def main():
     app_versions = [
         packages[pid]["version"]
         for pid in members
-        if packages[pid]["name"] == "app-cli"
+        if packages[pid]["name"] == "app-desktop"
     ]
     if len(app_versions) != 1:
-        sys.exit("notices: app-cli is not a single workspace member in cargo metadata")
+        sys.exit("notices: app-desktop is not a single workspace member in cargo metadata")
     project_files = []
     for file_name in PROJECT["texts"]:
         text = read_licence_text(root / file_name, PROJECT["name"], errors)
@@ -257,12 +273,18 @@ def main():
             errors.append(f"{label}: cargo metadata gives no licence field")
             continue
         package_dir = Path(package["manifest_path"]).parent
-        files = []
-        for candidate in sorted(package_dir.iterdir()):
-            if candidate.is_file() and TEXT_FILE.match(candidate.name):
-                text = read_licence_text(candidate, label, errors)
-                if text is not None:
-                    files.append((candidate.name, text))
+        files = collect_texts(package_dir, label, errors)
+        note = None
+        if not files:
+            # Some crates ship no licence file. Their texts were copied from the
+            # crate's source repository into licenses/crates/<name>-<version>/.
+            copied_dir = root / "licenses" / "crates" / f"{package['name']}-{package['version']}"
+            files = collect_texts(copied_dir, label, errors)
+            if files:
+                note = (
+                    "The crate package has no licence file. The text below was "
+                    "copied from the crate's source repository."
+                )
         if not files:
             if apache_text is not None and apache_alone_allows(licence):
                 # Apache-2.0 is offered and the crate has no file to show, so
@@ -281,13 +303,13 @@ def main():
                 ))
                 continue
             errors.append(
-                f"{label}: no licence or notice file in the crate package "
-                f"(licence field says {licence})"
+                f"{label}: no licence or notice file in the crate package or in "
+                f"licenses/crates/ (licence field says {licence})"
             )
             continue
         sections.append((
             2, package["name"], package["version"],
-            section(package["name"], package["version"], licence, files),
+            section(package["name"], package["version"], licence, files, note=note),
         ))
 
     if errors:

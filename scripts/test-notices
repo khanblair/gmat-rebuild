@@ -52,10 +52,12 @@ def run_notices(root, metadata, output):
 # Fake project and component texts.
 project = work / "project"
 write(project / "LICENSE", "Project licence text, made up.\n")
-write(project / "third_party/gmat/License.txt", "GMAT licence text, made up.\n")
-write(project / "third_party/xerces-c-3.2.2/LICENSE", "Xerces licence text, made up.\n")
-write(project / "third_party/xerces-c-3.2.2/NOTICE", "Xerces notice text, made up.\n")
-write(project / "third_party/cspice/NAIF-RULES.txt", "NAIF rules text, made up.\n")
+write(project / "licenses/gmat-License.txt", "GMAT licence text, made up.\n")
+write(project / "licenses/xerces-LICENSE", "Xerces licence text, made up.\n")
+write(project / "licenses/xerces-NOTICE", "Xerces notice text, made up.\n")
+write(project / "licenses/cspice-NAIF-RULES.txt", "NAIF rules text, made up.\n")
+# A crate that ships no licence file. Its text is copied into licenses/crates/.
+write(project / "licenses/crates/copied-1.0.0/LICENSE", "Copied MIT text, made up.\n")
 
 # Fake crate folders in a fake registry.
 registry = work / "registry"
@@ -80,9 +82,9 @@ def package(name, version, license_field, folder):
 
 def build_metadata(crates):
     """crates: list of (package, normal, dev_only, build_only)."""
-    app_id = "app-cli 0.1.0 (path+fake)"
+    app_id = "app-desktop 0.1.0 (path+fake)"
     packages = [{
-        "id": app_id, "name": "app-cli", "version": "0.1.0",
+        "id": app_id, "name": "app-desktop", "version": "0.1.0",
         "license": "Apache-2.0", "manifest_path": str(project / "Cargo.toml"),
     }]
     nodes = [{"id": app_id, "deps": []}]
@@ -162,7 +164,7 @@ print("missing crate licence: rejected and named")
 # 4. A component with no text fails and names the component.
 missing_component = work / "missing-component"
 subprocess.run(["cp", "-R", str(project), str(missing_component)], check=True)
-(missing_component / "third_party/cspice/NAIF-RULES.txt").unlink()
+(missing_component / "licenses/cspice-NAIF-RULES.txt").unlink()
 no_component = work / "no-component.txt"
 result = run_notices(missing_component, good_metadata, no_component)
 if result.returncode == 0:
@@ -226,6 +228,26 @@ for name, licence, accepted in cases:
         if case_output.exists():
             fail(f"{name} failed but wrote an output file")
 print("no-licence-file crates: Apache-2.0 expressions taken, others rejected")
+
+# 7. A crate with no licence file in its package takes its text from
+#    licenses/crates/<name>-<version>/, and the section says where it came from.
+write(registry / "copied-1.0.0/src/lib.rs", "pub fn copied() {}\n")
+copied = package("copied", "1.0.0", "MIT", "copied-1.0.0")
+copied_metadata = work / "copied-metadata.json"
+copied_metadata.write_text(json.dumps(build_metadata([
+    (alpha[0], alpha[1], "normal"),
+    (copied[0], copied[1], "normal"),
+])), encoding="utf-8")
+copied_output = work / "copied.txt"
+result = run_notices(project, copied_metadata, copied_output)
+if result.returncode != 0:
+    fail(f"crate with a copied licence text was rejected:\n{result.stderr}")
+copied_text = copied_output.read_text(encoding="utf-8")
+if "Name: copied" not in copied_text or "Copied MIT text, made up." not in copied_text:
+    fail("copied crate section does not carry its text from licenses/")
+if "copied from the crate's source repository" not in copied_text:
+    fail("copied crate section does not say where its text came from")
+print("crate text from licenses/: used and noted")
 
 print("notices checks passed")
 PY
