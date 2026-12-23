@@ -8,6 +8,7 @@ use gpui_kit::{
     div, px,
 };
 
+use crate::components::safe_text::escape_str;
 use crate::tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +90,7 @@ pub fn render_permission_rules(
                 .child(
                     div()
                         .text_size(px(TYPE_DENSE_SIZE))
-                        .child(row.action.clone()),
+                        .child(escape_str(&row.action)),
                 )
                 .child(choices),
         );

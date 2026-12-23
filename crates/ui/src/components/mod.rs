@@ -77,6 +77,7 @@ mod script_editor_model;
 mod script_editor_model_tests;
 mod session_allowance_list;
 mod session_allowance_model;
+mod settings_permissions;
 mod thinking_effort;
 mod thinking_menu;
 mod thinking_row;
@@ -198,6 +199,7 @@ pub use session_allowance_list::{RemoveAllowance, render_session_allowance_list}
 pub use session_allowance_model::{
     SessionAllowanceRow, session_allowance_row, session_allowance_rows,
 };
+pub use settings_permissions::render_settings_permissions;
 pub use thinking_effort::ThinkingEffort;
 pub use thinking_menu::{ThinkingMenu, ThinkingMenuEvent};
 pub use thinking_row::{MAX_THINKING_CHARS, ThinkingRow, ThinkingRowEvent, push_thinking_text};

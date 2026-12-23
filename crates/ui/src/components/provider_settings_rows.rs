@@ -9,7 +9,7 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     component::{
         Icon, Sizable as _, Theme,
-        button::{Button, ButtonVariants as _},
+        button::Button,
         h_flex,
         input::{Input, InputContentType, InputState},
         spinner::Spinner,
@@ -24,8 +24,8 @@ use crate::{
         safe_text::wrap_text_columns,
     },
     tokens::{
-        CONTROL_HEIGHT, ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
-        TYPE_BODY_SIZE, TYPE_DENSE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE, TYPE_TITLE_SIZE,
+        CONTROL_HEIGHT, ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_BODY_SIZE,
+        TYPE_DENSE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
     },
 };
 
@@ -317,42 +317,6 @@ pub(crate) fn render_form_label(label: &'static str, theme: &Theme) -> impl Into
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted_foreground)
         .child(label)
-}
-
-pub(crate) fn render_settings_header(
-    close_focus: &FocusHandle,
-    theme: &Theme,
-    on_close: SelectCallback,
-) -> impl IntoElement + use<> {
-    let close_btn = Button::new("provider-settings-close")
-        .small()
-        .ghost()
-        .icon(LucideIcon::Close)
-        .tooltip("Close provider settings (Esc)")
-        .accessibility_label("Close provider settings")
-        .track_focus(close_focus)
-        .tab_stop(true)
-        .on_click(move |_, window, cx| on_close(window, cx));
-
-    h_flex()
-        .w_full()
-        .flex_shrink_0()
-        .items_center()
-        .justify_between()
-        .gap(px(SPACE_3))
-        .px(px(SPACE_4))
-        .py(px(SPACE_3))
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
-        .child(
-            div()
-                .text_size(px(TYPE_TITLE_SIZE))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.foreground)
-                .child("Provider settings"),
-        )
-        .child(close_btn)
 }
 
 pub(crate) fn render_detail_header(

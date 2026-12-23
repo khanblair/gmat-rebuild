@@ -26,10 +26,10 @@ use crate::{
             ProviderRowCallbacks, render_actions_bar, render_base_url_warning,
             render_detail_header, render_error_banner, render_field_group, render_key_status_hint,
             render_muted_hint, render_privacy_notice, render_provider_list_shell,
-            render_provider_row, render_settings_header, render_text_input,
+            render_provider_row, render_text_input,
         },
     },
-    tokens::{RADIUS_OVERLAY, SPACE_3, SPACE_4},
+    tokens::{SPACE_3, SPACE_4},
 };
 
 #[path = "provider_settings_entry.rs"]
@@ -119,6 +119,10 @@ impl ProviderSettings {
     }
     pub fn base_url_input(&self) -> &Entity<InputState> {
         &self.base_url_input
+    }
+    /// Focus handle of the close button, which the dialog that holds this view draws.
+    pub fn close_focus(&self) -> &FocusHandle {
+        &self.close_focus
     }
     pub fn save_focus(&self) -> &FocusHandle {
         &self.save_focus
@@ -275,17 +279,6 @@ impl ProviderSettings {
             _ => return,
         }
         cx.stop_propagation();
-    }
-
-    fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let weak = cx.entity().downgrade();
-        render_settings_header(
-            &self.close_focus,
-            theme,
-            std::rc::Rc::new(move |window, cx| {
-                let _ = weak.update(cx, |this, cx| this.close(window, cx));
-            }),
-        )
     }
 
     fn render_provider_list(
@@ -465,27 +458,20 @@ impl ProviderSettings {
 impl Render for ProviderSettings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let header = self.render_header(&theme, cx);
         let list = self.render_provider_list(&theme, cx);
         let detail = self.render_detail_pane(&theme, cx);
 
         v_flex()
             .id("provider-settings")
             .test_support()
-            .role(Role::Dialog)
+            .role(Role::Group)
             .aria_label("Provider settings")
             .size_full()
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .rounded(px(RADIUS_OVERLAY))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .shadow_md()
             .track_focus(&self.dialog_focus)
             .on_key_down(cx.listener(Self::on_dialog_key_down))
-            .child(header)
             .child(
                 h_flex()
                     .flex_1()
