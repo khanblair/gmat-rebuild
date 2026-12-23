@@ -41,6 +41,7 @@ fn spacecraft() -> DescribeFrame {
             name: "SMA".to_owned(),
             field_type: "Real".to_owned(),
             read_only: Some(false),
+            default: None,
         }],
         fields_truncated: false,
         skipped_fields: 2,
@@ -215,6 +216,7 @@ fn fields_over_the_cap_are_a_failure() {
             name: format!("Field{index}"),
             field_type: "Real".to_owned(),
             read_only: Some(false),
+            default: None,
         })
         .collect();
     let got = run_fake(Duration::from_secs(10), move |sock| {

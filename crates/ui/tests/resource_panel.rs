@@ -15,6 +15,7 @@ fn spec(name: &str, kind: FieldKind, value: &str) -> FieldSpec {
         allowed: Vec::new(),
         unit: None,
         read_only: false,
+        default: None,
     }
 }
 

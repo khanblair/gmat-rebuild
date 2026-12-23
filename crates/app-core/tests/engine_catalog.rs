@@ -67,6 +67,7 @@ fn field(name: &str, field_type: &str, read_only: Option<bool>) -> ResourceField
         name: name.to_owned(),
         field_type: field_type.to_owned(),
         read_only,
+        default: None,
     }
 }
 

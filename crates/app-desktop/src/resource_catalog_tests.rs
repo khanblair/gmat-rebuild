@@ -36,6 +36,7 @@ fn field(name: &str, field_type: &str, read_only: Option<bool>) -> ResourceField
         name: name.to_owned(),
         field_type: field_type.to_owned(),
         read_only,
+        default: None,
     }
 }
 
@@ -107,6 +108,15 @@ fn engine_fields_come_from_the_catalog_with_their_types() {
     assert_eq!(specs[2].value, "", "an unset field is empty");
     assert!(!specs[2].read_only);
     assert_eq!(source.calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+#[test]
+fn engine_default_is_carried_to_an_unset_field_and_not_into_its_value() {
+    let mut mass = field("DryMass", "Real", Some(false));
+    mass.default = Some("850".to_owned());
+    let specs = engine_field_specs(&[mass], &detail(None, &[]));
+    assert_eq!(specs[0].default.as_deref(), Some("850"));
+    assert_eq!(specs[0].value, "", "the script does not set the field");
 }
 
 #[test]

@@ -73,6 +73,7 @@ pub(crate) fn engine_field_specs(
             allowed: Vec::new(),
             unit: None,
             read_only: from_include || field.read_only.unwrap_or(false),
+            default: field.default.clone(),
         })
         .collect();
     for field in unique_fields(&detail.fields) {
@@ -84,6 +85,7 @@ pub(crate) fn engine_field_specs(
                 allowed: Vec::new(),
                 unit: None,
                 read_only: from_include,
+                default: None,
             });
         }
     }

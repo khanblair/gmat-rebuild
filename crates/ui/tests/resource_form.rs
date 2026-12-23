@@ -13,6 +13,7 @@ fn spec(name: &str, kind: FieldKind, value: &str) -> FieldSpec {
         allowed: Vec::new(),
         unit: None,
         read_only: false,
+        default: None,
     }
 }
 
@@ -203,4 +204,23 @@ fn error_row_grows_with_the_message() {
         long > short + 30.0,
         "long message needs more height: {long} vs {short}"
     );
+}
+
+#[test]
+fn unset_field_has_the_engine_default_and_the_script_text_is_unchanged() {
+    let mut mass = spec("DryMass", FieldKind::Real, "");
+    mass.default = Some("850".to_owned());
+    let form = ResourceForm::ready("Sat", "Spacecraft", vec![mass]);
+    let field = form.field(0).expect("DryMass is listed");
+    assert_eq!(field.value(), "");
+    assert_eq!(field.default_text(), Some("850"));
+    assert!(!field.is_modified());
+    assert_eq!(form.modified_count(), 0);
+    assert!(form.changes().is_empty());
+}
+
+#[test]
+fn field_without_an_engine_default_has_none() {
+    let form = ResourceForm::ready("Sat", "Spacecraft", vec![spec("Name", FieldKind::Text, "")]);
+    assert_eq!(form.field(0).expect("Name is listed").default_text(), None);
 }

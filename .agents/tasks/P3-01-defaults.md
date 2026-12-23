@@ -1,6 +1,6 @@
 # P3-01: field default values from the engine
 
-Worker: Codex.
+Worker: Claude Code subagent (Haiku); Codex is out until 10:05.
 
 ## Goal
 

@@ -29,7 +29,7 @@ impl ResourcePanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let state = self.input_for(index, field.value(), window, cx);
+        let state = self.input_for(index, field, window, cx);
         Input::new(&state)
             .aria_label(format!("{} ({})", field.label(), field.name()))
             .w_full()
@@ -152,16 +152,25 @@ impl ResourcePanel {
     fn input_for(
         &mut self,
         index: usize,
-        value: &str,
+        field: &FormField,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<InputState> {
         if let Some(input) = self.inputs.get(&index) {
             return input.state.clone();
         }
-        let state = cx.new(|cx| InputState::new(window, cx));
+        // The engine's default is the placeholder. The input shows a placeholder only while it
+        // is empty, so it never becomes part of the value.
+        let default = field.default_text().map(str::to_owned);
+        let state = cx.new(|cx| {
+            let input = InputState::new(window, cx);
+            match default {
+                Some(text) => input.placeholder(text),
+                None => input,
+            }
+        });
         state.update(cx, |input, cx| {
-            input.set_value(value.to_owned(), window, cx)
+            input.set_value(field.value().to_owned(), window, cx)
         });
         let sub = cx.subscribe(
             &state,

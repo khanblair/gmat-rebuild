@@ -61,6 +61,9 @@ pub struct FieldSpec {
     pub unit: Option<String>,
     /// True when the engine does not let the user change the field.
     pub read_only: bool,
+    /// The engine's default, shown as a placeholder while the script leaves the field unset.
+    /// It is never written to the script.
+    pub default: Option<String>,
 }
 
 /// The control a field is drawn with.
@@ -115,6 +118,12 @@ impl FormField {
     #[must_use]
     pub fn value(&self) -> &str {
         &self.current
+    }
+
+    /// The engine's default for this field. The input shows it only while the field is empty.
+    #[must_use]
+    pub fn default_text(&self) -> Option<&str> {
+        self.spec.default.as_deref()
     }
 
     /// The engine's message for this field, if any.

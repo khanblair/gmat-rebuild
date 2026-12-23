@@ -80,6 +80,7 @@ fn field(name: &str) -> ResourceField {
         name: name.to_owned(),
         field_type: "Real".to_owned(),
         read_only: None,
+        default: None,
     }
 }
 

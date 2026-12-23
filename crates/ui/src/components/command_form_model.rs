@@ -145,6 +145,7 @@ impl CommandForm {
                 allowed: Vec::new(),
                 unit: None,
                 read_only: false,
+                default: None,
             })
             .collect()
     }

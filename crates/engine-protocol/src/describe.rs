@@ -38,6 +38,10 @@ pub struct ResourceField {
     pub field_type: String,
     /// None when the engine did not report it, for example for Spacecraft element names.
     pub read_only: Option<bool>,
+    /// The value a newly created object of this type holds, as GMAT writes it in a script.
+    /// None when the engine gives no value, or the value is longer than the host's cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
 }
 
 /// A block of mission command names.
@@ -69,6 +73,7 @@ mod tests {
                 name: "SMA".to_owned(),
                 field_type: "Real".to_owned(),
                 read_only: Some(false),
+                default: None,
             }],
             fields_truncated: false,
             skipped_fields: 2,
@@ -92,6 +97,41 @@ mod tests {
         assert!(back.contains("\"read_only\":null"), "{back}");
         let again: DescribeFrame = serde_json::from_str(&back).unwrap();
         assert_eq!(again, frame);
+    }
+
+    #[test]
+    fn default_round_trips_with_and_without_a_value() {
+        let with_default = ResourceField {
+            name: "DryMass".to_owned(),
+            field_type: "Real".to_owned(),
+            read_only: Some(false),
+            default: Some("850".to_owned()),
+        };
+        let text = serde_json::to_string(&with_default).unwrap();
+        assert!(text.contains("\"default\":\"850\""), "{text}");
+        let back: ResourceField = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, with_default);
+
+        let without = ResourceField {
+            name: "SMA".to_owned(),
+            field_type: "Real".to_owned(),
+            read_only: None,
+            default: None,
+        };
+        let text = serde_json::to_string(&without).unwrap();
+        assert!(!text.contains("default"), "{text}");
+        let back: ResourceField = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, without);
+    }
+
+    #[test]
+    fn field_without_default_key_reads_as_none() {
+        let text = "{\"name\":\"DateFormat\",\"type\":\"String\",\"read_only\":false}";
+        let field: ResourceField = serde_json::from_str(text).unwrap();
+        assert_eq!(field.default, None);
+        let text = "{\"name\":\"DateFormat\",\"type\":\"String\",\"read_only\":false,\"default\":\"TAIModJulian\"}";
+        let field: ResourceField = serde_json::from_str(text).unwrap();
+        assert_eq!(field.default.as_deref(), Some("TAIModJulian"));
     }
 
     #[test]

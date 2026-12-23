@@ -279,6 +279,7 @@ pub(crate) fn field_specs(detail: &ResourceDetail) -> Vec<FieldSpec> {
             allowed: Vec::new(),
             unit: None,
             read_only,
+            default: None,
         })
         .collect()
 }
