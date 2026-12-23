@@ -12,7 +12,8 @@ use gpui_kit::{
 
 use crate::{
     components::{
-        output_model::{OutputTreeRow, RunOutcome, RunOutputFileKind},
+        output_model::{OutputTreeRow, RUN_REASON_LINE_HEIGHT, RunOutcome, RunOutputFileKind},
+        output_time::display_started_at,
         panel_placeholder,
     },
     tokens::{
@@ -21,6 +22,11 @@ use crate::{
     },
 };
 
+/// How far a run's files and its Logs row sit in from the run.
+const FILE_INDENT: f32 = ICON_SMALL + SPACE_3;
+
+/// Content of a run row: one 24 px line with the chevron, name, outcome and start time, and a
+/// second line for the reason when there is one.
 pub(crate) fn render_run_row_content(row: &OutputTreeRow, theme: &Theme) -> impl IntoElement {
     let OutputTreeRow::Run {
         mission_name,
@@ -40,26 +46,37 @@ pub(crate) fn render_run_row_content(row: &OutputTreeRow, theme: &Theme) -> impl
         .w_full()
         .min_w_0()
         .justify_center()
-        .gap(px(SPACE_1))
-        .child(render_run_header(
-            mission_name,
-            *outcome,
-            *file_count,
-            *expanded,
-            theme,
-        ))
         .child(
-            div()
-                .pl(px(ICON_SMALL + SPACE_2))
-                .truncate()
-                .font_family(theme.mono_font_family.clone())
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(started_at.clone()),
+            h_flex()
+                .w_full()
+                .h(px(ROW_HEIGHT))
+                .min_w_0()
+                .items_center()
+                .gap(px(SPACE_2))
+                .child(run_chevron(*file_count, *expanded, theme))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(TYPE_DENSE_SIZE))
+                        .text_color(theme.foreground)
+                        .child(mission_name.clone()),
+                )
+                .child(render_outcome_tag(*outcome, theme))
+                .child(
+                    div()
+                        .flex_none()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_size(px(TYPE_LABEL_SIZE))
+                        .text_color(theme.muted_foreground)
+                        .child(display_started_at(started_at)),
+                ),
         )
         .when_some(reason.clone(), |this, detail| {
             this.child(
                 div()
+                    .h(px(RUN_REASON_LINE_HEIGHT))
                     .pl(px(ICON_SMALL + SPACE_2))
                     .truncate()
                     .text_size(px(TYPE_LABEL_SIZE))
@@ -69,33 +86,44 @@ pub(crate) fn render_run_row_content(row: &OutputTreeRow, theme: &Theme) -> impl
         })
 }
 
-fn render_run_header(
-    mission_name: &str,
-    outcome: RunOutcome,
-    file_count: usize,
+/// The disclosure arrow of a run. A run with no files has an empty space instead.
+fn run_chevron(file_count: usize, expanded: bool, theme: &Theme) -> impl IntoElement {
+    if file_count == 0 {
+        return div().w(px(ICON_SMALL)).flex_shrink_0().into_any_element();
+    }
+    let icon = if expanded {
+        LucideIcon::ChevronDown
+    } else {
+        LucideIcon::ChevronRight
+    };
+    Icon::new(icon)
+        .with_size(px(ICON_SMALL))
+        .text_color(theme.muted_foreground)
+        .into_any_element()
+}
+
+/// Content of a run's Logs row: the disclosure arrow and the count of log files.
+pub(crate) fn render_logs_row_content(
+    count: usize,
     expanded: bool,
     theme: &Theme,
 ) -> impl IntoElement {
-    let chevron = if file_count == 0 {
-        div().w(px(ICON_SMALL)).flex_shrink_0().into_any_element()
+    let icon = if expanded {
+        LucideIcon::ChevronDown
     } else {
-        let icon = if expanded {
-            LucideIcon::ChevronDown
-        } else {
-            LucideIcon::ChevronRight
-        };
-        Icon::new(icon)
-            .with_size(px(ICON_SMALL))
-            .text_color(theme.muted_foreground)
-            .into_any_element()
+        LucideIcon::ChevronRight
     };
-
     h_flex()
         .w_full()
         .min_w_0()
         .items_center()
         .gap(px(SPACE_2))
-        .child(chevron)
+        .pl(px(FILE_INDENT))
+        .child(
+            Icon::new(icon)
+                .with_size(px(ICON_SMALL))
+                .text_color(theme.muted_foreground),
+        )
         .child(
             div()
                 .flex_1()
@@ -103,9 +131,8 @@ fn render_run_header(
                 .truncate()
                 .text_size(px(TYPE_DENSE_SIZE))
                 .text_color(theme.foreground)
-                .child(mission_name.to_owned()),
+                .child(format!("Logs ({count})")),
         )
-        .child(render_outcome_tag(outcome, theme))
 }
 
 fn render_outcome_tag(outcome: RunOutcome, theme: &Theme) -> impl IntoElement {
@@ -132,10 +159,16 @@ pub(crate) fn render_file_row_content(
     kind: RunOutputFileKind,
     theme: &Theme,
 ) -> impl IntoElement {
+    // A log file sits one step further in, under its Logs row.
+    let indent = if kind == RunOutputFileKind::Log {
+        FILE_INDENT + ICON_SMALL
+    } else {
+        FILE_INDENT
+    };
     h_flex()
         .w_full()
         .min_w_0()
-        .pl(px(ICON_SMALL + SPACE_3))
+        .pl(px(indent))
         .items_center()
         .gap(px(SPACE_2))
         .child(

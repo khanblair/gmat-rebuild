@@ -37,6 +37,7 @@ mod mission_tree_rows;
 mod mode_menu;
 mod output_model;
 mod output_rows;
+mod output_time;
 mod output_tree;
 mod panel_header;
 mod panel_placeholder;

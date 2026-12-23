@@ -4,7 +4,7 @@ use gpui_kit::{
     IntoElement, ParentElement, Styled,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, Theme, h_flex},
-    div, px,
+    div, px, relative,
 };
 
 use crate::{
@@ -85,9 +85,10 @@ pub(super) fn group_row_content(
         .child(div().child(count.to_string()))
 }
 
-/// Content of a resource row: its name and type, and the error icon and word when it has one.
+/// Content of a resource row: its name at the left, its type at the right in the muted colour,
+/// and the error icon and word after the type when it has one. The type takes at most half the
+/// row, so the name keeps at least that much.
 pub(super) fn item_row_content(item: &ResourceItem, theme: &Theme) -> impl IntoElement + use<> {
-    let label = format!("{} ({})", item.name, item.type_name);
     let row = h_flex()
         .w_full()
         .min_w_0()
@@ -95,7 +96,16 @@ pub(super) fn item_row_content(item: &ResourceItem, theme: &Theme) -> impl IntoE
         .pl(px(ICON_SMALL + SPACE_1 * 2.0))
         .text_size(px(TYPE_DENSE_SIZE))
         .text_color(theme.foreground)
-        .child(div().flex_1().min_w_0().truncate().child(label));
+        .child(div().flex_1().min_w_0().truncate().child(item.name.clone()))
+        .child(
+            div()
+                .flex_none()
+                .max_w(relative(0.5))
+                .min_w_0()
+                .truncate()
+                .text_color(theme.muted_foreground)
+                .child(item.type_name.clone()),
+        );
     match item.error {
         Some(_) => row.child(
             h_flex()

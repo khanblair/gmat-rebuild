@@ -340,3 +340,13 @@ fn report_read_error_is_shown(cx: &mut TestAppContext) {
         assert!(window.try_find("report-viewer-missing").is_some());
     });
 }
+
+#[test]
+fn engine_log_files_are_logs_and_reports_stay_reports() {
+    use crate::output_load::file_kind;
+    assert_eq!(file_kind("output/GmatLog.txt"), RunOutputFileKind::Log);
+    assert_eq!(file_kind("output/gmatlog_run2.TXT"), RunOutputFileKind::Log);
+    assert_eq!(file_kind("output/engine.log"), RunOutputFileKind::Log);
+    assert_eq!(file_kind("output/report.txt"), RunOutputFileKind::Report);
+    assert_eq!(file_kind("output/orbit.png"), RunOutputFileKind::Plot);
+}

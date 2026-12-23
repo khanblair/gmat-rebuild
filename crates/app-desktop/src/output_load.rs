@@ -101,9 +101,14 @@ fn display_name(path: &str) -> &str {
     path.strip_prefix("output/").unwrap_or(path)
 }
 
-fn file_kind(path: &str) -> RunOutputFileKind {
-    let extension = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    match extension.as_str() {
+/// The kind of a run's output file. Engine logs are `.log` files and files named `GmatLog...`.
+pub(crate) fn file_kind(path: &str) -> RunOutputFileKind {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let extension = name.rsplit('.').next().unwrap_or("");
+    if extension == "log" || name.starts_with("gmatlog") {
+        return RunOutputFileKind::Log;
+    }
+    match extension {
         "txt" | "report" | "csv" => RunOutputFileKind::Report,
         "png" | "jpg" | "jpeg" | "gif" | "bmp" | "svg" => RunOutputFileKind::Plot,
         _ => RunOutputFileKind::Other,

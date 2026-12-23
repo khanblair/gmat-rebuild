@@ -17,12 +17,12 @@ use gpui_kit::{
 use crate::{
     components::{
         output_model::{
-            OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, flatten_output_rows,
-            flatten_output_rows_matching,
+            OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutputFileKind,
+            flatten_output_rows, flatten_output_rows_matching, logs_key,
         },
         output_rows::{
             render_empty_state, render_error_state, render_file_row_content, render_loading_state,
-            render_run_row_content,
+            render_logs_row_content, render_run_row_content,
         },
     },
     tokens::SPACE_2,
@@ -119,6 +119,17 @@ impl OutputTree {
         cx.notify();
     }
 
+    /// Folds or unfolds a run's Logs row. Nothing outside the tree reads this, so no event is
+    /// emitted.
+    fn toggle_logs(&mut self, run_id: &str, cx: &mut Context<Self>) {
+        let key = logs_key(run_id);
+        if !self.expanded_runs.remove(&key) {
+            self.expanded_runs.insert(key);
+        }
+        self.rebuild_rows();
+        cx.notify();
+    }
+
     fn rebuild_rows(&mut self) {
         self.rows = match &self.state {
             OutputTreeState::Filled(runs) if self.query.trim().is_empty() => {
@@ -150,6 +161,7 @@ impl OutputTree {
             OutputTreeRow::Run {
                 run_id, file_count, ..
             } if file_count > 0 => self.toggle_run(&run_id, cx),
+            OutputTreeRow::Logs { run_id, .. } => self.toggle_logs(&run_id, cx),
             OutputTreeRow::File {
                 run_id, file_id, ..
             } => {
@@ -189,22 +201,32 @@ impl OutputTree {
     }
 
     fn handle_expand(&mut self, idx: usize, row: &OutputTreeRow, cx: &mut Context<Self>) {
-        let OutputTreeRow::Run {
-            run_id,
-            file_count,
-            expanded,
-            ..
-        } = row
-        else {
-            return;
-        };
-        if *file_count == 0 {
-            return;
-        }
-        if *expanded {
-            self.move_focus(idx + 1, cx);
-        } else {
-            self.toggle_run(run_id, cx);
+        match row {
+            OutputTreeRow::Run {
+                run_id,
+                file_count,
+                expanded,
+                ..
+            } => {
+                if *file_count == 0 {
+                    return;
+                }
+                if *expanded {
+                    self.move_focus(idx + 1, cx);
+                } else {
+                    self.toggle_run(run_id, cx);
+                }
+            }
+            OutputTreeRow::Logs {
+                run_id, expanded, ..
+            } => {
+                if *expanded {
+                    self.move_focus(idx + 1, cx);
+                } else {
+                    self.toggle_logs(run_id, cx);
+                }
+            }
+            OutputTreeRow::File { .. } => {}
         }
     }
 
@@ -215,16 +237,28 @@ impl OutputTree {
                 expanded: true,
                 ..
             } => self.toggle_run(run_id, cx),
-            OutputTreeRow::File { run_id, .. } => {
-                let parent_ix = self.rows.iter().position(
-                    |entry| matches!(entry, OutputTreeRow::Run { run_id: id, .. } if id == run_id),
-                );
-                if let Some(ix) = parent_ix {
+            OutputTreeRow::Logs {
+                run_id,
+                expanded: true,
+                ..
+            } => self.toggle_logs(run_id, cx),
+            OutputTreeRow::File { run_id, kind, .. } => {
+                let in_logs = *kind == RunOutputFileKind::Log;
+                if let Some(ix) = self.parent_index(run_id, in_logs) {
                     self.move_focus(ix, cx);
                 }
             }
-            OutputTreeRow::Run { .. } => {}
+            OutputTreeRow::Run { .. } | OutputTreeRow::Logs { .. } => {}
         }
+    }
+
+    /// The row a file sits under: its run, or the run's Logs row for a log file.
+    fn parent_index(&self, run_id: &str, in_logs: bool) -> Option<usize> {
+        self.rows.iter().position(|entry| match entry {
+            OutputTreeRow::Run { run_id: id, .. } => !in_logs && id == run_id,
+            OutputTreeRow::Logs { run_id: id, .. } => in_logs && id == run_id,
+            OutputTreeRow::File { .. } => false,
+        })
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -299,6 +333,9 @@ impl OutputTree {
         };
         let content = match row {
             OutputTreeRow::Run { .. } => render_run_row_content(&row, theme).into_any_element(),
+            OutputTreeRow::Logs {
+                count, expanded, ..
+            } => render_logs_row_content(count, expanded, theme).into_any_element(),
             OutputTreeRow::File { name, kind, .. } => {
                 render_file_row_content(name, kind, theme).into_any_element()
             }

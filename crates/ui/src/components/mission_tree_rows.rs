@@ -5,7 +5,7 @@ use gpui_kit::{
     AnyElement, IntoElement, ParentElement, Styled,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, Theme, h_flex},
-    div, px,
+    div, px, relative,
 };
 
 use crate::{
@@ -69,8 +69,23 @@ pub(super) fn row_content(command: &MissionCommand, row: &MissionRow, theme: &Th
             .flex_1()
             .min_w_0()
             .truncate()
-            .child(display_text(command)),
+            .child(if command.name.is_empty() {
+                command.type_name.clone()
+            } else {
+                command.name.clone()
+            }),
     );
+    if !command.name.is_empty() {
+        line = line.child(
+            div()
+                .flex_none()
+                .max_w(relative(0.5))
+                .min_w_0()
+                .truncate()
+                .text_color(theme.muted_foreground)
+                .child(command.type_name.clone()),
+        );
+    }
     if command.running {
         line = line.child(status_word(LucideIcon::Activity, "Running", theme));
     }

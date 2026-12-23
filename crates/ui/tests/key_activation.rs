@@ -8,12 +8,15 @@ mod common;
 use std::{cell::RefCell, rc::Rc};
 
 use common::*;
-use gpui_kit::{Entity, EventEmitter, Subscription, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    Entity, EventEmitter, Subscription, TestAppContext, VisualTestContext, test::TestWindowExt as _,
+};
 use ui::components::{
     ApprovalCard, ApprovalCardEvent, ApprovalDecision, ApprovalRequest, ApprovalState, DiffContent,
     EngineMessage, MessageLevel, MessageList, MessageListEvent, MessageListState, MessageRun,
     ModeMenu, ModeMenuEvent, OutputTree, OutputTreeEvent, OutputTreeState, PermissionMode,
-    RiskClass, RunOutcome, RunRecord, ToolCallItem, ToolCallRow, ToolCallRowEvent, ToolCallState,
+    RiskClass, RunOutcome, RunOutputFile, RunOutputFileKind, RunRecord, ToolCallItem, ToolCallRow,
+    ToolCallRowEvent, ToolCallState,
 };
 
 type Events<E> = Rc<RefCell<Vec<E>>>;
@@ -153,6 +156,42 @@ fn output_tree_enter_and_space_activate_the_row_once_each(cx: &mut TestAppContex
     assert_eq!(selects(&events), 1, "one Enter selects the row once");
     press(cx, "space");
     assert_eq!(selects(&events), 2, "one Space selects the row once");
+}
+
+#[gpui_kit::test]
+fn output_tree_keys_and_click_fold_the_logs_row(cx: &mut TestAppContext) {
+    let state = OutputTreeState::Filled(vec![RunRecord {
+        id: "run-1".to_owned(),
+        mission_name: "Mission".to_owned(),
+        started_at: "2026-01-01T00:00:00Z".to_owned(),
+        outcome: RunOutcome::Completed,
+        reason: None,
+        files: vec![RunOutputFile {
+            id: "output/GmatLog.txt".to_owned(),
+            name: "GmatLog.txt".to_owned(),
+            kind: RunOutputFileKind::Log,
+        }],
+    }]);
+    let (tree, cx) = open_in_root(cx, |_, cx| OutputTree::new(state, cx));
+    let focus = cx.update(|_, app| tree.read(app).focus_handle().clone());
+    focus_on(cx, &focus);
+    let rows = |cx: &mut VisualTestContext| cx.update(|_, app| tree.read(app).rows().len());
+
+    press(cx, "home");
+    press(cx, "right");
+    assert_eq!(rows(cx), 2, "the run shows its folded Logs row");
+    press(cx, "down");
+    press(cx, "right");
+    assert_eq!(rows(cx), 3, "Right unfolds the logs");
+    press(cx, "left");
+    assert_eq!(rows(cx), 2, "Left folds them");
+    press(cx, "enter");
+    assert_eq!(rows(cx), 3, "one Enter unfolds them once");
+    press(cx, "space");
+    assert_eq!(rows(cx), 2, "one Space folds them once");
+    cx.update(|window, app| window.click("output-row-1", app));
+    settle(cx);
+    assert_eq!(rows(cx), 3, "a click unfolds them");
 }
 
 // ---------- Message list: Enter and Space open a line once ----------

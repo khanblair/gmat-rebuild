@@ -6,8 +6,10 @@ use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
 use crate::tokens::ROW_HEIGHT;
 
-pub(crate) const RUN_ROW_HEIGHT: f32 = 40.0;
-pub(crate) const RUN_ROW_WITH_REASON_HEIGHT: f32 = 56.0;
+pub(crate) const RUN_ROW_HEIGHT: f32 = ROW_HEIGHT;
+pub(crate) const RUN_ROW_WITH_REASON_HEIGHT: f32 = 40.0;
+/// The second line of a run with a reason: what is left of its height after the first line.
+pub(crate) const RUN_REASON_LINE_HEIGHT: f32 = RUN_ROW_WITH_REASON_HEIGHT - RUN_ROW_HEIGHT;
 
 /// Outcome of a mission run. Only [`RunOutcome::Completed`] represents success.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,6 +76,8 @@ impl RunOutcome {
 pub enum RunOutputFileKind {
     Report,
     Plot,
+    /// An engine log file: extension `log`, or a name starting with `GmatLog`.
+    Log,
     Other,
 }
 
@@ -82,13 +86,14 @@ impl RunOutputFileKind {
         match self {
             Self::Report => "Report",
             Self::Plot => "Plot",
+            Self::Log => "Log",
             Self::Other => "File",
         }
     }
 
     pub fn icon(self) -> LucideIcon {
         match self {
-            Self::Report | Self::Other => LucideIcon::FileText,
+            Self::Report | Self::Log | Self::Other => LucideIcon::FileText,
             Self::Plot => LucideIcon::Activity,
         }
     }
@@ -118,6 +123,7 @@ pub struct RunRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutputSelection {
     Run { run_id: String },
+    Logs { run_id: String },
     File { run_id: String, file_id: String },
 }
 
@@ -150,6 +156,12 @@ pub enum OutputTreeRow {
         file_count: usize,
         expanded: bool,
     },
+    /// The folded row for a run's engine log files.
+    Logs {
+        run_id: String,
+        count: usize,
+        expanded: bool,
+    },
     File {
         run_id: String,
         file_id: String,
@@ -165,13 +177,16 @@ impl OutputTreeRow {
                 reason: Some(_), ..
             } => RUN_ROW_WITH_REASON_HEIGHT,
             Self::Run { reason: None, .. } => RUN_ROW_HEIGHT,
-            Self::File { .. } => ROW_HEIGHT,
+            Self::Logs { .. } | Self::File { .. } => ROW_HEIGHT,
         }
     }
 
     pub(crate) fn selection(&self) -> OutputSelection {
         match self {
             Self::Run { run_id, .. } => OutputSelection::Run {
+                run_id: run_id.clone(),
+            },
+            Self::Logs { run_id, .. } => OutputSelection::Logs {
                 run_id: run_id.clone(),
             },
             Self::File {
@@ -198,6 +213,12 @@ impl OutputTreeRow {
                 ),
                 None => format!("{mission_name}, {started_at}, {}", outcome.label()),
             },
+            Self::Logs {
+                count, expanded, ..
+            } => {
+                let state = if *expanded { "expanded" } else { "collapsed" };
+                format!("Logs, {count} files, {state}")
+            }
             Self::File { name, kind, .. } => format!("{}: {name}", kind.label()),
         }
     }
@@ -214,35 +235,74 @@ pub fn sorted_runs_newest_first(runs: &[RunRecord]) -> Vec<&RunRecord> {
     sorted
 }
 
+/// Key of a run's Logs row in the expanded set. It is kept apart from the run's own key.
+pub(crate) fn logs_key(run_id: &str) -> String {
+    format!("{run_id}/logs")
+}
+
+fn run_row(run: &RunRecord, expanded: bool) -> OutputTreeRow {
+    let reason = run
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned);
+    OutputTreeRow::Run {
+        run_id: run.id.clone(),
+        mission_name: run.mission_name.clone(),
+        started_at: run.started_at.clone(),
+        outcome: run.outcome,
+        reason,
+        file_count: run.files.len(),
+        expanded,
+    }
+}
+
+fn file_row(run_id: &str, file: &RunOutputFile) -> OutputTreeRow {
+    OutputTreeRow::File {
+        run_id: run_id.to_owned(),
+        file_id: file.id.clone(),
+        name: file.name.clone(),
+        kind: file.kind,
+    }
+}
+
+/// Adds the files of one run: reports, plots and other files as they are, then one Logs row for
+/// the log files, with those files under it when `logs_open`. No Logs row is added without logs.
+fn push_run_files(
+    rows: &mut Vec<OutputTreeRow>,
+    run_id: &str,
+    files: &[&RunOutputFile],
+    logs_open: bool,
+) {
+    let (logs, others): (Vec<&RunOutputFile>, Vec<&RunOutputFile>) = files
+        .iter()
+        .copied()
+        .partition(|file| file.kind == RunOutputFileKind::Log);
+    rows.extend(others.into_iter().map(|file| file_row(run_id, file)));
+    if logs.is_empty() {
+        return;
+    }
+    rows.push(OutputTreeRow::Logs {
+        run_id: run_id.to_owned(),
+        count: logs.len(),
+        expanded: logs_open,
+    });
+    if logs_open {
+        rows.extend(logs.into_iter().map(|file| file_row(run_id, file)));
+    }
+}
+
 /// Flattens runs (newest first) and their expanded files into visible tree rows.
 pub fn flatten_output_rows(runs: &[RunRecord], expanded: &BTreeSet<String>) -> Vec<OutputTreeRow> {
     let mut rows = Vec::new();
     for run in sorted_runs_newest_first(runs) {
         let is_expanded = expanded.contains(&run.id);
-        let reason = run
-            .reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        rows.push(OutputTreeRow::Run {
-            run_id: run.id.clone(),
-            mission_name: run.mission_name.clone(),
-            started_at: run.started_at.clone(),
-            outcome: run.outcome,
-            reason,
-            file_count: run.files.len(),
-            expanded: is_expanded,
-        });
+        rows.push(run_row(run, is_expanded));
         if is_expanded {
-            for file in &run.files {
-                rows.push(OutputTreeRow::File {
-                    run_id: run.id.clone(),
-                    file_id: file.id.clone(),
-                    name: file.name.clone(),
-                    kind: file.kind,
-                });
-            }
+            let files: Vec<&RunOutputFile> = run.files.iter().collect();
+            let logs_open = expanded.contains(&logs_key(&run.id));
+            push_run_files(&mut rows, &run.id, &files, logs_open);
         }
     }
     rows
@@ -251,7 +311,8 @@ pub fn flatten_output_rows(runs: &[RunRecord], expanded: &BTreeSet<String>) -> V
 /// Flattens like [`flatten_output_rows`], but keeps only the runs and files that match `query`,
 /// ignoring case. A run matches by its mission name, and then all its files are kept. Otherwise
 /// only the files whose names match are kept. A blank query keeps everything. While a query is
-/// set, each kept run is drawn expanded, so its matching files show.
+/// set, each kept run is drawn expanded, and its kept log files show without their Logs row
+/// being folded.
 pub fn flatten_output_rows_matching(runs: &[RunRecord], query: &str) -> Vec<OutputTreeRow> {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
@@ -268,166 +329,12 @@ pub fn flatten_output_rows_matching(runs: &[RunRecord], query: &str) -> Vec<Outp
         if !run_matches && files.is_empty() {
             continue;
         }
-        let reason = run
-            .reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        rows.push(OutputTreeRow::Run {
-            run_id: run.id.clone(),
-            mission_name: run.mission_name.clone(),
-            started_at: run.started_at.clone(),
-            outcome: run.outcome,
-            reason,
-            file_count: run.files.len(),
-            expanded: true,
-        });
-        for file in files {
-            rows.push(OutputTreeRow::File {
-                run_id: run.id.clone(),
-                file_id: file.id.clone(),
-                name: file.name.clone(),
-                kind: file.kind,
-            });
-        }
+        rows.push(run_row(run, true));
+        push_run_files(&mut rows, &run.id, &files, true);
     }
     rows
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_runs() -> Vec<RunRecord> {
-        vec![
-            RunRecord {
-                id: "run-1".to_owned(),
-                mission_name: "Hohmann.script".to_owned(),
-                started_at: "2026-12-22T10:00:00Z".to_owned(),
-                outcome: RunOutcome::Completed,
-                reason: None,
-                files: vec![RunOutputFile {
-                    id: "f1".to_owned(),
-                    name: "ReportFile1.txt".to_owned(),
-                    kind: RunOutputFileKind::Report,
-                }],
-            },
-            RunRecord {
-                id: "run-2".to_owned(),
-                mission_name: "Target.script".to_owned(),
-                started_at: "2026-12-22T12:00:00Z".to_owned(),
-                outcome: RunOutcome::NotConverged,
-                reason: Some("Apogee off by 120 km".to_owned()),
-                files: vec![
-                    RunOutputFile {
-                        id: "f2".to_owned(),
-                        name: "OrbitPlot".to_owned(),
-                        kind: RunOutputFileKind::Plot,
-                    },
-                    RunOutputFile {
-                        id: "f3".to_owned(),
-                        name: "Summary.txt".to_owned(),
-                        kind: RunOutputFileKind::Report,
-                    },
-                ],
-            },
-        ]
-    }
-
-    #[test]
-    fn only_completed_outcome_is_success() {
-        for outcome in RunOutcome::ALL {
-            if *outcome == RunOutcome::Completed {
-                assert!(outcome.is_success());
-                assert_eq!(outcome.icon(), LucideIcon::CircleCheck);
-            } else {
-                assert!(
-                    !outcome.is_success(),
-                    "{outcome:?} must not look like success"
-                );
-                assert_ne!(outcome.icon(), LucideIcon::CircleCheck);
-            }
-            assert!(!outcome.label().is_empty());
-        }
-    }
-
-    #[test]
-    fn runs_are_sorted_newest_first() {
-        let runs = sample_runs();
-        let sorted = sorted_runs_newest_first(&runs);
-        assert_eq!(sorted[0].id, "run-2");
-        assert_eq!(sorted[1].id, "run-1");
-    }
-
-    #[test]
-    fn flatten_respects_expanded_state_and_reason() {
-        let runs = sample_runs();
-        let mut expanded = BTreeSet::new();
-        expanded.insert("run-2".to_owned());
-
-        let rows = flatten_output_rows(&runs, &expanded);
-        assert_eq!(rows.len(), 4);
-        assert!(matches!(
-            &rows[0],
-            OutputTreeRow::Run {
-                run_id,
-                reason: Some(reason),
-                expanded: true,
-                ..
-            } if run_id == "run-2" && reason == "Apogee off by 120 km"
-        ));
-        assert!(matches!(
-            &rows[1],
-            OutputTreeRow::File { file_id, .. } if file_id == "f2"
-        ));
-        assert!(matches!(
-            &rows[2],
-            OutputTreeRow::File { file_id, .. } if file_id == "f3"
-        ));
-        assert!(matches!(
-            &rows[3],
-            OutputTreeRow::Run {
-                run_id,
-                reason: None,
-                expanded: false,
-                ..
-            } if run_id == "run-1"
-        ));
-    }
-
-    #[test]
-    fn query_keeps_matching_runs_and_files_and_expands_them() {
-        let runs = sample_runs();
-        let none = BTreeSet::new();
-        let by_file = flatten_output_rows_matching(&runs, "orbitplot");
-        assert_eq!(by_file.len(), 2, "run-2 and its matching plot only");
-        assert!(
-            matches!(&by_file[0], OutputTreeRow::Run { run_id, expanded: true, .. } if run_id == "run-2")
-        );
-        assert!(matches!(&by_file[1], OutputTreeRow::File { name, .. } if name == "OrbitPlot"));
-        let by_run = flatten_output_rows_matching(&runs, "TARGET");
-        assert_eq!(
-            by_run.len(),
-            3,
-            "a run that matches by name keeps all its files"
-        );
-        assert!(flatten_output_rows_matching(&runs, "nothing-here").is_empty());
-        assert_eq!(
-            flatten_output_rows_matching(&runs, "  ").len(),
-            flatten_output_rows(&runs, &none).len(),
-            "a blank query changes nothing"
-        );
-    }
-
-    #[test]
-    fn blank_reason_is_dropped() {
-        let mut runs = sample_runs();
-        runs[0].reason = Some("   ".to_owned());
-        let rows = flatten_output_rows(&runs, &BTreeSet::new());
-        assert!(matches!(
-            &rows[1],
-            OutputTreeRow::Run { run_id, reason: None, .. } if run_id == "run-1"
-        ));
-    }
-}
+#[path = "output_model_tests.rs"]
+mod tests;
