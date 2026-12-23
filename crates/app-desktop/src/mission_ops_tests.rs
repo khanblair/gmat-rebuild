@@ -291,3 +291,26 @@ fn parse_reads_the_digest_and_the_nested_commands() {
     assert_eq!(listing.commands[0].children[0].line, 3);
     assert!(parse_listing(&json!({ "digest": "abc" })).is_none());
 }
+
+#[test]
+fn categories_follow_gmat_mission_tree_filter_groups() {
+    use crate::mission_ops::category_of;
+    assert_eq!(category_of("Propagate"), "Physics");
+    assert_eq!(category_of("BeginFiniteBurn"), "Physics");
+    assert_eq!(category_of("Target"), "Solver");
+    assert_eq!(category_of("NonlinearConstraint"), "Solver");
+    assert_eq!(category_of("BeginScript"), "Script");
+    assert_eq!(category_of("While"), "Control");
+    assert_eq!(category_of("Report"), "Report");
+    assert_eq!(category_of("Assignment"), "Equation");
+    assert_eq!(category_of("Toggle"), "Plot");
+    assert_eq!(category_of("CallMatlabFunction"), "Call");
+    assert_eq!(category_of("Stop"), "Other");
+}
+
+#[test]
+fn a_bracketed_line_is_a_function_call_group_in_the_tree() {
+    use crate::mission_ops::command_group;
+    assert_eq!(command_group("Assignment", "[a, b] = Helper(x);"), "Call");
+    assert_eq!(command_group("Assignment", "x = 1;"), "Equation");
+}

@@ -427,3 +427,18 @@ fn reindent_keeps_a_line_with_a_unicode_space() {
     );
     assert_eq!(reindent("  A;\n\n  B;\n", "> ", "\n"), "> A;\n\n> B;\n");
 }
+
+#[test]
+fn a_function_call_line_from_call_line_reads_back_into_the_sequence() {
+    use crate::function_signature::{FunctionSignature, call_line};
+    let sig = FunctionSignature {
+        outputs: vec!["a".to_string(), "b".to_string()],
+        inputs: vec!["x".to_string(), "y".to_string()],
+    };
+    let text = format!("BeginMissionSequence;\n{}\n", call_line("Helper", &sig));
+    let cmds = sequence(&parse(&text)).expect("tree");
+    assert_eq!(cmds.len(), 1);
+    assert_eq!(cmds[0].kind, "Assignment");
+    assert_eq!(cmds[0].name.as_deref(), Some("a"));
+    assert!(cmds[0].children.is_empty());
+}

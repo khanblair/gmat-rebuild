@@ -13,7 +13,7 @@ pub struct MissionCommand {
     pub type_name: String,
     /// The command's label in the tree.
     pub name: String,
-    /// GMAT's view category, such as `Propagation`. The category filter uses it.
+    /// GMAT's filter group, such as `Physics`. The category filter uses it.
     pub category: String,
     /// The script text of the command. Search looks at it too.
     pub script_text: String,

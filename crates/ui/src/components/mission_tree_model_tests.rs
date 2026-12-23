@@ -10,16 +10,16 @@ use super::mission_tree_model::{
 
 fn sample() -> Vec<MissionCommand> {
     vec![
-        MissionCommand::new("Propagate", "", "Propagation").with_script("Propagate Prop(Sat)"),
-        MissionCommand::new("Target", "", "Targeting")
+        MissionCommand::new("Propagate", "", "Physics").with_script("Propagate Prop(Sat)"),
+        MissionCommand::new("Target", "", "Solver")
             .branch(vec![
-                MissionCommand::new("Vary", "", "Targeting").with_script("Vary DC(dv)"),
-                MissionCommand::new("Maneuver", "", "Maneuvers")
+                MissionCommand::new("Vary", "", "Solver").with_script("Vary DC(dv)"),
+                MissionCommand::new("Maneuver", "", "Physics")
                     .with_script("Maneuver Burn(b)")
                     .with_error("Burn not found"),
             ])
             .with_script("Target DC"),
-        MissionCommand::new("Report", "", "Output")
+        MissionCommand::new("Report", "", "Report")
             .with_script("Report Sat.X")
             .mark_running(),
     ]
@@ -81,15 +81,15 @@ fn search_with_no_match_gives_no_rows() {
 
 #[test]
 fn category_filter_keeps_matching_commands_and_their_branch_for_context() {
-    let rows = flatten_mission_rows(&sample(), &none(), "", Some("Targeting"));
+    let rows = flatten_mission_rows(&sample(), &none(), "", Some("Solver"));
     let paths: Vec<Vec<usize>> = rows.iter().map(|row| row.path.clone()).collect();
     assert_eq!(paths, vec![vec![1], vec![1, 0]]);
 }
 
 #[test]
 fn filter_and_search_must_both_pass_for_a_command() {
-    let rows = flatten_mission_rows(&sample(), &none(), "vary", Some("Output"));
-    assert!(rows.is_empty(), "Vary is in Targeting, not Output");
+    let rows = flatten_mission_rows(&sample(), &none(), "vary", Some("Report"));
+    assert!(rows.is_empty(), "Vary is in Solver, not Report");
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn command_at_follows_the_path_into_branches_and_ends_on_missing_paths() {
 fn categories_come_out_once_each_in_order_of_first_appearance() {
     assert_eq!(
         categories_of(&sample()),
-        vec!["Propagation", "Targeting", "Maneuvers", "Output"]
+        vec!["Physics", "Solver", "Report"]
     );
 }
 
@@ -130,9 +130,9 @@ fn an_empty_sequence_has_no_rows() {
 #[test]
 fn solver_types_are_offered_only_for_a_place_inside_their_block() {
     let commands = vec![
-        MissionCommand::new("Target", "DC1", "Targeting")
+        MissionCommand::new("Target", "DC1", "Solver")
             .branch(vec![
-                MissionCommand::new("Vary", "", "Targeting").with_script("Vary DC1(Sat.X)"),
+                MissionCommand::new("Vary", "", "Solver").with_script("Vary DC1(Sat.X)"),
             ])
             .with_solver_types(vec!["Vary".to_string(), "Achieve".to_string()]),
     ];

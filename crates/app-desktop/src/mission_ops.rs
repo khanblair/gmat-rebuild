@@ -383,7 +383,8 @@ fn tree_command(
     resources: &[ResourceRecord],
 ) -> MissionCommand {
     let name = command.name.clone().unwrap_or_else(|| command.kind.clone());
-    let mut item = MissionCommand::new(command.kind.clone(), name, category_of(&command.kind))
+    let group = command_group(&command.kind, &command.text);
+    let mut item = MissionCommand::new(command.kind.clone(), name, group)
         .with_script(command.text.clone())
         .with_solver_types(solver_types_for_block(&command.kind, resources));
     item.can_rename = !shared.contains(&command.line)
@@ -413,18 +414,29 @@ fn tree_command(
     item
 }
 
-/// The group a command type is listed under in the tree's category filter. These are the app's
-/// own groups for the designed command types. Any other type is `Other`.
+/// The group a command is listed under in the tree's category filter. A bracketed line such as
+/// `[a] = Helper(x);` is a GMAT function call, so it is in `Call`. Other lines use `category_of`.
+pub(crate) fn command_group(kind: &str, text: &str) -> &'static str {
+    if kind == "Assignment" && text.trim_start().starts_with('[') {
+        return "Call";
+    }
+    category_of(kind)
+}
+
+/// The group a command type is listed under in the tree's category filter. The groups follow
+/// GMAT's own mission tree filter (`src/gui/mission/MissionTreeToolBar.cpp`, `OnViewByCategory`):
+/// Physics, Solver, Script, Control, Report, Equation, Plot and Call. `Assignment` is GMAT's
+/// `GMAT` command, which the Equation group lists. Any other type is `Other`.
 pub(crate) fn category_of(kind: &str) -> &'static str {
     match kind {
-        "Propagate" => "Propagation",
-        "Maneuver" | "BeginFiniteBurn" | "EndFiniteBurn" => "Maneuver",
-        "Target" | "Vary" | "Achieve" | "Optimize" | "Minimize" | "NonlinearConstraint" => {
-            "Targeting"
-        }
+        "Propagate" | "Maneuver" | "BeginFiniteBurn" | "EndFiniteBurn" => "Physics",
+        "Target" | "Vary" | "Achieve" | "Optimize" | "Minimize" | "NonlinearConstraint" => "Solver",
+        "BeginScript" => "Script",
         "If" | "For" | "While" => "Control",
-        "Assignment" | "Toggle" => "Assignment",
-        "Report" => "Output",
+        "Report" => "Report",
+        "Assignment" => "Equation",
+        "ClearPlot" | "MarkPoint" | "PenUp" | "PenDown" | "Toggle" => "Plot",
+        "CallGmatFunction" | "CallMatlabFunction" | "Save" | "SaveMission" => "Call",
         _ => "Other",
     }
 }

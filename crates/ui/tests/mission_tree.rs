@@ -40,17 +40,16 @@ impl Render for Harness {
 /// Top-level: Propagate, Target (a branch with Vary and Maneuver), Report (running).
 fn sample() -> Vec<MissionCommand> {
     vec![
-        MissionCommand::new("Propagate", "Prop1", "Propagation")
-            .with_script("Propagate Prop1(Sat)"),
-        MissionCommand::new("Target", "DC1", "Targeting")
+        MissionCommand::new("Propagate", "Prop1", "Physics").with_script("Propagate Prop1(Sat)"),
+        MissionCommand::new("Target", "DC1", "Solver")
             .with_script("Target DC1")
             .branch(vec![
-                MissionCommand::new("Vary", "dv", "Targeting").with_script("Vary dv(Sat)"),
-                MissionCommand::new("Maneuver", "Burn1", "Maneuvers")
+                MissionCommand::new("Vary", "dv", "Solver").with_script("Vary dv(Sat)"),
+                MissionCommand::new("Maneuver", "Burn1", "Physics")
                     .with_script("Maneuver Burn1(Sat)")
                     .with_error("Burn1 is not defined"),
             ]),
-        MissionCommand::new("Report", "Rep1", "Output")
+        MissionCommand::new("Report", "Rep1", "Report")
             .with_script("Report Rep1 Sat.X")
             .mark_running(),
     ]
@@ -206,10 +205,10 @@ fn search_narrows_rows_and_the_category_filter_narrows_them_too(cx: &mut TestApp
         assert_eq!(row_paths(tree), vec![vec![1], vec![1, 1]]);
     });
     act(cx, &tree, |tree, _, cx| tree.set_query("", cx));
-    act(cx, &tree, |tree, _, cx| tree.set_filter(Some("Output"), cx));
+    act(cx, &tree, |tree, _, cx| tree.set_filter(Some("Report"), cx));
     read(cx, &tree, |tree| {
         assert_eq!(row_paths(tree), vec![vec![2]]);
-        assert_eq!(tree.filter(), Some("Output"));
+        assert_eq!(tree.filter(), Some("Report"));
     });
     act(cx, &tree, |tree, _, cx| tree.set_filter(None, cx));
     read(cx, &tree, |tree| {
@@ -266,7 +265,7 @@ fn insert_needs_a_selected_command_and_then_emits_its_place(cx: &mut TestAppCont
 #[gpui_kit::test]
 fn adding_is_refused_while_a_category_filter_is_set(cx: &mut TestAppContext) {
     let (tree, _events, cx) = open(cx, sample());
-    act(cx, &tree, |tree, _, cx| tree.set_filter(Some("Output"), cx));
+    act(cx, &tree, |tree, _, cx| tree.set_filter(Some("Report"), cx));
     focus_tree(cx, &tree);
     press(cx, "a");
     read(cx, &tree, |tree| {
@@ -364,7 +363,7 @@ fn tree_changes_only_when_the_caller_sets_commands(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_thousand_commands_build_only_the_visible_rows(cx: &mut TestAppContext) {
     let big: Vec<MissionCommand> = (0..1000)
-        .map(|i| MissionCommand::new("Report", format!("Rep{i}"), "Output"))
+        .map(|i| MissionCommand::new("Report", format!("Rep{i}"), "Report"))
         .collect();
     let (tree, _events, cx) = open(cx, big);
     settle(cx);
