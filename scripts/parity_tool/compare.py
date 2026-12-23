@@ -4,6 +4,9 @@ import json
 from .common import NUMBER
 from .tolerance import Tolerances
 
+# A change in these fields is a difference even for a sample that is not repeatable.
+HARD_FIELDS = {"status", "solver_runs", "first_error"}
+
 
 def index_samples(record):
     result = {}
@@ -135,14 +138,28 @@ def exact_numbers(a, b):
     return comparable_states(a) == comparable_states(b) and last_rows(a) == last_rows(b)
 
 
+def stripped_count(samples):
+    return sum(1 for sample in samples.values() if sample.get("openframes_stripped"))
+
+
+def report_difference(path, a, b, changes):
+    absolute, relative, missing = numeric_difference(a, b)
+    detail = f"max_abs={absolute}; max_rel={relative}"
+    if missing:
+        detail += "; unmatched/nonfinite values"
+    print(f"{path}: {', '.join(changes)}; {detail}")
+
+
 def compare(first, second, tolerance_file=None):
     tolerances = Tolerances(tolerance_file) if tolerance_file else None
     left = index_samples(json.loads(first.read_text()))
     right = index_samples(json.loads(second.read_text()))
     if tolerances is not None:
         tolerances.check_samples(set(left) | set(right))
+    paths = sorted(set(left) | set(right))
     count = passed = 0
-    for path in sorted(set(left) | set(right)):
+    not_judged = []
+    for path in paths:
         if path not in left or path not in right:
             print(f"{path}: missing sample")
             count += 1
@@ -154,16 +171,22 @@ def compare(first, second, tolerance_file=None):
             if tolerances is not None and not exact_numbers(a, b):
                 passed += 1
             continue
-        absolute, relative, missing = numeric_difference(a, b)
-        detail = f"max_abs={absolute}; max_rel={relative}"
-        if missing:
-            detail += "; unmatched/nonfinite values"
-        print(f"{path}: {', '.join(changes)}; {detail}")
+        if tolerances is not None and tolerances.is_not_repeatable(path) and not (set(changes) & HARD_FIELDS):
+            not_judged.append((path, changes))
+            continue
+        report_difference(path, a, b, changes)
         count += 1
+    if not_judged:
+        print("not repeatable, numbers not judged:")
+        for path, changes in not_judged:
+            print(f"  {path}: {', '.join(changes)}")
     if count:
-        print(f"Total: {count} samples differ out of {len(set(left) | set(right))}")
+        print(f"Total: {count} samples differ out of {len(paths)}")
     else:
         print(f"No differences found in {len(left)} samples")
     if tolerances is not None:
         print(f"Passed only by tolerance: {passed} samples")
+        print(f"Not repeatable, numbers not judged: {len(not_judged)} samples")
+    print(f"Samples run with OpenFrames objects stripped: first {stripped_count(left)}, "
+          f"second {stripped_count(right)}")
     return 1 if count else 0

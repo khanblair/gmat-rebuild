@@ -17,6 +17,8 @@ def main():
     run_parser.add_argument("--jobs", type=int, default=4)
     run_parser.add_argument("--timeout", type=float, default=900)
     run_parser.add_argument("--only", nargs="+", action="append")
+    run_parser.add_argument("--strip-openframes", action="store_true",
+                            help="remove OpenFrames display objects from a copy of each mission before the run")
     record_parser = commands.add_parser("record")
     record_parser.add_argument("--out", type=Path, required=True)
     record_parser.add_argument("--to", type=Path, required=True)

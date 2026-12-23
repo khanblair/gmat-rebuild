@@ -21,6 +21,7 @@ case "$mission" in
    fi ;;
 esac
 mkdir -p output
+if [ "${mission##*/}" = openframes.script ]; then cp "$mission" output/seen.script; cp userfunctions/gmat/Probe.gmf output/seen.gmf; fi
 if [ "${mission##*/}" = completed.script ]; then
  echo '% changed only in this clone' >> samples/multi.script
 fi
@@ -299,4 +300,88 @@ tolerance_compare 1 "$test_root/out_a.json" "$test_root/out_b.json" --tolerances
 grep -q 'completed.script: outputs' "$test_root/tolerance.log"
 tolerance_compare 0 "$test_root/out_a.json" "$test_root/out_c.json" --tolerances "$test_root/tolerances.json"
 grep -q 'No differences found' "$test_root/tolerance.log"
+# OpenFrames stripping: a mission with display objects, one without, and a mission that only names them.
+mkdir -p "$test_root/strip-samples"
+cat > "$test_root/strip-samples/openframes.script" <<'SCRIPT'
+Create Spacecraft TestSC;
+Create OpenFramesInterface OFI_EarthView OFI_MoonView;
+Create OpenFramesView Earth_View;
+Create OpenFramesVector TheVector
+OFI_EarthView.Add = {TestSC};
+GMAT OFI_MoonView.Add = {TestSC};
+Earth_View.ViewFrame = CoordinateSystem;
+Global Distances OFI_EarthView;
+Global OFI_MoonView 'Labels only';
+BeginMissionSequence;
+Toggle OFI_EarthView On;
+Toggle OFI_EarthView OFI_MoonView Off;
+PenUp OFI_MoonView;
+Toggle 'Turn Off Selected Plots' OFI_EarthView Off;
+Toggle Distances On;
+PenDown Distances OFI_EarthView; % keep the plot
+SCRIPT
+printf '%s\n' 'Create Spacecraft TestSC;' 'BeginMissionSequence;' > "$test_root/strip-samples/completed.script"
+# A function file of the engine that names the removed objects in its own Global statement.
+mkdir -p "$test_root/engine/userfunctions/gmat"
+printf '%s\n' 'Global Distances OFI_EarthView DefaultSC;' 'Global OFI_MoonView;' 'Global DefaultSC ...' 'OFI_MoonView Distances' > "$test_root/engine/userfunctions/gmat/Probe.gmf"
+sh "$script_dir/parity" run --engine "$test_root/engine" --samples "$test_root/strip-samples" --out "$test_root/strip-out" --jobs 1 --timeout 30 --strip-openframes
+sh "$script_dir/parity" record --out "$test_root/strip-out" --to "$test_root/strip.json"
+grep -q 'OpenFrames' "$test_root/strip-samples/openframes.script"
+seen="$test_root/strip-out/openframes.script/output/seen.script"
+! grep -q 'OpenFrames' "$seen"
+! grep -q 'OFI_' "$seen"
+grep -q '^Toggle Distances On;$' "$seen"
+grep -q '^Global Distances;$' "$seen"
+! grep -q 'Labels only' "$seen"
+grep -q '^PenDown Distances; % keep the plot$' "$seen"
+grep -q '^Create Spacecraft TestSC;$' "$seen"
+probe="$test_root/strip-out/openframes.script/output/seen.gmf"
+grep -qx 'Global Distances DefaultSC;' "$probe"
+grep -qx 'Global DefaultSC Distances' "$probe"
+! grep -q 'OFI_' "$probe"
+grep -q 'OFI_EarthView' "$test_root/engine/userfunctions/gmat/Probe.gmf"
+python3 -I - "$test_root" <<'PY'
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+record = json.loads((root / "strip.json").read_text())
+samples = {item["path"]: item for item in record["samples"]}
+assert samples["openframes.script"]["openframes_stripped"] == ["Earth_View", "OFI_EarthView", "OFI_MoonView", "TheVector"], samples["openframes.script"]
+assert samples["openframes.script"]["openframes_function_files"] == ["userfunctions/gmat/Probe.gmf"], samples["openframes.script"]
+assert "openframes_stripped" not in samples["completed.script"], samples["completed.script"]
+PY
+sh "$script_dir/parity" compare "$test_root/strip.json" "$test_root/strip.json" > "$test_root/strip.log"
+grep -q 'Samples run with OpenFrames objects stripped: first 1, second 1' "$test_root/strip.log"
+sh "$script_dir/parity" run --engine "$test_root/engine" --samples "$test_root/strip-samples" --out "$test_root/plain-out" --jobs 1 --timeout 30
+sh "$script_dir/parity" record --out "$test_root/plain-out" --to "$test_root/plain.json"
+sh "$script_dir/parity" compare "$test_root/plain.json" "$test_root/plain.json" > "$test_root/plain.log"
+grep -q 'Samples run with OpenFrames objects stripped: first 0, second 0' "$test_root/plain.log"
+# Not-repeatable samples: number changes are not judged; status, solver and first-error changes still are.
+python3 -I - "$test_root" <<'PY'
+import copy
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+first = json.loads((root / "first.json").read_text())
+tolerance = json.loads((root / "tolerances.json").read_text())
+tolerance["not_repeatable"] = {"completed.script": "test fixture"}
+(root / "tolerances_repeat.json").write_text(json.dumps(tolerance))
+error = copy.deepcopy(first)
+for item in error["samples"]:
+    if item["path"] == "completed.script":
+        item["first_error"] = "Mission run failed."
+(root / "changed_error.json").write_text(json.dumps(error))
+PY
+tolerance_compare 0 "$test_root/first.json" "$test_root/changed_outside.json" --tolerances "$test_root/tolerances_repeat.json"
+grep -q 'not repeatable, numbers not judged:' "$test_root/tolerance.log"
+grep -q '  completed.script: final_state' "$test_root/tolerance.log"
+grep -q 'Not repeatable, numbers not judged: 1 samples' "$test_root/tolerance.log"
+! grep -q '^completed.script:' "$test_root/tolerance.log"
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_status.json" --tolerances "$test_root/tolerances_repeat.json"
+grep -q 'completed.script: status' "$test_root/tolerance.log"
+! grep -q 'not repeatable, numbers not judged:' "$test_root/tolerance.log"
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_error.json" --tolerances "$test_root/tolerances_repeat.json"
+grep -q 'completed.script: first_error' "$test_root/tolerance.log"
 echo 'parity offline test passed'

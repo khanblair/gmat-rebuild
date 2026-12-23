@@ -71,10 +71,15 @@ def one_sample(out, relative, meta):
     log = (base / "console.log").read_text(errors="replace")
     files = [output_record(path, out) for path in sorted(base.rglob("*"))
              if path.is_file() and path.name not in {"console.log", "injection.log"}]
-    return {"path": relative, "status": meta["status"], "first_error": first_error(log),
-            "solver_runs": solver_counts(log),
-            "final_state": final_state(base / "output" / "ParityState.txt") if meta["final_state_available"] else [],
-            "outputs": files}
+    sample = {"path": relative, "status": meta["status"], "first_error": first_error(log),
+              "solver_runs": solver_counts(log),
+              "final_state": final_state(base / "output" / "ParityState.txt") if meta["final_state_available"] else [],
+              "outputs": files}
+    if meta.get("openframes_stripped"):
+        sample["openframes_stripped"] = meta["openframes_stripped"]
+    if meta.get("openframes_function_files"):
+        sample["openframes_function_files"] = meta["openframes_function_files"]
+    return sample
 
 
 def record(out, target):

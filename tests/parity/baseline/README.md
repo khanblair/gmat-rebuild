@@ -20,12 +20,28 @@ GitHub `macos-26` runner. Sample files and GMAT are NASA's, under Apache 2.0.
 
 ## What differs
 
-- The two arm64 passes differ in 15 samples. Fourteen change numbers, all of them
-  estimation or simulation runs that add noise with no seed. One changes output
-  text only (DSN range and Doppler over three weeks). Python bytecode caches that
-  a sample's own modules leave behind are not outputs and are ignored.
+- The two arm64 passes differ in 15 samples, all of them estimation or simulation
+  runs that add noise with no seed. In one (DSN range and Doppler over three
+  weeks) the noisy numbers are in a data file that the record keeps only as a
+  checksum. Python bytecode caches that a sample's own modules leave behind are
+  not outputs and are ignored.
 - The x86_64 pass differs from arm64 in every sample under an exact comparison,
   in the last digits of floating point values among other things. See Tolerances.
+
+## Our build against the record
+
+Measured on 2026-12-23, arm64 against `arm64-1`, with `--strip-openframes` and
+the tolerances, over all 162 samples. Every sample matches except these eight:
+
+- Five need Python, which our build does not include yet: both external force
+  model samples, `Ex_IOD`, `Ex_PythonInterface` and
+  `Ex_DynamicDisplay_QuaternionPropagation`.
+- Three differ only in the checksum of a file whose numbers the record does not
+  keep. Compared with the stock files by hand: `Ex_TLE_Propagation` and
+  `Ex_SGP4ToHighFidelity` agree to a relative difference of 7e-12, and
+  `Ex_Simulate_And_Estimate_OEMPropagator` differs only in creation dates.
+
+The fifteen noisy samples are not judged on numbers.
 
 ## Tolerances
 
@@ -49,9 +65,18 @@ the tolerances in that file. Without the option, comparison is exact.
   compare refuse the file.
 - Samples above 1e-3 are findings. They keep no wider limit, so they show as
   differences and must be fixed.
-- Fourteen samples differ between the two arm64 passes (unseeded noise). They are
-  listed as not repeatable, are not used for the measurement, and still show as
-  differences under the default tolerances.
+- Fifteen samples differ between the two arm64 passes (unseeded noise). They are
+  listed as not repeatable and are not used for the measurement. The fifteenth,
+  `Tut_Simulate_DSN_Range_and_Doppler_Data_3_weeks.script`, adds noise with
+  `Sim.AddNoise = On` and no seed. A change of their
+  numbers or output contents is not a difference: the compare report lists them
+  under "not repeatable, numbers not judged". A change of status, solver run
+  counts or first error still counts.
+- `parity run --strip-openframes` removes the OpenFrames display objects from a copy
+  of each mission before the run, because the console build has no OpenFrames
+  plugin. Only samples that create these objects are changed. Each stripped sample
+  lists its object names as `openframes_stripped` in the record, and `parity compare`
+  prints how many samples ran stripped. The records here were made without it.
 - A change of status, solver run counts, first error or output set is always a
   difference. An output with a numeric last row is judged by its numbers, so a
   checksum change alone does not count. An output with no numeric last row (text

@@ -124,7 +124,8 @@
     "Navigation/Ex_Simulate_and_Process_Range_and_RangeRate_data.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
     "Navigation/Simulate_DSN_Range_then_Estimate_CartesianState_and_Cr.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
     "NeedOpenFramesInterface/Ex_OFI_RealTimeMOC.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
-    "Tut_Inter_Spacecraft_Tracking.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)"
+    "Tut_Inter_Spacecraft_Tracking.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Tut_Simulate_DSN_Range_and_Doppler_Data_3_weeks.script": "Sim.AddNoise = On with no seed: the simulated values in the .gmd file differ between the two stock arm64 passes (measured by the lead)"
   },
   "findings": {
     "Ex_LEOStationKeeping.script": "Final state differs between x86_64 and arm64 by up to 265 km (relative 0.15) in position and 0.39 in velocity. The two arm64 passes agree (only GmatLog text differs), so this is a real architecture divergence, not noise.",

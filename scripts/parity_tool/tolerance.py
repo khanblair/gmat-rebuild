@@ -88,6 +88,7 @@ class Tolerances:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         self.file, self.period, types = _validate(data)
         self.samples = data.get("samples", {})
+        self.unrepeatable = data.get("not_repeatable", {})
         self.limits, self.fields, self.columns, self.other = {}, {}, {}, None
         for name in TYPE_NAMES:
             spec = types[name]
@@ -105,6 +106,9 @@ class Tolerances:
         unknown = sorted(set(self.samples) - set(paths))
         if unknown:
             raise ValueError("tolerance file names samples not in the records: " + ", ".join(unknown))
+
+    def is_not_repeatable(self, path):
+        return path in self.unrepeatable
 
     def for_sample(self, path):
         # A sample entry widens the listed types of that sample only; other types keep their default.

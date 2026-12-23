@@ -1,3 +1,4 @@
+from collections import namedtuple
 import concurrent.futures
 import json
 import os
@@ -9,6 +10,9 @@ import subprocess
 import tempfile
 
 from .common import engine_version, under
+from .openframes import strip_names, strip_openframes
+
+Settings = namedtuple("Settings", "arch timeout strip_openframes")
 
 
 def spacecraft_names(text):
@@ -111,7 +115,38 @@ def copy_changed(root, before, destination):
         shutil.copy2(source, target)
 
 
-def run_one(sample, engine, samples, out, arch, timeout):
+def prepare_mission(original, strip):
+    if not strip:
+        return original, []
+    stripped, names = strip_openframes(original.decode("utf-8", errors="surrogateescape"))
+    if not names:
+        return original, []
+    return stripped.encode("utf-8", errors="surrogateescape"), names
+
+
+def strip_function_files(root, names):
+    """Remove the stripped object names from the function files of the temporary engine copy only.
+
+    A function file can hold its own Global statement naming the same objects. Returns the changed paths.
+    """
+    changed = []
+    folder = root / "userfunctions"
+    if not folder.is_dir():
+        return changed
+    for path in sorted(folder.rglob("*.gmf")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        raw = path.read_bytes()
+        stripped = strip_names(raw.decode("utf-8", errors="surrogateescape"), names)
+        new = stripped.encode("utf-8", errors="surrogateescape")
+        if new != raw:
+            path.unlink()
+            path.write_bytes(new)
+            changed.append(path.relative_to(root).as_posix())
+    return changed
+
+
+def run_one(sample, engine, samples, out, settings):
     relative = sample.relative_to(samples).as_posix()
     destination = out / relative
     if destination.exists():
@@ -128,7 +163,12 @@ def run_one(sample, engine, samples, out, arch, timeout):
         shutil.copytree(samples, target_samples, symlinks=True)
         mission = target_samples / relative
         original = mission.read_bytes()
-        text = original.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+        prepared, stripped = prepare_mission(original, settings.strip_openframes)
+        function_files = []
+        if stripped:
+            mission.write_bytes(prepared)
+            function_files = strip_function_files(root, stripped)
+        text = prepared.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
         changed = inject_script(text, str(root / "output" / "ParityState.txt"))
         if changed is not None:
             mission.write_text(changed, encoding="utf-8")
@@ -138,22 +178,29 @@ def run_one(sample, engine, samples, out, arch, timeout):
             if path.is_file() and not path.is_symlink():
                 path.unlink()
         before = file_state(root)
-        code, log, timed_out = run_console(root / "bin" / "GmatConsole", mission, root, arch, timeout)
+        code, log, timed_out = run_console(root / "bin" / "GmatConsole", mission, root,
+                                           settings.arch, settings.timeout)
         status = classify(code, log, timed_out)
         if changed is not None and status == "load-error":
             (destination / "injection.log").write_text(log, encoding="utf-8")
-            mission.write_bytes(original)
+            mission.write_bytes(prepared)
             for path in output.rglob("*"):
                 if path.is_file() and not path.is_symlink():
                     path.unlink()
             before = file_state(root)
-            code, log, timed_out = run_console(root / "bin" / "GmatConsole", mission, root, arch, timeout)
+            code, log, timed_out = run_console(root / "bin" / "GmatConsole", mission, root,
+                                               settings.arch, settings.timeout)
             status = classify(code, log, timed_out)
             changed = None
         copy_changed(root, before, destination)
         (destination / "console.log").write_text(log, encoding="utf-8")
         final = changed is not None and status == "completed" and (destination / "output" / "ParityState.txt").is_file()
-    return relative, {"status": status, "final_state_available": final}
+    result = {"status": status, "final_state_available": final}
+    if stripped:
+        result["openframes_stripped"] = stripped
+    if function_files:
+        result["openframes_function_files"] = function_files
+    return relative, result
 
 
 def check_links(root, ignored=None):
@@ -182,10 +229,14 @@ def run(args):
     if len({path.relative_to(samples).as_posix().casefold() for path in found}) != len(found):
         raise ValueError("sample paths collide on a case-insensitive filesystem")
     out.mkdir(parents=True, exist_ok=True)
+    settings = Settings(args.arch, args.timeout, args.strip_openframes)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futures = [pool.submit(run_one, sample, engine, samples, out, args.arch, args.timeout) for sample in found]
+        futures = [pool.submit(run_one, sample, engine, samples, out, settings) for sample in found]
         results = dict(future.result() for future in futures)
     meta = {"engine_version": engine_version(engine), "architecture": args.arch or os.uname().machine,
             "results": results}
     (out / ".parity-meta.json").write_text(json.dumps(meta, sort_keys=True) + "\n")
     print(f"Ran {len(found)} samples with {min(args.jobs, len(found))} jobs")
+    if args.strip_openframes:
+        stripped = sum(1 for data in results.values() if "openframes_stripped" in data)
+        print(f"Stripped OpenFrames objects in {stripped} samples")
