@@ -1,0 +1,84 @@
+#!/bin/sh
+
+# Checks scripts/one-at-a-time on a temporary lock folder. It starts no build
+# and never touches the project's real lock.
+
+set -eu
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+runner="$repo_root/scripts/one-at-a-time"
+
+work=$(mktemp -d)
+cleanup() {
+    rm -rf "$work"
+}
+trap cleanup EXIT HUP INT TERM
+
+export ONE_AT_A_TIME_LOCK="$work/lock"
+
+fail() {
+    echo "test-one-at-a-time: $*" >&2
+    exit 1
+}
+
+sh -n "$runner" || fail "scripts/one-at-a-time has a syntax error"
+
+# 1. The exit status of the command passes through.
+status=0
+sh "$runner" sh -c 'exit 3' || status=$?
+[ "$status" -eq 3 ] || fail "exit 3 came back as $status"
+
+status=0
+sh "$runner" sh -c 'exit 0' || status=$?
+[ "$status" -eq 0 ] || fail "exit 0 came back as $status"
+echo "exit status: passed through"
+
+# 2. The lock is released after a run.
+[ ! -e "$work/lock" ] || fail "the lock is still held after a run"
+echo "release after a run: done"
+
+# 3. No command is a usage error.
+status=0
+sh "$runner" 2>/dev/null || status=$?
+[ "$status" -eq 2 ] || fail "no command came back as $status, not 2"
+echo "usage error: exit 2"
+
+# 4. A second run waits for the first. The second run checks for a file that
+#    the first run writes only after a delay.
+sh "$runner" sh -c "sleep 2; echo done > '$work/first_done'" &
+first=$!
+sleep 0.5
+sh "$runner" sh -c "test -f '$work/first_done'" || fail "the second run did not wait for the first"
+wait "$first" || fail "the first run failed"
+[ ! -e "$work/lock" ] || fail "the lock is still held after two runs"
+echo "waiting: second run waited"
+
+# 5. A lock whose owner process has gone is taken over.
+sh -c 'exit 0' &
+dead=$!
+wait "$dead"
+mkdir "$work/lock"
+echo "$dead" > "$work/lock/pid"
+status=0
+sh "$runner" sh -c 'exit 0' || status=$?
+[ "$status" -eq 0 ] || fail "a lock left by a stopped process was not taken over (status $status)"
+[ ! -e "$work/lock" ] || fail "the taken-over lock is still present"
+echo "stale lock: taken over"
+
+# 6. TERM stops the command and still releases the lock.
+sh "$runner" sh -c 'sleep 30' &
+holder=$!
+sleep 1
+kill -TERM "$holder"
+status=0
+wait "$holder" || status=$?
+[ "$status" -ne 0 ] || fail "TERM did not stop the run"
+[ ! -e "$work/lock" ] || fail "the lock is still held after TERM"
+echo "signal: TERM stopped the run and released the lock"
+
+echo "one-at-a-time checks passed"

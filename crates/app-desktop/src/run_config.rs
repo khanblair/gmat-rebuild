@@ -2,7 +2,7 @@
 //! for running GMAT missions from the desktop window.
 
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,11 +47,16 @@ pub struct RunAppConfig {
 
 impl RunAppConfig {
     /// Reads CLI mission argument, `GMAT_HOST`, `GMAT_ENGINE`, and default audit path.
+    /// Inside an app bundle, an unset `GMAT_HOST` or `GMAT_ENGINE` falls back to the bundled engine.
     pub fn from_env() -> Self {
+        let (bundled_host, bundled_engine) = env::current_exe()
+            .ok()
+            .and_then(|exe| bundled_engine_paths(&exe))
+            .map_or((None, None), |(host, engine)| (Some(host), Some(engine)));
         Self {
             initial_mission: env::args_os().nth(1).map(PathBuf::from),
-            host_env: env::var_os("GMAT_HOST"),
-            engine_env: env::var_os("GMAT_ENGINE"),
+            host_env: engine_setting("GMAT_HOST", bundled_host),
+            engine_env: engine_setting("GMAT_ENGINE", bundled_engine),
             audit_path: default_audit_log_path(),
             launcher: None,
             run_checker: None,
@@ -81,6 +86,25 @@ pub fn default_settings_path() -> Result<PathBuf, String> {
         .join("Application Support")
         .join("gmat-rebuild")
         .join("settings.toml"))
+}
+
+/// Bundled engine paths for the app binary `Periapsis.app/Contents/MacOS/periapsis`: the host at
+/// `Contents/Resources/engine-host` and the engine folder at `Contents/Resources/gmat`.
+/// Returns `None` when the binary is not inside an app bundle, as in development runs.
+pub fn bundled_engine_paths(exe: &Path) -> Option<(PathBuf, PathBuf)> {
+    let macos = exe.parent()?;
+    if macos.file_name() != Some(OsStr::new("MacOS")) {
+        return None;
+    }
+    let resources = macos.parent()?.join("Resources");
+    Some((resources.join("engine-host"), resources.join("gmat")))
+}
+
+/// The engine setting from the environment when it is set and not empty, else the bundled path.
+fn engine_setting(name: &str, bundled: Option<PathBuf>) -> Option<OsString> {
+    env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .or_else(|| bundled.map(PathBuf::into_os_string))
 }
 
 /// Validates `GMAT_HOST` and `GMAT_ENGINE` environment values against the filesystem.

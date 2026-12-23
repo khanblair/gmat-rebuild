@@ -1,0 +1,295 @@
+#!/bin/sh
+
+# Builds Periapsis.app from the release app binary and the GMAT engine.
+#
+# The bundle has no GMAT data, samples, docs or MATLAB files. The app finds the
+# user's own GMAT install at run time.
+#
+# Usage:
+#   scripts/make-app-bundle <version> <app-binary> <engine-folder> <engine-host-folder> <notices> <out-app>
+#   scripts/make-app-bundle --check <app>
+#
+#   engine-folder       build/engine/gmat
+#   engine-host-folder  build/engine-host (holds engine-host and openframes-save)
+#   notices             THIRD-PARTY-NOTICES.txt
+#   out-app             a path that does not exist yet
+#
+# LICENSE and NOTICE come from the repository root. Every Mach-O file in the
+# bundle gets its absolute build paths replaced with @rpath or @loader_path
+# paths, is checked, and is then ad hoc signed. Python is not copied: the
+# Python plugins keep their link to the Python on the user's Mac.
+
+set -eu
+
+usage()
+{
+    echo "usage: scripts/make-app-bundle <version> <app-binary> <engine-folder> <engine-host-folder> <notices> <out-app>" >&2
+    echo "       scripts/make-app-bundle --check <app>" >&2
+    exit 2
+}
+
+fail()
+{
+    echo "make-app-bundle: $*" >&2
+    exit 1
+}
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+home_dir=${HOME:-}
+[ -n "$home_dir" ] || fail "HOME is not set"
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT HUP INT TERM
+
+# True when $1 is under the project folder or the home folder.
+is_forbidden()
+{
+    case $1 in
+        "$repo_root"/*|"$home_dir"/*) return 0 ;;
+    esac
+    return 1
+}
+
+# True for macOS system libraries, which every Mac has.
+is_system()
+{
+    case $1 in
+        /System/*|/usr/lib/*) return 0 ;;
+    esac
+    return 1
+}
+
+# True for the Python framework the PythonInterface plugins link to. It stays on the user's Mac.
+is_python()
+{
+    case $1 in
+        */Python.framework/*|*/libpython3*) return 0 ;;
+    esac
+    return 1
+}
+
+# Prints the path of the file $1 relative to the folder $2. Both are absolute, inside one bundle.
+relative_dir()
+{
+    from=$1
+    to=$2
+    ups=
+    base=$from
+    while :
+    do
+        case $to in
+            "$base"|"$base"/*) break ;;
+        esac
+        base=${base%/*}
+        ups="${ups}../"
+    done
+    if [ "$to" = "$base" ]; then
+        rest=
+    else
+        rest=${to#"$base"/}
+    fi
+    rel="${ups}${rest}"
+    printf '%s\n' "${rel%/}"
+}
+
+# Prints "name <value>" and "path <value>" for each load command with a name or path in Mach-O file $1.
+# "name" covers dylib install names and dependencies. "path" covers rpaths.
+list_refs()
+{
+    otool -l "$1" | sed -n -E 's/^ *(name|path) (.*) \(offset [0-9]+\)$/\1 \2/p'
+}
+
+# Prints the install name of dylib $1. Prints nothing for an executable.
+own_id()
+{
+    otool -D "$1" | sed -n 2p
+}
+
+# Prints every Mach-O file under folder $1.
+list_machos()
+{
+    find "$1" -type f | while read -r file
+    do
+        # otool exits 0 on text files too, so ask what the file is.
+        case $(file -b "$file") in
+            *Mach-O*) printf '%s\n' "$file" ;;
+        esac
+    done
+}
+
+# Makes sure file $1 (in folder $2) has an rpath to the GMAT Frameworks folder.
+ensure_rpath()
+{
+    rel=$(relative_dir "$2" "$frameworks")
+    if [ -n "$rel" ]; then
+        wanted="@loader_path/$rel"
+    else
+        wanted="@loader_path"
+    fi
+    if ! list_refs "$1" | grep -Fx "path $wanted" >/dev/null
+    then
+        install_name_tool -add_rpath "$wanted" "$1"
+    fi
+}
+
+# Rewrites the build paths of one Mach-O file $1 and copies in its non-system libraries.
+fix_file()
+{
+    file=$1
+    dir=${file%/*}
+    list_refs "$file" > "$scratch/refs"
+    id=$(own_id "$file")
+    while read -r kind value
+    do
+        case $value in
+            /*) ;;
+            *) continue ;;
+        esac
+        if [ "$kind" = path ]; then
+            if is_forbidden "$value"; then
+                install_name_tool -delete_rpath "$value" "$file"
+            fi
+            continue
+        fi
+        if [ "$value" = "$id" ]; then
+            if is_forbidden "$value"; then
+                install_name_tool -id "@rpath/${value##*/}" "$file"
+            fi
+            continue
+        fi
+        if is_system "$value" || is_python "$value"; then
+            continue
+        fi
+        base=${value##*/}
+        target="$frameworks/$base"
+        if [ ! -e "$target" ]; then
+            [ -f "$value" ] || fail "missing library $value (needed by $file)"
+            cp -L "$value" "$target"
+            chmod u+w "$target"
+            install_name_tool -id "@rpath/$base" "$target"
+        fi
+        install_name_tool -change "$value" "@rpath/$base" "$file"
+    done < "$scratch/refs"
+    ensure_rpath "$file" "$dir"
+}
+
+# Fails when a Mach-O file in app $1 refers to the project folder, the home folder,
+# or a non-system library other than the Python framework.
+check_app()
+{
+    list_machos "$1/Contents" > "$scratch/check-machos"
+    bad=0
+    while read -r file
+    do
+        list_refs "$file" > "$scratch/check-refs"
+        while read -r kind value
+        do
+            case $value in
+                /*) ;;
+                *) continue ;;
+            esac
+            if is_forbidden "$value"; then
+                echo "make-app-bundle: $file refers to $value" >&2
+                bad=1
+            elif [ "$kind" = name ] && ! is_system "$value" && ! is_python "$value"; then
+                echo "make-app-bundle: $file loads $value" >&2
+                bad=1
+            fi
+        done < "$scratch/check-refs"
+    done < "$scratch/check-machos"
+    [ "$bad" -eq 0 ] || fail "bundle refers to paths outside the system: see above"
+}
+
+if [ "${1:-}" = --check ]; then
+    [ "$#" -eq 2 ] || usage
+    [ -d "$2" ] || fail "not an app folder: $2"
+    check_app "$2"
+    echo "bundle path check passed"
+    exit 0
+fi
+
+[ "$#" -eq 6 ] || usage
+version=$1
+binary=$2
+engine=$3
+host_dir=$4
+notices=$5
+mkdir -p "$(dirname -- "$6")"
+out_parent=$(CDPATH= cd -- "$(dirname -- "$6")" && pwd)
+app="$out_parent/${6##*/}"
+
+case $version in
+    ''|*[!0-9.]*) fail "version must hold only digits and dots: $version" ;;
+esac
+[ -f "$binary" ] || fail "app binary not found: $binary"
+[ -f "$engine/bin/gmat_startup_file.txt" ] || fail "not a GMAT engine folder (no bin/gmat_startup_file.txt): $engine"
+[ -f "$host_dir/engine-host" ] || fail "engine-host not found in $host_dir"
+[ -f "$host_dir/openframes-save" ] || fail "openframes-save not found in $host_dir"
+[ -f "$notices" ] || fail "notices file not found: $notices"
+[ -f "$repo_root/LICENSE" ] || fail "LICENSE not found in $repo_root"
+[ -f "$repo_root/NOTICE" ] || fail "NOTICE not found in $repo_root"
+[ ! -e "$app" ] || fail "output already exists: $app"
+
+contents="$app/Contents"
+resources="$contents/Resources"
+mkdir -p "$contents/MacOS" "$resources/gmat"
+
+sed "s/__VERSION__/$version/g" "$repo_root/scripts/bundle/Info.plist" > "$contents/Info.plist"
+plutil -lint "$contents/Info.plist" >/dev/null
+printf 'APPL????' > "$contents/PkgInfo"
+
+cp "$binary" "$contents/MacOS/periapsis"
+chmod 755 "$contents/MacOS/periapsis"
+cp "$repo_root/LICENSE" "$resources/LICENSE"
+cp "$repo_root/NOTICE" "$resources/NOTICE"
+cp "$notices" "$resources/THIRD-PARTY-NOTICES.txt"
+cp "$host_dir/engine-host" "$resources/engine-host"
+cp "$host_dir/openframes-save" "$resources/openframes-save"
+
+for item in "$engine"/*
+do
+    name=${item##*/}
+    case $name in
+        data|samples|docs|matlab) continue ;;
+    esac
+    ditto "$item" "$resources/gmat/$name"
+done
+
+frameworks=$(find "$resources/gmat/bin" -type d -path '*/Contents/Frameworks' -print -quit)
+[ -n "$frameworks" ] || fail "GMAT Frameworks folder is missing under bin in $engine"
+
+# A copied library can need another one, so repeat until a pass copies nothing new.
+previous=-1
+pass=0
+while :
+do
+    pass=$((pass + 1))
+    [ "$pass" -le 10 ] || fail "libraries still change after 10 passes"
+    list_machos "$contents" > "$scratch/machos"
+    while read -r file
+    do
+        fix_file "$file"
+    done < "$scratch/machos"
+    count=$(find "$frameworks" -type f | wc -l | tr -d ' ')
+    if [ "$count" = "$previous" ]; then
+        break
+    fi
+    previous=$count
+done
+
+check_app "$app"
+
+list_machos "$contents" > "$scratch/sign-machos"
+while read -r file
+do
+    codesign --force -s - "$file"
+done < "$scratch/sign-machos"
+codesign --force -s - "$app"
+codesign --verify --strict "$app"
+
+echo "made $app"

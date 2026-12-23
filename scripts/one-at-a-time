@@ -1,0 +1,104 @@
+#!/bin/sh
+
+# Runs one command while holding the build lock of this project, so a second
+# build or test waits until the first one has finished. The lock is a folder
+# made with mkdir, because macOS has no flock. A lock whose owner process has
+# gone is taken over. The command's exit status is the script's exit status.
+#
+# Usage: sh scripts/one-at-a-time <command...>
+#
+# ONE_AT_A_TIME_LOCK sets another lock folder. scripts/test-one-at-a-time uses
+# it, so the tests never touch the real lock.
+
+set -u
+
+if [ "$#" -eq 0 ]; then
+    echo "usage: scripts/one-at-a-time <command...>" >&2
+    exit 2
+fi
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+lock_dir=${ONE_AT_A_TIME_LOCK:-"$repo_root/.git/build-lock"}
+pid_file="$lock_dir/pid"
+lock_parent=${lock_dir%/*}
+child=
+
+if [ ! -d "$lock_parent" ]; then
+    echo "one-at-a-time: lock folder parent does not exist: $lock_parent" >&2
+    exit 1
+fi
+
+owns_lock() {
+    [ "$(cat "$pid_file" 2>/dev/null)" = "$$" ]
+}
+
+release_lock() {
+    if owns_lock; then
+        rm -rf "$lock_dir"
+    fi
+}
+
+# Moves a lock folder aside before it is removed, so that a second waiter
+# cannot delete a live lock that another waiter has just taken.
+take_over_stale_lock() {
+    stale_dir="$lock_dir.stale.$$"
+    if mv "$lock_dir" "$stale_dir" 2>/dev/null; then
+        rm -rf "$stale_dir"
+        echo "one-at-a-time: took over a lock left by a process that has stopped" >&2
+    fi
+}
+
+acquire_lock() {
+    waiting_message=0
+    empty_polls=0
+    while ! mkdir "$lock_dir" 2>/dev/null; do
+        if [ "$waiting_message" -eq 0 ]; then
+            echo "one-at-a-time: waiting for another build or test to finish" >&2
+            waiting_message=1
+        fi
+        owner=$(cat "$pid_file" 2>/dev/null)
+        if [ -z "$owner" ]; then
+            # The owner may be between mkdir and writing its pid. Allow a few
+            # polls before treating the lock as abandoned.
+            empty_polls=$((empty_polls + 1))
+            if [ "$empty_polls" -ge 5 ]; then
+                take_over_stale_lock
+            fi
+        elif ! kill -0 "$owner" 2>/dev/null; then
+            take_over_stale_lock
+        fi
+        sleep 1
+    done
+    echo "$$" > "$pid_file"
+}
+
+# Until the command starts, a signal ends this script. The EXIT trap then
+# releases the lock, if this script holds it.
+trap 'release_lock' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
+acquire_lock
+
+# The command runs in the background so that a signal can reach it. "0<&0"
+# keeps the terminal as its standard input, because a background job would
+# otherwise get /dev/null.
+"$@" 0<&0 &
+child=$!
+trap 'kill -TERM "$child" 2>/dev/null' INT TERM HUP
+
+status=0
+wait "$child"
+status=$?
+# A signal can end the wait early. Wait again until the command has stopped.
+while kill -0 "$child" 2>/dev/null; do
+    wait "$child"
+    status=$?
+done
+
+exit "$status"

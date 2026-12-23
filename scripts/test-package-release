@@ -9,9 +9,11 @@ case $script_path in
 esac
 repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
 package_script="$repo_root/scripts/package-release"
-tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/gmat-rebuild-package.XXXXXX")
+bundle_script="$repo_root/scripts/make-app-bundle"
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/periapsis-package.XXXXXX")
 trap 'rm -rf "$tmp_dir"' EXIT
 export CARGO_NET_OFFLINE=true
+unset PERIAPSIS_SIGNING_KEY
 
 fail()
 {
@@ -19,29 +21,126 @@ fail()
     exit 1
 }
 
-package_id=$(cargo pkgid -p app-cli)
+package_id=$(cargo pkgid -p app-desktop)
 case $package_id in
     *@*) version=${package_id##*@} ;;
     *) version=${package_id##*#} ;;
 esac
-archive_name="gmat-rebuild-${version}-macos-arm64.tar.gz"
-archive_path="$repo_root/dist/$archive_name"
+zip_name="periapsis-${version}-macos-arm64.zip"
+dist_dir="$tmp_dir/dist"
+export PACKAGE_DIST_DIR="$dist_dir"
+zip_path="$dist_dir/$zip_name"
 
-# The notices step reads made-up component texts and a made-up metadata file
-# (app-cli only), so the test needs no third_party folder and no crate registry.
+# Made-up inputs. Copies of one tiny program stand in for Mach-O files. An rpath
+# under the home folder is added on purpose, to test the rewrite. The folder is never created.
+fake_home_path="$HOME/periapsis-package-test-frameworks"
+inputs="$tmp_dir/inputs"
+engine="$inputs/engine/gmat"
+frameworks_src="$engine/bin/GMAT-R2026a_Beta.app/Contents/Frameworks"
+host="$inputs/host"
+mkdir -p "$inputs" "$frameworks_src" "$engine/bin/GMAT-R2026a_Beta.app/Contents/plugins" \
+    "$engine/plugins" "$engine/data/gravity" "$engine/samples" "$engine/docs" \
+    "$engine/matlab" "$engine/userfunctions" "$host"
+
+fake_binary="$inputs/periapsis"
+# A tiny program with room in its header, so load commands can be added and rewritten.
+printf 'int main(void) { return 0; }\n' > "$inputs/fake.c"
+cc -arch arm64 -Wl,-headerpad_max_install_names -o "$fake_binary" "$inputs/fake.c"
+cp "$fake_binary" "$frameworks_src/libGmatBase.R2026a.dylib"
+cp "$fake_binary" "$engine/bin/GmatConsole"
+cp "$fake_binary" "$engine/plugins/libDataInterface.dylib"
+cp "$fake_binary" "$host/engine-host"
+cp "$fake_binary" "$host/openframes-save"
+install_name_tool -add_rpath "$fake_home_path" "$host/engine-host"
+echo "PLUGIN = ../plugins/libDataInterface" > "$engine/bin/gmat_startup_file.txt"
+echo "made-up EGM text" > "$engine/data/gravity/EGM96.cof"
+echo "made-up sample" > "$engine/samples/Sample.script"
+echo "made-up doc" > "$engine/docs/readme.txt"
+echo "made-up MATLAB" > "$engine/matlab/ReadMe.m"
+echo "Made-up notices." > "$inputs/THIRD-PARTY-NOTICES.txt"
+
+app="$tmp_dir/out/Periapsis.app"
+sh "$bundle_script" "$version" "$fake_binary" "$engine" "$host" \
+    "$inputs/THIRD-PARTY-NOTICES.txt" "$app" > "$tmp_dir/bundle-output" \
+    || fail "make-app-bundle failed on made-up inputs"
+
+# Layout
+[ -x "$app/Contents/MacOS/periapsis" ] || fail "app binary is missing or not executable"
+for file in Contents/Info.plist Contents/PkgInfo Contents/Resources/engine-host \
+    Contents/Resources/openframes-save Contents/Resources/LICENSE \
+    Contents/Resources/NOTICE Contents/Resources/THIRD-PARTY-NOTICES.txt \
+    Contents/Resources/gmat/bin/GmatConsole \
+    Contents/Resources/gmat/bin/gmat_startup_file.txt \
+    Contents/Resources/gmat/plugins/libDataInterface.dylib \
+    Contents/Resources/gmat/bin/GMAT-R2026a_Beta.app/Contents/Frameworks/libGmatBase.R2026a.dylib
+do
+    [ -f "$app/$file" ] || fail "bundle is missing $file"
+done
+[ -d "$app/Contents/Resources/gmat/userfunctions" ] || fail "bundle is missing the userfunctions folder"
+
+# Excluded folders
+for folder in data samples docs matlab
+do
+    [ ! -e "$app/Contents/Resources/gmat/$folder" ] || fail "bundle holds the excluded folder $folder"
+done
+
+# Info.plist
+grep -F "<string>io.github.khanblair.periapsis</string>" "$app/Contents/Info.plist" >/dev/null \
+    || fail "Info.plist lacks the bundle id"
+grep -F "<string>${version}</string>" "$app/Contents/Info.plist" >/dev/null \
+    || fail "Info.plist lacks the version"
+grep -F "<string>14.5</string>" "$app/Contents/Info.plist" >/dev/null \
+    || fail "Info.plist lacks the minimum macOS version"
+if grep -F "__VERSION__" "$app/Contents/Info.plist" >/dev/null; then
+    fail "Info.plist kept the version placeholder"
+fi
+
+# Rewritten paths: the home path is gone, and the Frameworks folder is reached by @loader_path
+otool -l "$app/Contents/Resources/engine-host" > "$tmp_dir/host-load-commands"
+if grep -F "$fake_home_path" "$tmp_dir/host-load-commands" >/dev/null; then
+    fail "engine-host still has the home path"
+fi
+grep -F "@loader_path/gmat/bin/GMAT-R2026a_Beta.app/Contents/Frameworks" "$tmp_dir/host-load-commands" >/dev/null \
+    || fail "engine-host lacks the bundled Frameworks rpath"
+otool -l "$app/Contents/Resources/gmat/plugins/libDataInterface.dylib" > "$tmp_dir/plugin-load-commands"
+grep -F "@loader_path/../bin/GMAT-R2026a_Beta.app/Contents/Frameworks" "$tmp_dir/plugin-load-commands" >/dev/null \
+    || fail "plugin lacks the relative Frameworks rpath"
+
+# Path check passes on the good bundle
+sh "$bundle_script" --check "$app" > "$tmp_dir/check-output" || fail "path check rejected the good bundle"
+
+# Path check fails on a home folder path and on a project folder path
+bad="$tmp_dir/bad/Periapsis.app"
+mkdir -p "$bad/Contents/MacOS"
+cp "$fake_binary" "$bad/Contents/MacOS/periapsis"
+install_name_tool -add_rpath "$fake_home_path" "$bad/Contents/MacOS/periapsis"
+if sh "$bundle_script" --check "$bad" > "$tmp_dir/bad-output" 2>&1; then
+    fail "path check accepted a home folder path"
+fi
+cp "$fake_binary" "$bad/Contents/MacOS/periapsis"
+install_name_tool -add_rpath "$repo_root/build/engine/gmat" "$bad/Contents/MacOS/periapsis"
+if sh "$bundle_script" --check "$bad" > "$tmp_dir/bad-output" 2>&1; then
+    fail "path check accepted a project folder path"
+fi
+
+# Packaging: the zip holds one Periapsis.app with the same layout
+export PACKAGE_SKIP_BUILD=1
+export PACKAGE_APP_BINARY="$fake_binary"
+export PACKAGE_ENGINE_DIR="$engine"
+export PACKAGE_ENGINE_HOST_DIR="$host"
+export NOTICES_PROJECT_ROOT="$tmp_dir/notices-root"
 notices_root="$tmp_dir/notices-root"
-mkdir -p "$notices_root/third_party/gmat" "$notices_root/third_party/xerces-c-3.2.2" "$notices_root/third_party/cspice"
+mkdir -p "$notices_root/licenses"
 cp "$repo_root/LICENSE" "$notices_root/LICENSE"
-echo "Made-up GMAT licence text." > "$notices_root/third_party/gmat/License.txt"
-echo "Made-up Xerces licence text." > "$notices_root/third_party/xerces-c-3.2.2/LICENSE"
-echo "Made-up Xerces notice text." > "$notices_root/third_party/xerces-c-3.2.2/NOTICE"
-echo "Made-up NAIF text." > "$notices_root/third_party/cspice/NAIF-RULES.txt"
+echo "Made-up GMAT licence text." > "$notices_root/licenses/gmat-License.txt"
+echo "Made-up Xerces licence text." > "$notices_root/licenses/xerces-LICENSE"
+echo "Made-up Xerces notice text." > "$notices_root/licenses/xerces-NOTICE"
+echo "Made-up NAIF text." > "$notices_root/licenses/cspice-NAIF-RULES.txt"
 notices_metadata="$tmp_dir/notices-metadata.json"
-app_id="app-cli ${version} (path+fake)"
+app_id="app-desktop ${version} (path+fake)"
 cat > "$notices_metadata" <<EOF
-{"packages":[{"id":"${app_id}","name":"app-cli","version":"${version}","license":"Apache-2.0","manifest_path":"${notices_root}/Cargo.toml"}],"workspace_members":["${app_id}"],"resolve":{"root":"${app_id}","nodes":[{"id":"${app_id}","deps":[]}]}}
+{"packages":[{"id":"${app_id}","name":"app-desktop","version":"${version}","license":"Apache-2.0","manifest_path":"${notices_root}/Cargo.toml"}],"workspace_members":["${app_id}"],"resolve":{"root":"${app_id}","nodes":[{"id":"${app_id}","deps":[]}]}}
 EOF
-export NOTICES_PROJECT_ROOT="$notices_root"
 export NOTICES_METADATA="$notices_metadata"
 
 if ! sh "$package_script" > "$tmp_dir/package-version"; then
@@ -49,25 +148,21 @@ if ! sh "$package_script" > "$tmp_dir/package-version"; then
 fi
 grep -Fx "$version" "$tmp_dir/package-version" >/dev/null || fail "package script did not print ${version}"
 
-[ -f "$archive_path" ] || fail "archive was not created"
-[ -f "$repo_root/dist/SHA256SUMS" ] || fail "SHA256SUMS was not created"
-
-tar -tzf "$archive_path" > "$tmp_dir/archive-files"
-for file in app-cli LICENSE NOTICE README.md THIRD-PARTY-NOTICES.txt; do
-    grep -Fx "$file" "$tmp_dir/archive-files" >/dev/null || fail "archive is missing ${file}"
-done
-[ "$(grep -c . "$tmp_dir/archive-files")" -eq 5 ] || fail "archive contains unexpected files"
-
-(
-    cd "$repo_root/dist"
-    shasum -a 256 -c SHA256SUMS
-) || fail "checksum verification failed"
+[ -f "$zip_path" ] || fail "zip was not created"
+[ -f "$dist_dir/SHA256SUMS" ] || fail "SHA256SUMS was not created"
 
 mkdir -p "$tmp_dir/extracted"
-tar -xzf "$archive_path" -C "$tmp_dir/extracted"
-grep -Fq "Name: NASA GMAT" "$tmp_dir/extracted/THIRD-PARTY-NOTICES.txt" || fail "notices file lacks the GMAT section"
-version_output=$("$tmp_dir/extracted/app-cli" --version)
-[ "$version_output" = "app-cli ${version}" ] || fail "packaged binary printed: ${version_output}"
+ditto -x -k "$zip_path" "$tmp_dir/extracted"
+[ "$(ls "$tmp_dir/extracted" | wc -l | tr -d ' ')" -eq 1 ] || fail "zip holds more than one top folder"
+[ -x "$tmp_dir/extracted/Periapsis.app/Contents/MacOS/periapsis" ] || fail "zip lacks the app binary"
+[ -f "$tmp_dir/extracted/Periapsis.app/Contents/Resources/gmat/bin/gmat_startup_file.txt" ] \
+    || fail "zip lacks the engine startup file"
+[ ! -e "$tmp_dir/extracted/Periapsis.app/Contents/Resources/gmat/data" ] || fail "zip holds the data folder"
+
+(
+    cd "$dist_dir"
+    shasum -a 256 -c SHA256SUMS
+) >/dev/null || fail "checksum verification failed"
 
 wrong_tag="v${version}-wrong"
 if sh "$package_script" --tag "$wrong_tag" > "$tmp_dir/wrong-tag-output" 2> "$tmp_dir/wrong-tag-error"; then

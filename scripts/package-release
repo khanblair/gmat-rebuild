@@ -17,18 +17,18 @@ elif [ "$#" -ne 0 ]; then
     exit 2
 fi
 
-package_id=$(cargo pkgid -p app-cli)
+package_id=$(cargo pkgid -p app-desktop)
 case $package_id in
     *@*) version=${package_id##*@} ;;
     *) version=${package_id##*#} ;;
 esac
-archive_name="gmat-rebuild-${version}-macos-arm64.tar.gz"
-dist_dir="$repo_root/dist"
-binary_dir="$repo_root/target/aarch64-apple-darwin/release"
+archive_name="periapsis-${version}-macos-arm64.zip"
+dist_dir=${PACKAGE_DIST_DIR:-$repo_root/dist}
 notices_folder=$(mktemp -d)
+stage_folder=$(mktemp -d)
 
 cleanup() {
-    rm -rf "$notices_folder"
+    rm -rf "$notices_folder" "$stage_folder"
 }
 
 trap cleanup EXIT HUP INT TERM
@@ -38,27 +38,42 @@ if [ -n "$tag" ] && [ "$tag" != "v${version}" ]; then
     exit 1
 fi
 
-(
-    cd "$repo_root"
-    cargo build --release --locked --target aarch64-apple-darwin -p app-cli
-)
+# PACKAGE_* and NOTICES_* variables are only for scripts/test-package-release, which
+# points them at made-up inputs and skips the build. A release leaves them unset.
+if [ "${PACKAGE_SKIP_BUILD:-}" != 1 ]; then
+    (
+        cd "$repo_root"
+        cargo build --release --locked --target aarch64-apple-darwin -p app-desktop
+    )
+fi
+binary_path=${PACKAGE_APP_BINARY:-$repo_root/target/aarch64-apple-darwin/release/app-desktop}
+engine_dir=${PACKAGE_ENGINE_DIR:-$repo_root/build/engine/gmat}
+host_dir=${PACKAGE_ENGINE_HOST_DIR:-$repo_root/build/engine-host}
 
-# NOTICES_PROJECT_ROOT and NOTICES_METADATA are only for scripts/test-package-release,
-# which points them at made-up inputs. A release leaves them unset.
 sh "$repo_root/scripts/notices" \
     --project-root "${NOTICES_PROJECT_ROOT:-$repo_root}" \
     ${NOTICES_METADATA:+--metadata "$NOTICES_METADATA"} \
     "$notices_folder/THIRD-PARTY-NOTICES.txt"
 
-mkdir -p "$dist_dir"
-tar -czf "$dist_dir/$archive_name" \
-    -C "$binary_dir" app-cli \
-    -C "$repo_root" LICENSE NOTICE README.md \
-    -C "$notices_folder" THIRD-PARTY-NOTICES.txt
+sh "$repo_root/scripts/make-app-bundle" \
+    "$version" "$binary_path" "$engine_dir" "$host_dir" \
+    "$notices_folder/THIRD-PARTY-NOTICES.txt" "$stage_folder/Periapsis.app"
 
+mkdir -p "$dist_dir"
+zip_path="$dist_dir/$archive_name"
+rm -f "$zip_path"
+ditto -c -k --keepParent "$stage_folder/Periapsis.app" "$zip_path"
 (
     cd "$dist_dir"
     shasum -a 256 "$archive_name" > SHA256SUMS
 )
+
+# The key is read from the environment by sign-release and is never printed.
+if [ -n "${PERIAPSIS_SIGNING_KEY:-}" ]; then
+    (
+        cd "$repo_root"
+        cargo run --release -p updater --bin sign-release -- "$version" "$zip_path" "$dist_dir"
+    )
+fi
 
 printf '%s\n' "$version"

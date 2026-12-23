@@ -2,15 +2,36 @@
 
 use std::env;
 use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use app_core::runs::{RunOutcome as CoreOutcome, RunRecord};
 use ui::components::{EngineMessage, MessageLevel, RunOutcome, RunPhase};
 
 use crate::run_config::{
-    MAX_MESSAGES_PER_RUN, bound_messages, map_outcome, map_run_status, messages_from_record,
-    validate_engine_config,
+    MAX_MESSAGES_PER_RUN, bound_messages, bundled_engine_paths, map_outcome, map_run_status,
+    messages_from_record, validate_engine_config,
 };
+
+#[test]
+fn bundled_engine_paths_point_into_the_app_bundle() {
+    let exe = Path::new("/Applications/Periapsis.app/Contents/MacOS/periapsis");
+    let (host, engine) = bundled_engine_paths(exe).expect("app bundle layout");
+    assert_eq!(
+        host,
+        PathBuf::from("/Applications/Periapsis.app/Contents/Resources/engine-host")
+    );
+    assert_eq!(
+        engine,
+        PathBuf::from("/Applications/Periapsis.app/Contents/Resources/gmat")
+    );
+    let dev_binary = Path::new("/Users/dev/gmat-rebuild/target/debug/app-desktop");
+    assert!(
+        bundled_engine_paths(dev_binary).is_none(),
+        "a development binary has no bundled engine"
+    );
+    assert!(bundled_engine_paths(Path::new("/usr/bin/periapsis")).is_none());
+}
 
 #[test]
 fn missing_or_wrong_engine_settings_name_the_setting() {
