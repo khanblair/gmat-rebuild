@@ -80,6 +80,7 @@ impl ActionSession {
                 mode: PermissionMode::default(),
                 allowances: SessionAllowances::new(),
                 rules: PermissionRules::none(),
+                mode_file: None,
                 plan: None,
                 pending: BTreeMap::new(),
                 next_request_id: 1,

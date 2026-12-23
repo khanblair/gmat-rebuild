@@ -3,7 +3,7 @@
 use gpui_kit::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
     Styled, TestSupportExt as _, Window,
-    component::{ActiveTheme as _, status_bar::StatusBar},
+    component::{ActiveTheme as _, Theme, status_bar::StatusBar},
     div, px,
 };
 use ui::{
@@ -12,6 +12,28 @@ use ui::{
 };
 
 use crate::shell::MainWindow;
+
+/// The permission mode as text. Its menu lives in the agent panel, so it cannot open from here.
+fn render_mode_label(view: &MainWindow, theme: &Theme) -> impl IntoElement + use<> {
+    let mode = match view.desired_agent_mode.lock() {
+        Ok(guard) => *guard,
+        Err(_) => PermissionMode::default(),
+    };
+    let mode_text = format!("Mode: {}", mode.label());
+    // While bypass is on, the bar says so in the danger colour, so it stays visible.
+    let mode_color = if mode == PermissionMode::Bypass {
+        theme.danger
+    } else {
+        theme.muted_foreground
+    };
+    div()
+        .id("sb-permission-mode")
+        .test_support()
+        .aria_label(format!("Permission mode: {}", mode.label()))
+        .text_size(px(TYPE_LABEL_SIZE))
+        .text_color(mode_color)
+        .child(mode_text)
+}
 
 /// Renders the 24 px status bar with sync state, permission mode, model,
 /// engine version, and active layout tier.
@@ -35,19 +57,7 @@ pub fn render_status_bar(
         None => "Engine: GMAT R2026a".to_owned(),
     };
 
-    // The mode is shown as text. Its menu lives in the agent panel, so it cannot open from here.
-    let mode = match view.desired_agent_mode.lock() {
-        Ok(guard) => *guard,
-        Err(_) => PermissionMode::default(),
-    };
-    let mode_text = format!("Mode: {}", mode.label());
-    let mode_label = div()
-        .id("sb-permission-mode")
-        .test_support()
-        .aria_label(format!("Permission mode: {}", mode.label()))
-        .text_size(px(TYPE_LABEL_SIZE))
-        .text_color(theme.muted_foreground)
-        .child(mode_text);
+    let mode_label = render_mode_label(view, theme);
 
     StatusBar::new()
         .h(px(STATUS_BAR_HEIGHT))

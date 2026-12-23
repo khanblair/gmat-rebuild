@@ -20,7 +20,7 @@ use gpui_kit::{
 use crate::{
     components::{
         agent_conversation_model::{
-            AgentConversationState, AgentTurnState, ModeMenuEvent, PermissionMode,
+            AgentConversationState, AgentTurnState, BYPASS_WARNING, ModeMenuEvent, PermissionMode,
         },
         agent_model::{AgentPanelEvent, AgentPanelState},
         agent_panel_question::{fill_question_cards, question_cards_in},
@@ -430,6 +430,10 @@ impl AgentPanel {
     }
 }
 
+fn danger_line(text: String, theme: &Theme) -> impl IntoElement {
+    div().px_2().py_1().text_color(theme.danger).child(text)
+}
+
 impl Render for AgentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         fill_question_cards(&mut self.rows, &mut self.row_subs, window, cx);
@@ -451,13 +455,9 @@ impl Render for AgentPanel {
         let token_total = tokens::render_token_total(self.reported_tokens, &theme);
         let body = self.render_body(cx);
         let allowances = self.render_allowances(&theme, cx);
-        let rules_problem = self.rules_problem.as_ref().map(|message| {
-            div()
-                .px_2()
-                .py_1()
-                .text_color(theme.danger)
-                .child(message.clone())
-        });
+        let rules_problem = self.rules_problem.clone().map(|m| danger_line(m, &theme));
+        let bypass_notice = (self.mode(cx) == PermissionMode::Bypass)
+            .then(|| danger_line(BYPASS_WARNING.to_owned(), &theme));
         let rules = self.render_rules(&theme, cx);
         let composer = self.render_composer(&theme, cx);
 
@@ -485,6 +485,7 @@ impl Render for AgentPanel {
             )
             .children(allowances)
             .children(rules_problem)
+            .children(bypass_notice)
             .child(rules)
             .child(composer)
     }

@@ -70,6 +70,8 @@ pub(crate) struct SessionState {
     pub(crate) mode: PermissionMode,
     pub(crate) allowances: SessionAllowances,
     pub(crate) rules: PermissionRules,
+    /// The file the remembered mode is kept in. `None` when none was set, so nothing is saved.
+    pub(crate) mode_file: Option<std::path::PathBuf>,
     /// The plan the agent proposed in plan mode, waiting for the user. It grants nothing.
     pub(crate) plan: Option<String>,
     pub(crate) pending: BTreeMap<String, StoredPending>,
@@ -467,6 +469,7 @@ pub(crate) fn mode_label(mode: PermissionMode) -> &'static str {
         PermissionMode::Ask => "ask",
         PermissionMode::Auto => "auto",
         PermissionMode::Plan => "plan",
+        PermissionMode::Bypass => "bypass",
     }
 }
 

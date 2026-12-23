@@ -28,6 +28,9 @@ pub enum PermissionMode {
     Ask,
     Auto,
     Plan,
+    /// Nothing asks. Only the user's own click turns it on, and the app remembers it.
+    /// `forbidden` is still refused, and the audit log is still written.
+    Bypass,
 }
 
 impl PermissionMode {
@@ -193,6 +196,7 @@ pub struct PermissionRequest<'a> {
 /// - `ask` allows `read`, asks for `edit` unless allowed for the session,
 ///   and asks for `external` every time.
 /// - `auto` allows `read` and `edit`, and asks for `external` every time.
+/// - `bypass` allows `read`, `edit` and `external`. Nothing asks.
 /// - A matching, unused `ActionApproval` allows one action when the table
 ///   returns `ask`. It cannot override a refusal.
 pub fn decide(
@@ -285,6 +289,9 @@ fn base_decision(
         (PermissionMode::Ask, RiskClass::Edit | RiskClass::External) => Decision::Ask,
         (PermissionMode::Auto, RiskClass::Read | RiskClass::Edit) => Decision::Allow,
         (PermissionMode::Auto, RiskClass::External) => Decision::Ask,
+        (PermissionMode::Bypass, RiskClass::Read | RiskClass::Edit | RiskClass::External) => {
+            Decision::Allow
+        }
     }
 }
 

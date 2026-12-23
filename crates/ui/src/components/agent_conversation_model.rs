@@ -6,6 +6,9 @@ use crate::components::agent_model::{ApprovalRequest, ToolCallItem};
 use crate::components::plan_model::PlanRequest;
 use crate::components::question_model::QuestionRequest;
 
+/// Shown in the agent panel and status bar while `bypass` is on.
+pub const BYPASS_WARNING: &str = "Bypass is on: nothing asks before files change or actions run.";
+
 /// Permission mode matching `docs/security.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PermissionMode {
@@ -15,10 +18,18 @@ pub enum PermissionMode {
     Auto,
     /// Reads only. The agent proposes a plan, and nothing changes until the user approves it.
     Plan,
+    /// Nothing asks. Only the user's own click turns it on. It is remembered across restarts.
+    Bypass,
 }
 
 impl PermissionMode {
-    pub const ALL: &'static [Self] = &[Self::ReadOnly, Self::Ask, Self::Auto, Self::Plan];
+    pub const ALL: &'static [Self] = &[
+        Self::ReadOnly,
+        Self::Ask,
+        Self::Auto,
+        Self::Plan,
+        Self::Bypass,
+    ];
 
     pub fn index(self) -> usize {
         match self {
@@ -26,6 +37,7 @@ impl PermissionMode {
             Self::Ask => 1,
             Self::Auto => 2,
             Self::Plan => 3,
+            Self::Bypass => 4,
         }
     }
 
@@ -35,6 +47,7 @@ impl PermissionMode {
             Self::Ask => "ask",
             Self::Auto => "auto",
             Self::Plan => "plan",
+            Self::Bypass => "bypass",
         }
     }
 
@@ -44,6 +57,7 @@ impl PermissionMode {
             Self::Ask => "Ask",
             Self::Auto => "Auto",
             Self::Plan => "Plan",
+            Self::Bypass => "Bypass",
         }
     }
 
@@ -56,6 +70,9 @@ impl PermissionMode {
             Self::Plan => {
                 "Allows reads only; the agent proposes a plan and waits for your approval."
             }
+            Self::Bypass => {
+                "Nothing asks, so text that tricks the agent can change files or send data away."
+            }
         }
     }
 
@@ -65,6 +82,7 @@ impl PermissionMode {
             Self::Ask => LucideIcon::TriangleAlert,
             Self::Auto => LucideIcon::Activity,
             Self::Plan => LucideIcon::Info,
+            Self::Bypass => LucideIcon::TriangleAlert,
         }
     }
 
@@ -74,6 +92,7 @@ impl PermissionMode {
             Self::Ask => theme.primary,
             Self::Auto => theme.warning,
             Self::Plan => theme.success,
+            Self::Bypass => theme.danger,
         }
     }
 }
@@ -230,7 +249,7 @@ mod tests {
     #[test]
     fn permission_mode_defaults_to_ask_with_unique_labels_and_descriptions() {
         assert_eq!(PermissionMode::default(), PermissionMode::Ask);
-        assert_eq!(PermissionMode::ALL.len(), 4);
+        assert_eq!(PermissionMode::ALL.len(), 5);
 
         for (ix, mode) in PermissionMode::ALL.iter().enumerate() {
             assert_eq!(mode.index(), ix);

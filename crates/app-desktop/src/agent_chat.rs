@@ -445,6 +445,7 @@ pub fn core_mode(mode: PermissionMode) -> AppMode {
         PermissionMode::Ask => AppMode::Ask,
         PermissionMode::Auto => AppMode::Auto,
         PermissionMode::Plan => AppMode::Plan,
+        PermissionMode::Bypass => AppMode::Bypass,
     }
 }
 

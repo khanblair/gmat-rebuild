@@ -117,14 +117,63 @@ pub fn change_rule(
 /// macOS path of the saved permission rules: `~/Library/Application Support/gmat-rebuild/permission-rules.json`.
 /// It sits beside the provider settings and is never in a mission workspace.
 pub fn default_permission_rules_path() -> Result<PathBuf, String> {
+    app_support_file("permission-rules.json")
+}
+
+/// macOS path of the remembered permission mode: `~/Library/Application Support/gmat-rebuild/permission-mode.json`.
+/// It holds only `bypass` or `ask`, and sits beside the permission rules.
+pub fn default_permission_mode_path() -> Result<PathBuf, String> {
+    app_support_file("permission-mode.json")
+}
+
+/// Gives a session the saved rules and the remembered mode. Tests never touch the user's mode file.
+pub fn with_saved_permissions(mut session: ActionSession) -> ActionSession {
+    if let Ok(path) = default_permission_rules_path() {
+        session = session.with_permission_rules(path);
+    }
+    if !cfg!(test)
+        && let Ok(path) = default_permission_mode_path()
+    {
+        session = session.with_mode_file(path);
+    }
+    session
+}
+
+/// The chat as the window starts it, in the remembered mode.
+pub fn startup_chat() -> crate::agent_chat::AgentChat {
+    let mut chat = crate::agent_chat::AgentChat::new();
+    chat.set_mode(remembered_startup_mode());
+    chat
+}
+
+/// The mode agent jobs apply to their session, starting as the remembered one.
+pub fn startup_mode_cell() -> std::sync::Arc<std::sync::Mutex<ui::components::PermissionMode>> {
+    std::sync::Arc::new(std::sync::Mutex::new(remembered_startup_mode()))
+}
+
+/// The mode the window starts in: `bypass` when the remembered file says so, else `ask`.
+pub fn remembered_startup_mode() -> ui::components::PermissionMode {
+    if cfg!(test) {
+        return ui::components::PermissionMode::Ask;
+    }
+    let remembered = default_permission_mode_path()
+        .map(|path| app_core::mode_store::load(&path))
+        .unwrap_or_default();
+    match remembered {
+        app_core::permissions::PermissionMode::Bypass => ui::components::PermissionMode::Bypass,
+        _ => ui::components::PermissionMode::Ask,
+    }
+}
+
+fn app_support_file(name: &str) -> Result<PathBuf, String> {
     let home = env::var_os("HOME")
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "Could not determine HOME folder for the permission rules.".to_owned())?;
+        .ok_or_else(|| "Could not determine HOME folder for the permission settings.".to_owned())?;
     Ok(PathBuf::from(home)
         .join("Library")
         .join("Application Support")
         .join("gmat-rebuild")
-        .join("permission-rules.json"))
+        .join(name))
 }
 
 #[cfg(test)]
