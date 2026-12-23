@@ -27,9 +27,9 @@ pub(crate) const CUT_REFUSAL: &str =
 /// so the tree and the panel show it read only and say why.
 pub(crate) const SHARED_LINE_NOTICE: &str = "This command shares its line with another command, so it is read only here. Edit the script directly.";
 
-/// Message for a block command, whose body the tree and panel do not edit.
+/// Message for a block command, whose name the tree does not edit.
 pub(crate) const BLOCK_EDIT_REFUSAL: &str =
-    "A block command cannot be changed here. Edit it in the script.";
+    "A block command cannot be renamed here. Edit it in the script.";
 
 /// Action error messages keyed by the tree path of the command they belong to.
 pub(crate) type PathErrors = BTreeMap<Vec<usize>, String>;
@@ -267,13 +267,10 @@ pub(crate) fn move_place(
     }
 }
 
-/// The write that replaces a command's whole text. Refused for a cut text or a block.
+/// The write that replaces a command's statement. A block's listed text is only its header.
 pub(crate) fn edit_write(command: &ListedCommand, new_text: &str) -> Result<SeqWrite, String> {
     if command.text_cut {
         return Err(CUT_REFUSAL.to_string());
-    }
-    if is_block(command) {
-        return Err(BLOCK_EDIT_REFUSAL.to_string());
     }
     Ok(SeqWrite::Set {
         line: command.line,
@@ -283,6 +280,9 @@ pub(crate) fn edit_write(command: &ListedCommand, new_text: &str) -> Result<SeqW
 
 /// The write that renames a command: its name, as the text shows it, is replaced by `new_name`.
 pub(crate) fn rename_write(command: &ListedCommand, new_name: &str) -> Result<SeqWrite, String> {
+    if is_block(command) {
+        return Err(BLOCK_EDIT_REFUSAL.to_string());
+    }
     let old = command
         .name
         .as_deref()

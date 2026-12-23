@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::json;
+use ui::components::CommandForm;
 
 use crate::command_templates::{addable_command_types, command_template};
 use crate::mission_ops::{
@@ -184,12 +185,18 @@ fn add_menu_only_offers_commands_with_complete_templates() {
 }
 
 #[test]
-fn edit_is_refused_for_a_cut_text_and_for_a_block() {
+fn edit_is_refused_for_a_cut_text_and_accepts_block_headers() {
     let mut cut = plain("Report", 1, None, "Report Sat;");
     cut.text_cut = true;
     assert!(edit_write(&cut, "Report Sat;").is_err());
     let commands = sample();
-    assert!(edit_write(&commands[1], "If x == 1;").is_err());
+    assert_eq!(
+        edit_write(&commands[1], "If x == 1;"),
+        Ok(SeqWrite::Set {
+            line: 2,
+            text: "If x == 1;".to_string(),
+        })
+    );
     assert_eq!(
         edit_write(&commands[2], "Report Sat2;"),
         Ok(SeqWrite::Set {
@@ -197,6 +204,41 @@ fn edit_is_refused_for_a_cut_text_and_for_a_block() {
             text: "Report Sat2;".to_string(),
         })
     );
+}
+
+#[test]
+fn edited_block_fields_go_to_sequence_set_without_enabling_rename() {
+    let cases = [
+        ("Target", "Target DC;", "Targeter", "NewDC"),
+        ("Optimize", "Optimize Opt;", "Optimizer", "NewOpt"),
+        ("If", "If x > 1;", "Condition", "x > 2"),
+        ("For", "For i = 1:2;", "Range", "1:3"),
+        ("While", "While x < 3;", "Condition", "x < 4"),
+        (
+            "BeginScript",
+            "BeginScript;",
+            "BeginScript",
+            "BeginScript ;",
+        ),
+    ];
+    for (kind, text, field, value) in cases {
+        let mut form = CommandForm::new(kind, text);
+        assert!(form.set_field(field, value), "{kind}");
+        let command = ListedCommand {
+            text: text.to_string(),
+            end_line: 9,
+            ..plain(kind, 2, Some("Old"), text)
+        };
+        assert_eq!(
+            edit_write(&command, form.statement()),
+            Ok(SeqWrite::Set {
+                line: 2,
+                text: form.statement().to_string(),
+            }),
+            "{kind}"
+        );
+        assert!(rename_write(&command, "New").is_err(), "{kind}");
+    }
 }
 
 #[test]

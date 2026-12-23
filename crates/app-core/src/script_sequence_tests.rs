@@ -79,6 +79,32 @@ fn set_replaces_one_command_and_keeps_the_rest() {
 }
 
 #[test]
+fn set_edits_each_nested_block_header_without_touching_its_body_or_layout() {
+    let text = "BeginMissionSequence;\r\n% keep this comment\r\nTarget DC;\r\n  Optimize Opt;\r\n    If Sat.X > 0;\r\n      For i = 1:2;\r\n        While Sat.X < 3;\r\n          BeginScript;\r\n            % keep this body comment\r\n            Report Sat.X;\r\n          EndScript;\r\n        EndWhile;\r\n      EndFor;\r\n    EndIf;\r\n  EndOptimize;\r\nEndTarget;\r\n";
+    let edits = [
+        (3, "Target DC;", "Target NewDC;"),
+        (4, "Optimize Opt;", "Optimize NewOpt;"),
+        (5, "If Sat.X > 0;", "If Sat.X > 1;"),
+        (6, "For i = 1:2;", "For i = 1:3;"),
+        (7, "While Sat.X < 3;", "While Sat.X < 4;"),
+        (8, "BeginScript;", "BeginScript ;"),
+    ];
+    let script = parse(text);
+    for (line, before, after) in edits {
+        let changed = set_command(text, &script, line, after).expect("set block header");
+        assert_eq!(changed, text.replacen(before, after, 1), "line {line}");
+    }
+}
+
+#[test]
+fn set_refuses_a_header_that_changes_kind_adds_a_statement_or_closes_a_block() {
+    let script = parse(MISSION);
+    for bad in ["While Sat.X > 1;", "If Sat.X > 1; Report Sat.X;", "EndIf;"] {
+        assert!(set_command(MISSION, &script, 6, bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn set_refuses_a_kind_change_two_statements_or_a_missing_semicolon() {
     let script = parse(MISSION);
     assert!(set_command(MISSION, &script, 4, "Maneuver Sat;").is_err());
