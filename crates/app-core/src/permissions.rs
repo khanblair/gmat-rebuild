@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::audit::Actor;
+use crate::permission_rules::PermissionRule;
 
 /// Risk class assigned to an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -16,6 +17,9 @@ pub enum RiskClass {
 }
 
 /// Permission mode chosen by the user.
+///
+/// `Plan` allows exactly what `ReadOnly` allows. The agent proposes a plan in this mode, and
+/// only the user's approval of that plan moves the session to `Ask`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionMode {
@@ -23,6 +27,15 @@ pub enum PermissionMode {
     #[default]
     Ask,
     Auto,
+    Plan,
+}
+
+impl PermissionMode {
+    /// True in the modes that change nothing: `read-only` and `plan`. Only `read` actions run
+    /// in them, and no pre-run check starts an engine for a run that cannot run.
+    pub fn changes_nothing(self) -> bool {
+        matches!(self, Self::ReadOnly | Self::Plan)
+    }
 }
 
 /// Outcome of checking one action against the permission rules.
@@ -97,6 +110,18 @@ impl SessionAllowances {
         mode == PermissionMode::Ask
             && risk == RiskClass::Edit
             && self.allow_edit_in_ask.contains(&actor)
+    }
+
+    /// The actors that hold an allowance, in the order they were allowed.
+    pub fn actors(&self) -> Vec<Actor> {
+        self.allow_edit_in_ask.clone()
+    }
+
+    /// Removes `actor`'s allowance, so its edits ask again. Returns true when one was removed.
+    pub fn revoke_as(&mut self, actor: Actor) -> bool {
+        let before = self.allow_edit_in_ask.len();
+        self.allow_edit_in_ask.retain(|held| *held != actor);
+        self.allow_edit_in_ask.len() != before
     }
 }
 
@@ -186,18 +211,58 @@ pub fn decide_as(
     session: &SessionAllowances,
     approval: Option<&mut ActionApproval>,
 ) -> Decision {
-    let base = base_decision(actor, request.mode, request.risk, session);
-    if base != Decision::Ask {
-        return base;
-    }
+    decide_with_rule(actor, request, session, None, approval).decision
+}
 
-    if let Some(ticket) = approval
+/// A decision and whether a saved rule changed the answer the modes and session gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RuledDecision {
+    pub decision: Decision,
+    pub by_rule: bool,
+}
+
+/// Decides a request with the saved rule for its action, if any.
+///
+/// A rule can only tighten, or turn an `edit` ask into an allow. A rule that would loosen
+/// `external`, `forbidden`, or any decision in `read-only` mode has no effect. A refusal from
+/// a rule cannot be lifted by an approval.
+pub fn decide_with_rule(
+    actor: Actor,
+    request: PermissionRequest<'_>,
+    session: &SessionAllowances,
+    rule: Option<PermissionRule>,
+    approval: Option<&mut ActionApproval>,
+) -> RuledDecision {
+    let base = base_decision(actor, request.mode, request.risk, session);
+    let ruled = apply_rule(request.risk, base, rule);
+    let decision = if ruled == Decision::Ask
+        && let Some(ticket) = approval
         && ticket.try_consume(request.risk, request.action, request.arg_digest)
     {
-        return Decision::Allow;
+        Decision::Allow
+    } else {
+        ruled
+    };
+    RuledDecision {
+        decision,
+        by_rule: ruled != base,
     }
+}
 
-    Decision::Ask
+/// Applies one saved rule to the answer the modes gave. Forbidden actions are already refused
+/// by `base_decision`, so a rule cannot change them.
+fn apply_rule(risk: RiskClass, base: Decision, rule: Option<PermissionRule>) -> Decision {
+    match rule {
+        None => base,
+        Some(PermissionRule::Refuse) => Decision::Refuse,
+        Some(PermissionRule::Ask) if risk == RiskClass::Edit && base == Decision::Allow => {
+            Decision::Ask
+        }
+        Some(PermissionRule::Allow) if risk == RiskClass::Edit && base == Decision::Ask => {
+            Decision::Allow
+        }
+        Some(_) => base,
+    }
 }
 
 fn base_decision(
@@ -208,8 +273,11 @@ fn base_decision(
 ) -> Decision {
     match (mode, risk) {
         (_, RiskClass::Forbidden) => Decision::Refuse,
-        (PermissionMode::ReadOnly, RiskClass::Read) => Decision::Allow,
-        (PermissionMode::ReadOnly, RiskClass::Edit | RiskClass::External) => Decision::Refuse,
+        (PermissionMode::ReadOnly | PermissionMode::Plan, RiskClass::Read) => Decision::Allow,
+        (
+            PermissionMode::ReadOnly | PermissionMode::Plan,
+            RiskClass::Edit | RiskClass::External,
+        ) => Decision::Refuse,
         (PermissionMode::Ask, RiskClass::Read) => Decision::Allow,
         (PermissionMode::Ask, RiskClass::Edit) if session.allows_as(actor, mode, risk) => {
             Decision::Allow
@@ -337,5 +405,54 @@ mod tests {
             );
             assert!(!approval.is_used());
         }
+    }
+}
+
+#[cfg(test)]
+mod rule_approval_tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_refusal_is_not_lifted_by_an_approval() {
+        let session = SessionAllowances::new();
+        let mut approval = ActionApproval::new(RiskClass::External, "run.start", "digest");
+        let request = PermissionRequest {
+            mode: PermissionMode::Ask,
+            risk: RiskClass::External,
+            action: "run.start",
+            arg_digest: "digest",
+        };
+        let outcome = decide_with_rule(
+            Actor::Agent,
+            request,
+            &session,
+            Some(PermissionRule::Refuse),
+            Some(&mut approval),
+        );
+        assert_eq!(outcome.decision, Decision::Refuse);
+        assert!(!approval.is_used());
+    }
+
+    #[test]
+    fn a_matching_approval_still_allows_an_ask_with_a_rule_present() {
+        let session = SessionAllowances::new();
+        let mut approval = ActionApproval::new(RiskClass::External, "run.start", "digest");
+        let request = PermissionRequest {
+            mode: PermissionMode::Ask,
+            risk: RiskClass::External,
+            action: "run.start",
+            arg_digest: "digest",
+        };
+        let rule = Some(PermissionRule::Allow);
+        let outcome = decide_with_rule(Actor::Agent, request, &session, rule, None);
+        assert_eq!(
+            outcome.decision,
+            Decision::Ask,
+            "allow is ignored for external"
+        );
+        assert!(!outcome.by_rule);
+        let outcome = decide_with_rule(Actor::Agent, request, &session, rule, Some(&mut approval));
+        assert_eq!(outcome.decision, Decision::Allow);
+        assert!(approval.is_used());
     }
 }

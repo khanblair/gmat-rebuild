@@ -8,9 +8,10 @@ use serde_json::Value;
 
 use crate::action_dispatch::{
     AskCall, AuditCtx, SessionState, StoredRequest, args_digest, authorize_approval,
-    bounded_json_bytes, digest_json, handle_allow, handle_ask, mode_label, validate_call,
+    bounded_json_bytes, digest_json, handle_allow, handle_ask, validate_call,
 };
 use crate::action_fs::{run_mission_open, run_script_read, validate_mission_path};
+use crate::action_permissions::{decide_call, set_mode_locked};
 use crate::action_resource::run_user_resource;
 use crate::action_results::{read_action, read_action_audited};
 pub use crate::action_run::StartedRun;
@@ -28,9 +29,8 @@ use crate::action_user_write::{
     approve_write, parse_user_args, run_user_mission_new, run_user_script_edit, user_write_failed,
 };
 use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, AuditResult};
-use crate::permissions::{
-    Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances, decide_as,
-};
+use crate::permission_rules::PermissionRules;
+use crate::permissions::{Decision, PermissionMode, RiskClass, SessionAllowances};
 use crate::run_check::{CheckedStart, EngineRunChecker, RunChecker};
 use crate::run_log::RunMessages;
 use crate::run_registry::{EngineRunLauncher, RunLauncher, RunRegistry, RunRegistryError};
@@ -45,7 +45,7 @@ use crate::workspace_guard::home_folder;
 /// The run registry sits outside the state lock, so a run start or stop
 /// never blocks other actions.
 pub struct ActionSession {
-    state: Arc<Mutex<SessionState>>,
+    pub(crate) state: Arc<Mutex<SessionState>>,
     pub(crate) runs: RunHandles,
     store: Arc<RunStore>,
     launcher: Arc<dyn RunLauncher>,
@@ -74,6 +74,8 @@ impl ActionSession {
             state: Arc::new(Mutex::new(SessionState {
                 mode: PermissionMode::default(),
                 allowances: SessionAllowances::new(),
+                rules: PermissionRules::none(),
+                plan: None,
                 pending: BTreeMap::new(),
                 next_request_id: 1,
                 undo,
@@ -181,21 +183,7 @@ impl ActionSession {
     /// first, so a failed write leaves the mode and the requests unchanged.
     pub fn set_mode(&self, mode: PermissionMode) -> Result<(), ActionError> {
         let mut state = self.lock()?;
-        state.audit.ensure_writable()?;
-        for stored in state.pending.values() {
-            state.record_audit(&stored.audit_ctx(), Decision::Ask, AuditResult::Cancelled)?;
-        }
-        let digest = ArgumentDigest::of_str(mode_label(mode));
-        let ctx = AuditCtx {
-            actor: Actor::User,
-            action: "permission.mode",
-            arg_digest: &digest,
-        };
-        state.record_audit(&ctx, Decision::Allow, AuditResult::Recorded)?;
-        state.mode = mode;
-        state.allowances = SessionAllowances::new();
-        state.pending.clear();
-        Ok(())
+        set_mode_locked(&mut state, mode)
     }
 
     /// Allows `edit` actions for the rest of the session when in `ask` mode, for the agent.
@@ -388,8 +376,8 @@ impl ActionSession {
 /// It can only list actions and call one. It cannot approve requests, change
 /// the permission mode, grant session allowances, undo or clear the audit log.
 pub struct ActionHandle {
-    state: Arc<Mutex<SessionState>>,
-    actor: Actor,
+    pub(crate) state: Arc<Mutex<SessionState>>,
+    pub(crate) actor: Actor,
     runs: RunHandles,
 }
 
@@ -437,7 +425,7 @@ impl ActionHandle {
         };
         // A start is checked outside the session lock. Its risk class decides it.
         let checked = match &parsed {
-            ParsedArgs::RunStart(a) if state.mode != PermissionMode::ReadOnly => {
+            ParsedArgs::RunStart(a) if !state.mode.changes_nothing() => {
                 let (relocked, checked) = self.checked_start(state, &ctx, &a.path)?;
                 state = relocked;
                 Some(checked)
@@ -445,17 +433,7 @@ impl ActionHandle {
             _ => None,
         };
         let risk = checked.as_ref().map_or(def.risk, |checked| checked.risk);
-        let decision = decide_as(
-            self.actor,
-            PermissionRequest {
-                mode: state.mode,
-                risk,
-                action: def.name,
-                arg_digest: arg_digest.as_str(),
-            },
-            &state.allowances,
-            None,
-        );
+        let decision = decide_call(&state, &ctx, state.mode, risk, None)?;
         match decision {
             Decision::Refuse => {
                 state.record_audit(&ctx, Decision::Refuse, AuditResult::Refused)?;

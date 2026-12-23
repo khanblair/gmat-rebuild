@@ -13,6 +13,7 @@ use crate::action_fs::{
     validate_mission_path,
 };
 pub(crate) use crate::action_pending::StoredRequest;
+use crate::action_permissions::decide_call;
 use crate::action_resource::{parse_resource_args, prepare_resource_write, run_resource_read};
 use crate::action_run::{RunHandles, prepare_start, prepare_stop, run_files, run_status};
 use crate::action_search::run_script_search;
@@ -23,10 +24,8 @@ use crate::action_types::{
 };
 use crate::arg_digest::streamed_json_digest;
 use crate::audit::{Actor, ArgumentDigest, AuditEvent, AuditLog, AuditResult};
-use crate::permissions::{
-    ActionApproval, Decision, PermissionMode, PermissionRequest, RiskClass, SessionAllowances,
-    decide_as,
-};
+use crate::permission_rules::PermissionRules;
+use crate::permissions::{ActionApproval, Decision, PermissionMode, RiskClass, SessionAllowances};
 use crate::run_check::{CheckedStart, RunFinding};
 use crate::undo::{UndoStack, UndoStep};
 
@@ -69,6 +68,9 @@ impl StoredPending {
 pub(crate) struct SessionState {
     pub(crate) mode: PermissionMode,
     pub(crate) allowances: SessionAllowances,
+    pub(crate) rules: PermissionRules,
+    /// The plan the agent proposed in plan mode, waiting for the user. It grants nothing.
+    pub(crate) plan: Option<String>,
     pub(crate) pending: BTreeMap<String, StoredPending>,
     pub(crate) next_request_id: u64,
     pub(crate) undo: UndoStack,
@@ -223,17 +225,7 @@ pub(crate) fn authorize_approval(
         stored.action.clone(),
         stored.arg_digest.as_str(),
     );
-    let decision = decide_as(
-        ctx.actor,
-        PermissionRequest {
-            mode: state.mode,
-            risk: stored.risk,
-            action: &stored.action,
-            arg_digest: provided_digest.as_str(),
-        },
-        &state.allowances,
-        Some(&mut approval),
-    );
+    let decision = decide_call(state, &ctx, state.mode, stored.risk, Some(&mut approval))?;
     if decision != Decision::Allow {
         state.record_audit(&ctx, decision, AuditResult::Refused)?;
         return Err(ActionError::ApprovalNotAllowed {
@@ -440,6 +432,7 @@ pub(crate) fn mode_label(mode: PermissionMode) -> &'static str {
         PermissionMode::ReadOnly => "read-only",
         PermissionMode::Ask => "ask",
         PermissionMode::Auto => "auto",
+        PermissionMode::Plan => "plan",
     }
 }
 
