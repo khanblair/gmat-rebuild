@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use app_core::actions::ActionSession;
+use app_core::run_progress::RunProgress;
 use gpui_kit::{AsyncApp, BackgroundExecutor, Context, Task, WeakEntity, Window};
 use ui::components::{MessageListState, MessageRun, RunOutcome, RunPhase, RunStatus};
 
 use crate::run_config::{map_run_status, messages_from_record};
-use crate::run_controller::{POLL_INTERVAL, PollOutcome, read_poll_once};
+use crate::run_controller::{POLL_INTERVAL, PollOutcome, read_poll_once, read_progress_once};
 use crate::script_gate::AfterConfirm;
 use crate::shell::MainWindow;
 
@@ -61,6 +62,35 @@ impl MainWindow {
             Err(err) => return self.fail_poll(err, cx),
         };
         self.apply_poll_record(run_id, outcome, cx)
+    }
+
+    /// Applies the solver progress one poll read. Ignored unless the run is still
+    /// the active run of this epoch, the same check the status read uses.
+    pub(crate) fn apply_progress_read(
+        &mut self,
+        epoch: u64,
+        run_id: &str,
+        read: Result<RunProgress, String>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(runner) = self.runner.as_mut() else {
+            return;
+        };
+        let matches_run = runner
+            .active_run
+            .as_ref()
+            .is_some_and(|run| run.id == run_id);
+        if runner.generation != epoch || !matches_run {
+            return;
+        }
+        match read {
+            Ok(progress) => {
+                if runner.apply_solver_progress(progress) {
+                    cx.notify();
+                }
+            }
+            Err(err) => runner.status_message = Some(err),
+        }
     }
 
     fn fail_poll(&mut self, err: String, cx: &mut Context<Self>) -> bool {
@@ -131,14 +161,20 @@ impl MainWindow {
             runner.poll_task = None;
             runner.status_message = Some(self.run_status.phase.label().to_owned());
         }
+        self.refresh_after_poll(outcome.live, changed, cx);
+        outcome.live
+    }
+
+    /// Refreshes the message list when the poll changed it, and the output list when the
+    /// run is no longer live.
+    fn refresh_after_poll(&mut self, live: bool, changed: bool, cx: &mut Context<Self>) {
         if changed {
-            self.refresh_messages(outcome.live, cx);
+            self.refresh_messages(live, cx);
         }
-        if !outcome.live {
+        if !live {
             self.refresh_output(cx);
         }
         cx.notify();
-        outcome.live
     }
 
     /// Handles Cmd+Q (`Quit` action): stops any live, starting, or stopping run
@@ -304,7 +340,13 @@ async fn poll_step(
     let poll = bg
         .spawn(async move { read_poll_once(&sess, &id, after_seq) })
         .await;
+    let progress_sess = Arc::clone(&target.session);
+    let progress_id = target.run_id.clone();
+    let progress = bg
+        .spawn(async move { read_progress_once(&progress_sess, &progress_id) })
+        .await;
     this.update(cx, |this, cx| {
+        this.apply_progress_read(target.epoch, &target.run_id, progress, cx);
         this.apply_poll_outcome(target.epoch, &target.run_id, poll, cx)
     })
     .unwrap_or(false)

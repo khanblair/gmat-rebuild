@@ -1,7 +1,9 @@
 //! Window coverage for the plot workspace with recorded-style batches.
 
 use app_core::run_plots::{PlotPoint, PlotSample, PlotSummary};
-use engine_protocol::{OrbitPoint, PlotKind, XyPoint};
+use engine_protocol::{
+    DisplayCell, DisplaySnapshot, GroundSatellite, GroundTrackPoint, OrbitPoint, PlotKind, XyPoint,
+};
 use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext, base::Root, px, size};
 
 use super::{PlotBatch, PlotWorkspace};
@@ -20,6 +22,19 @@ fn summary(id: u64, kind: PlotKind, last_point: u64) -> PlotSummary {
         names_dropped: 0,
         host_dropped: 0,
         last_point,
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
+        dropped_detail: 0,
+    }
+}
+
+fn grid_summary(id: u64, kind: PlotKind, last_point: u64) -> PlotSummary {
+    PlotSummary {
+        satellites: 2,
+        max_rows: 2,
+        max_cols: 2,
+        ..summary(id, kind, last_point)
     }
 }
 
@@ -80,13 +95,17 @@ fn assert_initial_views(cx: &mut VisualTestContext, workspace: &Entity<PlotWorks
             super::PlotView::Xy(view) => {
                 assert_eq!(view.read(app).state().model().unwrap().borrow().len(), 1)
             }
-            super::PlotView::Orbit(_) => panic!("XY plot opened as an orbit view"),
+            super::PlotView::Orbit(_)
+            | super::PlotView::Ground(_)
+            | super::PlotView::Display(_) => panic!("XY plot opened as another view"),
         }
         match &workspace.entries[1].view {
             super::PlotView::Orbit(view) => {
                 assert_eq!(view.read(app).state().model().unwrap().borrow().len(), 1)
             }
-            super::PlotView::Xy(_) => panic!("orbit plot opened as an XY view"),
+            super::PlotView::Xy(_) | super::PlotView::Ground(_) | super::PlotView::Display(_) => {
+                panic!("orbit plot opened as another view")
+            }
         }
     });
 }
@@ -151,4 +170,99 @@ fn fake_run_appends_points_by_batch_and_clears_the_next_run(cx: &mut TestAppCont
 
     update(cx, &workspace, |workspace, cx| workspace.clear(cx));
     assert_cleared(cx, &workspace);
+}
+
+fn ground_point(number: u64) -> PlotPoint {
+    PlotPoint {
+        number,
+        sample: PlotSample::Ground(GroundTrackPoint {
+            epoch: number as f64,
+            satellites: vec![
+                GroundSatellite {
+                    object_index: 0,
+                    longitude_deg: -75.0,
+                    latitude_deg: 12.0,
+                },
+                GroundSatellite {
+                    object_index: 1,
+                    longitude_deg: f64::NAN,
+                    latitude_deg: -3.5,
+                },
+            ],
+            satellites_truncated: false,
+        }),
+    }
+}
+
+fn display_point(number: u64) -> PlotPoint {
+    PlotPoint {
+        number,
+        sample: PlotSample::Display(DisplaySnapshot {
+            cells: vec![DisplayCell {
+                row: 0,
+                col: 1,
+                label: "Sat.SMA".to_owned(),
+                value: "7000.0".to_owned(),
+                reading: 7000.0,
+                warn_limits: [f64::NAN, 7500.0],
+                crit_limits: [6000.0, f64::NAN],
+                text_color: [0, 0, 0],
+                background_color: [255, 255, 255],
+            }],
+            cells_truncated: false,
+            text_truncated: false,
+        }),
+    }
+}
+
+#[gpui_kit::test]
+fn ground_track_batch_fills_the_ground_view(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    update(cx, &workspace, |workspace, cx| {
+        let batch = PlotBatch {
+            summary: grid_summary(1, PlotKind::GroundTrack, 1),
+            points: vec![ground_point(1)],
+        };
+        workspace.apply_read(0, Ok((vec![batch], true)), cx);
+    });
+    cx.update(|_, app| {
+        let workspace = workspace.read(app);
+        assert_eq!(workspace.entries.len(), 1);
+        let super::PlotView::Ground(view) = &workspace.entries[0].view else {
+            panic!("ground track is missing");
+        };
+        let view = view.read(app);
+        let model = view.state().model().expect("track opened").borrow();
+        assert_eq!(model.len(), 2);
+        assert_eq!(
+            model.rows().iter().filter(|row| !row.is_finite()).count(),
+            1
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn data_display_batch_fills_the_grid_view(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    update(cx, &workspace, |workspace, cx| {
+        let batch = PlotBatch {
+            summary: grid_summary(1, PlotKind::DataDisplay, 1),
+            points: vec![display_point(1)],
+        };
+        workspace.apply_read(0, Ok((vec![batch], true)), cx);
+    });
+    cx.update(|_, app| {
+        let workspace = workspace.read(app);
+        assert_eq!(workspace.entries.len(), 1);
+        let super::PlotView::Display(view) = &workspace.entries[0].view else {
+            panic!("data display is missing");
+        };
+        let view = view.read(app);
+        let grid = view.state().grid().expect("display opened");
+        assert_eq!((grid.rows(), grid.cols()), (2, 2));
+        let cell = grid.cell(0, 1).expect("listed cell");
+        assert_eq!(cell.label, "Sat.SMA");
+        assert_eq!(cell.reading, Some(7000.0));
+        assert_eq!(grid.cell(1, 1).expect("unlisted cell").label, "");
+    });
 }

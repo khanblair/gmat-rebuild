@@ -19,6 +19,7 @@ use app_core::actions::{ActionOutput, ActionSession};
 use app_core::audit::{AuditLog, RotationConfig};
 use app_core::run_check::RunChecker;
 use app_core::run_log::RunMessages;
+use app_core::run_progress::RunProgress;
 use app_core::run_registry::RunLauncher;
 use app_core::runs::RunRecord;
 use gpui_kit::{BackgroundExecutor, Subscription, Task};
@@ -92,6 +93,8 @@ pub struct RunController {
     pub(crate) message_runs: Vec<MessageRun>,
     /// Engine log lines per run in `message_runs`, kept apart from the record messages.
     pub(crate) run_logs: Vec<RunLogStore>,
+    /// Solver progress of the current run. `None` when it has none to show.
+    pub(crate) solver_progress: Option<RunProgress>,
     pub(crate) generation: u64,
     pub(crate) poll_task: Option<Task<()>>,
     pub(crate) op_task: Option<Task<()>>,
@@ -120,6 +123,7 @@ impl RunController {
             status_message: Some("Checking configuration".to_owned()),
             message_runs: Vec::new(),
             run_logs: Vec::new(),
+            solver_progress: None,
             generation: 0,
             poll_task: None,
             op_task: None,
@@ -217,6 +221,21 @@ impl RunController {
 
     pub(crate) fn cancel_poll(&mut self) {
         self.poll_task = None;
+    }
+
+    /// Keeps the progress a poll read. Returns true when the shown value changed.
+    pub(crate) fn apply_solver_progress(&mut self, progress: RunProgress) -> bool {
+        let next = (!progress.solvers.is_empty()).then_some(progress);
+        let changed = self.solver_progress != next;
+        if changed {
+            self.solver_progress = next;
+        }
+        changed
+    }
+
+    /// Drops the progress of the previous run when a run or mission starts.
+    pub(crate) fn clear_solver_progress(&mut self) {
+        self.solver_progress = None;
     }
 
     /// Initiates or chains onto a bounded stop+drop of any in-flight start,
@@ -453,6 +472,16 @@ pub(crate) fn read_poll_once(
     let mut outcome = read_status_once(session, run_id)?;
     outcome.log = read_log_once(session, run_id, after_seq);
     Ok(outcome)
+}
+
+/// The bounded solver progress of a run. Runs on a background thread.
+pub(crate) fn read_progress_once(
+    session: &ActionSession,
+    run_id: &str,
+) -> Result<RunProgress, String> {
+    session
+        .run_progress(run_id)
+        .map_err(|err| format!("Could not read solver progress: {err}"))
 }
 
 /// The engine messages of a run after `after_seq`.

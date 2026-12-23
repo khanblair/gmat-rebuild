@@ -13,6 +13,7 @@ use app_core::run_registry::{LaunchedRun, RunControl, RunLaunchError, RunLaunche
 use engine_client::{LaunchConfig, RunEnd, RunEvent};
 use engine_protocol::{
     EndStatus, LoadErrorFrame, ReadyFrame, RunState as HostRunState, RunStateFrame,
+    SolverProgressFrame, SolverProgressGoal, SolverProgressState, SolverProgressVariable,
     SolverResultFrame, SolverSource, SolverStatus,
 };
 use futures::SinkExt;
@@ -116,6 +117,8 @@ pub(crate) enum FakePlan {
     LoadErrorWithLines,
     StayRunningUntilStop,
     ManySolvers(usize),
+    /// Three solver progress frames of "DC" ending in a converged final frame.
+    SolverFrames,
 }
 
 pub(crate) struct ScriptedLauncher {
@@ -249,7 +252,76 @@ fn events_for_plan(plan: FakePlan) -> Option<Vec<RunEvent>> {
         ]),
         FakePlan::StayRunningUntilStop => None,
         FakePlan::ManySolvers(count) => Some(many_solver_events(count)),
+        FakePlan::SolverFrames => Some(solver_frame_events()),
     }
+}
+
+/// One solver progress frame of the sample solver "DC" with one variable and one goal.
+pub(crate) fn solver_frame(
+    name: &str,
+    iteration: u64,
+    is_final: bool,
+    status: Option<SolverStatus>,
+    value: f64,
+) -> SolverProgressFrame {
+    SolverProgressFrame {
+        name: name.to_owned(),
+        solver_type: "DifferentialCorrector".to_owned(),
+        iteration,
+        state: if is_final {
+            SolverProgressState::Finished
+        } else {
+            SolverProgressState::CheckingRun
+        },
+        is_final,
+        status,
+        variables: vec![SolverProgressVariable {
+            name: "TOI.Element1".to_owned(),
+            value,
+        }],
+        goals: vec![SolverProgressGoal {
+            name: "Sat.Earth.RMAG".to_owned(),
+            desired: 42165.0,
+            achieved: value,
+            condition: 0,
+        }],
+        objective: None,
+        variables_truncated: false,
+        goals_truncated: false,
+        names_truncated: false,
+        frames_dropped: false,
+    }
+}
+
+fn solver_frame_events() -> Vec<RunEvent> {
+    vec![
+        RunEvent::Ready(ReadyFrame {
+            version: "R2026a-fake".to_owned(),
+        }),
+        RunEvent::RunState(RunStateFrame {
+            state: HostRunState::Running,
+        }),
+        RunEvent::SolverProgress(solver_frame("DC", 1, false, None, 0.5)),
+        RunEvent::SolverProgress(solver_frame("DC", 2, false, None, 0.8)),
+        RunEvent::SolverProgress(solver_frame(
+            "DC",
+            3,
+            true,
+            Some(SolverStatus::Converged),
+            1.0,
+        )),
+        RunEvent::SolverResult(SolverResultFrame {
+            name: "DC".to_owned(),
+            status: SolverStatus::Converged,
+            source: SolverSource::EngineStatus,
+        }),
+        RunEvent::Ended(RunEnd {
+            status: EndStatus::Completed,
+            engine_status: Some(1),
+            plot_points_dropped: 0,
+            reason: None,
+        }),
+    ]
 }
 
 fn many_solver_events(count: usize) -> Vec<RunEvent> {

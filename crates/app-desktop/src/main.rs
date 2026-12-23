@@ -47,6 +47,7 @@ mod output_wiring;
 mod output_wiring_tests;
 mod panels;
 mod plots;
+mod progress;
 mod provider_settings_store;
 #[cfg(test)]
 mod provider_settings_store_more_tests;

@@ -260,6 +260,7 @@ impl MainWindow {
             });
         }
         runner.active_run = None;
+        runner.clear_solver_progress();
         runner.apply_config_results(outcome.audit, outcome.engine);
         runner.apply_mission_and_session(Some(outcome.mission), outcome.session);
         self.run_status = runner.idle_status();
@@ -307,6 +308,7 @@ impl MainWindow {
         let Some(runner) = self.runner.as_mut() else {
             return;
         };
+        runner.clear_solver_progress();
         let slot = StartSlot::spawn(session, mission.relative_path.clone());
         runner.starting_run = Some(Arc::clone(&slot));
         self.run_status = RunStatus::new(RunPhase::Queued);
@@ -393,6 +395,7 @@ impl MainWindow {
             return false;
         };
         let mission_name = runner.mission_name().unwrap_or_default().to_owned();
+        runner.clear_solver_progress();
         let epoch = runner.generation;
         runner.active_run = Some(ActiveRun {
             id: run_id.clone(),

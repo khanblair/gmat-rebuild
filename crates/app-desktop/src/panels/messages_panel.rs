@@ -12,6 +12,7 @@ use gpui_kit::{
 };
 use ui::components::panel_header;
 
+use crate::progress::{ProgressView, render_progress};
 use crate::shell::MainWindow;
 
 /// Renders the messages panel below the work area.
@@ -23,6 +24,12 @@ pub fn render_messages_panel(
     let theme = cx.theme();
     let focus_handle = view.messages_focus().clone();
     let message_list = view.message_list().clone();
+    // Solver progress is shown only while the run has some; it stays with the run.
+    let progress = view
+        .runner
+        .as_ref()
+        .and_then(|runner| runner.solver_progress.as_ref())
+        .map(|progress| render_progress(&ProgressView::from_progress(progress), theme));
     let close_button = Button::new("messages-close")
         .xsmall()
         .ghost()
@@ -47,6 +54,7 @@ pub fn render_messages_panel(
         .tab_stop(true)
         .focus_visible(|style| style.border_2().border_color(theme.ring))
         .child(panel_header("Messages", Some(close_button), cx))
+        .children(progress)
         .child(
             div()
                 .flex_1()
