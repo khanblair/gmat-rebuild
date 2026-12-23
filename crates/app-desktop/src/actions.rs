@@ -15,6 +15,7 @@ actions!(
         FocusMessagesPanel,
         NextTab,
         PrevTab,
+        CloseTab,
         CloseOverlay,
         OpenMission,
         RunMission,
@@ -57,6 +58,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("cmd-4", FocusMessagesPanel, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PrevTab, None),
+        KeyBinding::new("cmd-w", CloseTab, None),
         KeyBinding::new("escape", CloseOverlay, Some("MainWindow")),
     ]);
 }

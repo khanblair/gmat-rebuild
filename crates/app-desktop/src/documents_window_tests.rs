@@ -446,3 +446,19 @@ fn a_wide_window_keeps_the_plot_view_on_the_right_with_no_plot_tab(cx: &mut Test
         assert!(window.try_find("doc-body-plot").is_some());
     });
 }
+
+#[gpui_kit::test]
+fn cmd_w_closes_the_focused_tab(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("tabs-cmd-w");
+    let (shell, cx) = open_mission(cx, &env, "BeginMissionSequence;\n");
+    feed_a_plot(&shell, cx);
+    cx.update(|_, cx| shell.update(cx, |this, cx| this.set_active_tab(WorkTab::Plot, cx)));
+    cx.update(|window, cx| {
+        let work = shell.read(cx).work_focus().clone();
+        work.focus(window, cx);
+    });
+    settle(cx);
+    cx.simulate_keystrokes("cmd-w");
+    settle(cx);
+    assert_eq!(plot_tabs(&shell, cx), 0, "Cmd+W did not close the tab");
+}

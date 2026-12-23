@@ -7,7 +7,7 @@ use app_core::help_page_for;
 use gpui_kit::{App, Context, Div, InteractiveElement as _, Stateful, Window};
 
 use crate::actions::{
-    CloseOverlay, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, FocusWorkArea,
+    CloseOverlay, CloseTab, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, FocusWorkArea,
     MinimizeWindow, NewMission, NextTab, OpenHelp, OpenMission, OpenRecent, OpenSettings, PauseRun,
     PrevTab, Quit, RunMission, SaveScript, StopRun, ToggleAgentPanel, ToggleLeftPanel,
     ToggleMessagesPanel, ZoomWindow,
@@ -41,6 +41,7 @@ pub(crate) fn bind(root: Stateful<Div>, cx: &mut Context<MainWindow>) -> Statefu
         .on_action(cx.listener(|this, _: &FocusMessagesPanel, w, cx| this.focus_messages(w, cx)))
         .on_action(cx.listener(|this, _: &NextTab, _, cx| this.step_doc(true, cx)))
         .on_action(cx.listener(|this, _: &PrevTab, _, cx| this.step_doc(false, cx)))
+        .on_action(cx.listener(|this, _: &CloseTab, w, cx| this.close_tab_action(w, cx)))
         .on_action(cx.listener(|this, _: &CloseOverlay, w, cx| this.close_overlay(w, cx)))
         .on_action(cx.listener(|_, _: &MinimizeWindow, w, _| w.minimize_window()))
         .on_action(cx.listener(|_, _: &ZoomWindow, w, _| w.zoom_window()))
@@ -58,6 +59,18 @@ impl MainWindow {
             return;
         }
         self.new_mission_dialog(window, cx);
+    }
+
+    /// Close Tab from the menu or the key: closes the focused tab, as its close button does.
+    /// Refused while another dialog is open.
+    pub(crate) fn close_tab_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog_open() {
+            return;
+        }
+        let focused = self.documents.focused();
+        if let Some((kind, key)) = focused.map(|tab| (tab.kind, tab.key.clone())) {
+            self.close_doc(kind, &key, window, cx);
+        }
     }
 
     /// Settings from the menu or the key. Refused while another dialog is open.

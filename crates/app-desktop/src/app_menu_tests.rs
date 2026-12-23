@@ -102,6 +102,7 @@ fn menu_bar_names_every_toolbar_action() {
         "New Mission",
         "Open...",
         "Save",
+        "Close Tab",
         "Run",
         "Pause or Resume",
         "Stop",

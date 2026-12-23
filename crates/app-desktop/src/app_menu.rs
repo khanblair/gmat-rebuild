@@ -15,9 +15,10 @@ use ui::components::{
 };
 
 use crate::actions::{
-    CloseOverlay, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, MinimizeWindow, NewMission,
-    NextTab, OpenHelp, OpenMission, OpenRecent, OpenSettings, PauseRun, PrevTab, Quit, RunMission,
-    SaveScript, StopRun, ToggleAgentPanel, ToggleLeftPanel, ToggleMessagesPanel, ZoomWindow,
+    CloseOverlay, CloseTab, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, MinimizeWindow,
+    NewMission, NextTab, OpenHelp, OpenMission, OpenRecent, OpenSettings, PauseRun, PrevTab, Quit,
+    RunMission, SaveScript, StopRun, ToggleAgentPanel, ToggleLeftPanel, ToggleMessagesPanel,
+    ZoomWindow,
 };
 
 /// The menu bar for the given recent mission paths, newest first.
@@ -34,6 +35,7 @@ pub fn menus(recent: &[String]) -> Vec<Menu> {
             MenuItem::submenu(Menu::new("Open Recent").items(recent_items(recent))),
             MenuItem::separator(),
             MenuItem::action("Save", SaveScript),
+            MenuItem::action("Close Tab", CloseTab),
         ]),
         Menu::new("Edit").items(edit_items()),
         Menu::new("View").items([
