@@ -44,6 +44,7 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `DiffReview` | Show a change before or after it lands | before, after | pending, applied, refused | P1 | planned |
 | `MessageList` | Engine messages by run | messages, filter | empty, streaming, filled | P1 | building |
 | `render_progress` | Solver iterations of the current run, above the messages (a function in `app-desktop`) | progress view | filled, failed-status | P4 | building |
+| `HelpPanel` | GMAT help page or search results, in an overlay opened from the toolbar, F1, or a resource or command panel | view state | loading, page, results, empty, not-installed, unknown-page, failed | P3 | building |
 | `ReportViewer` | Report file as table | state with parsed text | loading, filled, too-large, missing | P1 | building |
 
 ### Resources and forms

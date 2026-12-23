@@ -64,8 +64,10 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-12 | Codex, lead | Done | `app-cli run` works under the sandbox; tests and a live run of two missions pass |
 | P1-13 | Haiku, lead | Done | Our four OpenFrames types load, run, save and reload; reviewed and fixed; 57 of 76 and 79 of 98 samples load, the rest need plugins not in this build |
 | P2-01, P2-03 | Haiku, Codex, lead | Partly done | XY and 3D views show in the window and follow a run; bodies are drawn as textured spheres. Open: the owner checks the screen |
+| P2-05 | Haiku | Partly done | Agent tools `view_open`, `view_arrange` and `view_snapshot` exist. Open: the window does not answer them yet |
 | P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. The host streams ground track and data display plots and the window shows them, proven live; satellites are numbered, not named. Open: the owner checks the screen, match against stock GMAT |
 | P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Open: the engine sends no default values, so unset fields show empty; the owner checks the screen |
+| P3-04 | Haiku | Partly done | `help.search` and a help panel over GMAT's own help pages; opens from the toolbar, F1, and resource and command panels. Open: other panels have no help button; the owner checks the screen |
 | P3-03 | Haiku, lead | Partly done | The resource tree and panel write through the audited `resource.*` actions with undo, checked against all 191 sample scripts; reviewed and fixed. Open: clone; the owner checks the screen |
 | P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 7 types. Solver progress shows above the messages; values carry no units. Open: templates for the other types; a Propagate with several spacecraft shows only the first; the owner checks the screen |
 
@@ -139,7 +141,6 @@ Answered questions: [archive/questions.md](archive/questions.md).
 | Date | Change |
 | --- | --- |
 | 2026-12-23 | Script recovery file added to `security.md` |
-| 2026-12-22 | Parity list checked against R2026a; OpenFrames gap and P1-13 recorded; run host sandbox tightened in `security.md`; release workflow described in `development.md` |
 
 ## Notes for later
 

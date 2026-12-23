@@ -158,6 +158,8 @@ Actions are named `group.verb`. Types are defined once in `app-core` (actions, e
 | `help` | search |
 | `session` | ask_user |
 
+The `view` group is three agent tools (`view_open`, `view_arrange`, `view_snapshot`) answered by the window, not `app-core` actions, so MCP clients do not have them. They change no file and every permission mode allows them. The window does not answer them yet.
+
 Events: `run.state`, `run.message`, `run.plot_data`, `mission.changed`, `approval.requested`, `agent.delta`.
 
 ## Files on disk
