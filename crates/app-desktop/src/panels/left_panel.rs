@@ -1,8 +1,7 @@
 //! Left side panel holding the Resources, Mission, and Output sections.
 
 use gpui_kit::{
-    App, Context, InteractiveElement, IntoElement, ParentElement, Styled, TestSupportExt as _,
-    Window,
+    Context, InteractiveElement, IntoElement, ParentElement, Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Sizable as _,
@@ -13,18 +12,20 @@ use gpui_kit::{
 };
 use ui::components::panel_header;
 
+use super::help_button::help_button;
 use crate::mission_book::render_mission_section;
 use crate::resource_book::render_resources_section;
 use crate::shell::MainWindow;
 
-fn render_output_section(view: &MainWindow, cx: &App) -> impl IntoElement {
+fn render_output_section(view: &MainWindow, cx: &Context<MainWindow>) -> impl IntoElement {
     let output_tree = view.output_tree().clone();
+    let help = help_button("output-help", "Output", cx);
     v_flex()
         .id("output-section")
         .test_support()
         .size_full()
         .min_h_0()
-        .child(panel_header("Output", None, cx))
+        .child(panel_header("Output", Some(help), cx))
         .child(
             div()
                 .flex_1()

@@ -1,11 +1,11 @@
 //! Center work area with tabs, plus side-by-side script and plot in wide windows.
 
 use gpui_kit::{
-    App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled,
+    AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Styled,
     TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, h_resizable, resizable_panel,
+        ActiveTheme as _, h_flex, h_resizable, resizable_panel,
         tab::{Tab, TabBar},
         v_flex,
     },
@@ -16,6 +16,7 @@ use ui::{
     tokens::CONTROL_HEIGHT,
 };
 
+use super::help_button::help_button;
 use crate::{plots::PlotWorkspace, script_pane::ScriptPane, shell::MainWindow};
 
 /// The views the work area tabs show. Each tab takes the one it needs.
@@ -65,6 +66,16 @@ impl WorkTab {
             Self::Resource => "Resource",
             Self::Plot => "Plot",
             Self::Report => "Report",
+        }
+    }
+
+    /// The GMAT help page for this tab. The resource tab has none of its own, so it gets the index.
+    fn help_page(self) -> &'static str {
+        match self {
+            Self::Script => "ScriptEditor",
+            Self::Resource => "index",
+            Self::Plot => "XYPlot",
+            Self::Report => "Output",
         }
     }
 
@@ -137,6 +148,8 @@ pub fn render_work_area(
     } else {
         render_tab_body(active_tab, bodies, cx).into_any_element()
     };
+    // The narrow window has one header-less body, so its Help button sits beside the tabs.
+    let tab_row = render_tab_row(tab_bar, active_tab, wide, cx);
 
     v_flex()
         .id("work-area")
@@ -148,8 +161,26 @@ pub fn render_work_area(
         .track_focus(&focus_handle)
         .tab_stop(true)
         .focus_visible(|style| style.border_2().border_color(theme.ring))
-        .child(tab_bar)
+        .child(tab_row)
         .child(body)
+}
+
+/// The tab bar. The narrow window has one header-less body, so its Help button sits beside the tabs.
+fn render_tab_row(
+    tab_bar: TabBar,
+    active_tab: WorkTab,
+    wide: bool,
+    cx: &Context<MainWindow>,
+) -> AnyElement {
+    if wide {
+        return tab_bar.into_any_element();
+    }
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .child(div().flex_1().min_w_0().child(tab_bar))
+        .child(help_button("work-area-help", active_tab.help_page(), cx))
+        .into_any_element()
 }
 
 fn render_tab_body(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl IntoElement {
@@ -176,7 +207,11 @@ fn render_tab_body(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl In
         .child(content)
 }
 
-fn render_wide_split(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl IntoElement {
+fn render_wide_split(
+    active_tab: WorkTab,
+    bodies: WorkBodies,
+    cx: &Context<MainWindow>,
+) -> impl IntoElement {
     let primary_tab = if active_tab == WorkTab::Plot {
         WorkTab::Script
     } else {
@@ -204,7 +239,11 @@ fn render_wide_split(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl 
                         .size_full()
                         .min_w_0()
                         .min_h_0()
-                        .child(panel_header(primary_tab.label(), None, cx))
+                        .child(panel_header(
+                            primary_tab.label(),
+                            Some(help_button("script-help", primary_tab.help_page(), cx)),
+                            cx,
+                        ))
                         .child(div().flex_1().min_h_0().child(left_body)),
                 ),
             )
@@ -214,7 +253,11 @@ fn render_wide_split(active_tab: WorkTab, bodies: WorkBodies, cx: &App) -> impl 
                         .size_full()
                         .min_w_0()
                         .min_h_0()
-                        .child(panel_header("Plot", None, cx))
+                        .child(panel_header(
+                            "Plot",
+                            Some(help_button("plot-help", WorkTab::Plot.help_page(), cx)),
+                            cx,
+                        ))
                         .child(
                             div()
                                 .flex_1()

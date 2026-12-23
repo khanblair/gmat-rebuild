@@ -64,6 +64,7 @@ pub struct AgentPanel {
     overlay: bool,
     on_close: Option<CloseCallback>,
     on_open_settings: Option<CloseCallback>,
+    on_help: Option<CloseCallback>,
     _subs: Vec<Subscription>,
     pub(super) row_subs: Vec<Subscription>,
 }
@@ -124,6 +125,7 @@ impl AgentPanel {
             overlay: false,
             on_close: None,
             on_open_settings: None,
+            on_help: None,
             _subs: vec![mode_sub, thinking_sub, input_sub],
             row_subs: Vec::new(),
         }
@@ -144,6 +146,16 @@ impl AgentPanel {
         cx: &mut Context<Self>,
     ) {
         self.on_open_settings = Some(Rc::new(handler));
+        cx.notify();
+    }
+
+    /// Sets what the header's Help button does.
+    pub fn set_on_help(
+        &mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.on_help = Some(Rc::new(handler));
         cx.notify();
     }
 
@@ -427,6 +439,7 @@ impl Render for AgentPanel {
                 settings_focus: &self.settings_focus,
                 overlay: self.overlay,
                 on_open_settings: self.on_open_settings.clone(),
+                on_help: self.on_help.clone(),
                 on_close: self.on_close.clone(),
             },
             cx,

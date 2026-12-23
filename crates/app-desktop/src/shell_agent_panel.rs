@@ -26,6 +26,7 @@ impl MainWindow {
         let agent_panel = cx.new(|cx| AgentPanel::new(window, cx));
         let shell_weak = cx.entity().downgrade();
         let settings_weak = cx.entity().downgrade();
+        let help_weak = cx.entity().downgrade();
         agent_panel.update(cx, |panel, cx| {
             panel.set_overlay(tier == WindowTier::Compact, cx);
             panel.set_on_close(
@@ -38,6 +39,12 @@ impl MainWindow {
                 move |window, cx| {
                     let _ = settings_weak
                         .update(cx, |this, cx| this.open_provider_settings(window, cx));
+                },
+                cx,
+            );
+            panel.set_on_help(
+                move |window, cx| {
+                    let _ = help_weak.update(cx, |this, cx| this.open_help_index(window, cx));
                 },
                 cx,
             );

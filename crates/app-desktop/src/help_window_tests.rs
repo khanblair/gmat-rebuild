@@ -92,6 +92,16 @@ fn toolbar_button_opens_help_and_says_not_installed_without_engine(cx: &mut Test
 }
 
 #[gpui_kit::test]
+fn messages_panel_help_button_opens_help(cx: &mut TestAppContext) {
+    let (shell, cx) = open_main_window(cx);
+    assert_eq!(help_state(cx, &shell), (false, HelpView::Empty));
+
+    click(cx, "messages-help");
+
+    assert_eq!(help_state(cx, &shell), (true, HelpView::NotInstalled));
+}
+
+#[gpui_kit::test]
 fn f1_opens_help(cx: &mut TestAppContext) {
     let (shell, cx) = open_main_window(cx);
 
