@@ -23,6 +23,8 @@ use crate::{
         mode_menu::ModeMenu,
         panel_header::panel_header,
         panel_placeholder::panel_placeholder,
+        question_card::QuestionCard,
+        question_model::QuestionRequest,
         safe_text::{EscapedText, escape_visible_text, wrap_text_columns},
         tool_call_row::ToolCallRow,
     },
@@ -158,6 +160,11 @@ pub enum AgentConversationRow {
     },
     ToolCall(Entity<ToolCallRow>),
     Approval(Entity<ApprovalCard>),
+    /// The card is built on the first render after the rows change, since it needs a window.
+    Question {
+        request: QuestionRequest,
+        card: Option<Entity<QuestionCard>>,
+    },
     EndLine {
         kind: TurnEnd,
         detail: Option<EscapedText>,
@@ -434,6 +441,10 @@ pub(crate) fn render_conversation_row(
         } => render_agent_text_row(id, escaped, wrapped_lines, theme).into_any_element(),
         AgentConversationRow::ToolCall(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Approval(entity) => entity.clone().into_any_element(),
+        AgentConversationRow::Question {
+            card: Some(entity), ..
+        } => entity.clone().into_any_element(),
+        AgentConversationRow::Question { card: None, .. } => div().into_any_element(),
         AgentConversationRow::EndLine {
             kind,
             detail,

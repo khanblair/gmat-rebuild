@@ -3,6 +3,7 @@
 mod agent_conversation_model;
 mod agent_model;
 mod agent_panel;
+mod agent_panel_question;
 mod agent_panel_rows;
 mod approval_card;
 mod approval_parts;
@@ -34,6 +35,8 @@ mod panel_placeholder;
 mod provider_settings;
 mod provider_settings_model;
 mod provider_settings_rows;
+mod question_card;
+mod question_model;
 mod report_parser;
 mod report_table;
 mod report_viewer;
@@ -111,6 +114,13 @@ pub use provider_settings_model::{
     SecretKey, base_url_warning, parse_base_url,
 };
 pub use provider_settings_rows::PROVIDER_ERROR_WRAP_COLS;
+pub use question_card::QuestionCard;
+pub use question_model::{
+    MAX_OPTION_DESCRIPTION_BYTES, MAX_OPTION_LABEL_BYTES, MAX_QUESTION_BYTES, MAX_QUESTION_OPTIONS,
+    MAX_TYPED_ANSWER_BYTES, MIN_QUESTION_OPTIONS, QuestionAnswer, QuestionCardEvent, QuestionError,
+    QuestionOption, QuestionRequest, QuestionStatus, answer_from_input, clamp_bytes,
+    escape_question, truncate_bytes,
+};
 pub use report_parser::{
     MAX_REPORT_BYTES, MAX_REPORT_ROWS, ParsedReport, ReportLimitReason, ReportTable,
     format_too_large_message, parse_report, split_report_columns,

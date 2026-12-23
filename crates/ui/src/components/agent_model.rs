@@ -328,6 +328,11 @@ pub enum AgentPanelEvent {
         id: String,
         decision: ApprovalDecision,
     },
+    /// The user answered a question card. The answer is conversation text only.
+    QuestionAnswered {
+        id: String,
+        answer: crate::components::question_model::QuestionAnswer,
+    },
     SendMessage {
         text: String,
     },

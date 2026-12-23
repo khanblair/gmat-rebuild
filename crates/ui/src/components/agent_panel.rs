@@ -25,6 +25,7 @@ use crate::{
         agent_model::{
             AgentEntry, AgentPanelEvent, AgentPanelState, ApprovalCardEvent, ToolCallRowEvent,
         },
+        agent_panel_question::{fill_question_cards, question_cards_in},
         agent_panel_rows::{
             AgentConversationRow, AgentEntryView, AgentHeaderProps, CloseCallback,
             agent_close_tooltip, escape_and_wrap, prepare_agent_text, prepare_end_line,
@@ -33,6 +34,7 @@ use crate::{
         },
         approval_card::ApprovalCard,
         mode_menu::ModeMenu,
+        question_card::QuestionCard,
         tool_call_row::ToolCallRow,
     },
     tokens::TYPE_DENSE_SIZE,
@@ -165,6 +167,11 @@ impl AgentPanel {
 
     pub fn entry_views(&self) -> &[AgentEntryView] {
         &self.entry_views
+    }
+
+    /// The question cards on screen, oldest first. A card exists after the first render.
+    pub fn question_cards(&self) -> Vec<Entity<QuestionCard>> {
+        question_cards_in(&self.rows)
     }
 
     pub fn panel_focus(&self) -> &FocusHandle {
@@ -357,6 +364,12 @@ impl AgentPanel {
             }
             ConversationItem::ToolCall(item) => self.push_tool_call(item, cx),
             ConversationItem::Approval(request) => self.push_approval(request, cx),
+            ConversationItem::Question(request) => {
+                self.rows.push(AgentConversationRow::Question {
+                    request,
+                    card: None,
+                });
+            }
             ConversationItem::EndLine { kind, detail } => {
                 self.rows.push(prepare_end_line(kind, detail));
             }
@@ -440,7 +453,8 @@ impl AgentPanel {
 }
 
 impl Render for AgentPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fill_question_cards(&mut self.rows, &mut self.row_subs, window, cx);
         self.rendered_indices.borrow_mut().clear();
         let theme = cx.theme().clone();
         let header = render_agent_header(

@@ -3,6 +3,7 @@
 use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
 use crate::components::agent_model::{ApprovalRequest, ToolCallItem};
+use crate::components::question_model::QuestionRequest;
 
 /// Permission mode matching `docs/security.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -107,6 +108,8 @@ pub enum AgentTurnState {
     Idle,
     Streaming,
     AwaitingApproval,
+    /// The agent asked the user a question and waits for the answer.
+    AwaitingAnswer,
     RunningTool,
     Ended(TurnEnd),
 }
@@ -116,6 +119,7 @@ impl AgentTurnState {
         Self::Idle,
         Self::Streaming,
         Self::AwaitingApproval,
+        Self::AwaitingAnswer,
         Self::RunningTool,
         Self::Ended(TurnEnd::Done),
         Self::Ended(TurnEnd::Stopped),
@@ -127,6 +131,7 @@ impl AgentTurnState {
             Self::Idle => "Idle",
             Self::Streaming => "Streaming",
             Self::AwaitingApproval => "Awaiting approval",
+            Self::AwaitingAnswer => "Waiting for your answer",
             Self::RunningTool => "Running tool",
             Self::Ended(end) => end.label(),
         }
@@ -137,6 +142,7 @@ impl AgentTurnState {
             Self::Idle => LucideIcon::Clock,
             Self::Streaming => LucideIcon::Activity,
             Self::AwaitingApproval => LucideIcon::TriangleAlert,
+            Self::AwaitingAnswer => LucideIcon::CircleQuestionMark,
             Self::RunningTool => LucideIcon::Activity,
             Self::Ended(end) => end.icon(),
         }
@@ -150,7 +156,7 @@ impl AgentTurnState {
     pub fn is_running(self) -> bool {
         matches!(
             self,
-            Self::Streaming | Self::AwaitingApproval | Self::RunningTool
+            Self::Streaming | Self::AwaitingApproval | Self::AwaitingAnswer | Self::RunningTool
         )
     }
 
@@ -158,7 +164,7 @@ impl AgentTurnState {
         match self {
             Self::Idle => theme.muted_foreground,
             Self::Streaming | Self::RunningTool => theme.primary,
-            Self::AwaitingApproval => theme.warning,
+            Self::AwaitingApproval | Self::AwaitingAnswer => theme.warning,
             Self::Ended(end) => end.color(theme),
         }
     }
@@ -177,6 +183,8 @@ pub enum ConversationItem {
     },
     ToolCall(ToolCallItem),
     Approval(ApprovalRequest),
+    /// A question card. Its status says whether it still takes answers.
+    Question(QuestionRequest),
     EndLine {
         kind: TurnEnd,
         detail: Option<String>,
@@ -227,6 +235,7 @@ mod tests {
         assert!(!AgentTurnState::Idle.is_running());
         assert!(AgentTurnState::Streaming.is_running());
         assert!(AgentTurnState::AwaitingApproval.is_running());
+        assert!(AgentTurnState::AwaitingAnswer.is_running());
         assert!(AgentTurnState::RunningTool.is_running());
         assert!(!AgentTurnState::Ended(TurnEnd::Done).is_running());
         assert!(!AgentTurnState::Ended(TurnEnd::Stopped).is_running());
@@ -244,6 +253,7 @@ mod tests {
                 "Idle",
                 "Streaming",
                 "Awaiting approval",
+                "Waiting for your answer",
                 "Running tool",
                 "Done",
                 "Stopped",
