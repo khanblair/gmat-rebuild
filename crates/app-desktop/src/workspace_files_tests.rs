@@ -3,10 +3,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
+use crate::run_config::RunAppConfig;
 use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, open_window, settle};
+use crate::script_pane::PaneState;
 use crate::shell::MainWindow;
 use crate::workspace_actions::{WorkspaceBook, checked_folder};
 use crate::workspace_files::{
@@ -294,4 +297,107 @@ fn choosing_a_python_file_shows_its_text_and_saving_writes_it(cx: &mut TestAppCo
     assert_eq!(on_disk, "print('two')\n", "saving writes the python file");
     let name = cx.update(|_, cx| shell.read(cx).mission_name().map(str::to_owned));
     assert_eq!(name.as_deref(), Some("Alpha.script"));
+}
+
+fn canonical_audit(mut config: RunAppConfig) -> RunAppConfig {
+    let audit = config.audit_path.as_ref().expect("audit path");
+    let parent = fs::canonicalize(audit.parent().expect("audit folder")).expect("canonical folder");
+    config.audit_path = Ok(parent.join("audit.jsonl"));
+    config
+}
+
+fn wait_until(cx: &mut VisualTestContext, mut ready: impl FnMut(&mut VisualTestContext) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        settle(cx);
+        if ready(cx) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "python file did not settle");
+        cx.executor().advance_clock(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[gpui_kit::test]
+fn unsaved_python_text_survives_a_quit_and_is_offered_again(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("ws-list-py-recovery");
+    let dir_a = env.mission_a.parent().expect("alpha folder").to_path_buf();
+    fs::write(dir_a.join("helper.py"), "print('one')\n").expect("write python file");
+    let new_config = || {
+        canonical_audit(env.config(
+            env.mission_a.clone(),
+            ScriptedLauncher::new(FakePlan::Complete),
+        ))
+    };
+
+    let (shell, vcx) = open_window(cx, new_config());
+    vcx.update(|window, cx| {
+        shell.update(cx, |this, cx| {
+            this.open_listed_file("helper.py".to_owned(), window, cx)
+        });
+    });
+    settle(vcx);
+    vcx.update(|window, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| {
+            editor.set_text("print('two')\n", window, cx)
+        });
+    });
+    settle(vcx);
+    let file = vcx
+        .update(|_, cx| {
+            shell
+                .read(cx)
+                .script_pane
+                .read(cx)
+                .source()
+                .and_then(|source| source.recovery_file)
+        })
+        .expect("python file has a recovery file");
+
+    let quit = cx.update(|cx| shell.update(cx, |shell, cx| shell.begin_app_quit(cx)));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !file.exists() {
+        assert!(Instant::now() < deadline, "python recovery was not written");
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(quit);
+    assert_eq!(
+        fs::read_to_string(dir_a.join("helper.py")).expect("python file"),
+        "print('one')\n",
+        "the quit does not write the python file"
+    );
+
+    open_again_and_restore(cx, new_config());
+}
+
+/// Opens the mission in a new window, opens the `.py` file, and answers "Restore" to the offer.
+fn open_again_and_restore(cx: &mut TestAppContext, config: RunAppConfig) {
+    let (next, vcx) = open_window(cx, config);
+    wait_until(vcx, |cx| {
+        cx.update(|_, cx| next.read(cx).script_pane.read(cx).state() == &PaneState::Ready)
+    });
+    vcx.update(|window, cx| {
+        next.update(cx, |this, cx| {
+            this.open_listed_file("helper.py".to_owned(), window, cx)
+        });
+    });
+    wait_until(vcx, |cx| cx.has_pending_prompt());
+    vcx.simulate_prompt_answer("Restore");
+    wait_until(vcx, |cx| {
+        cx.update(|_, cx| next.read(cx).script_pane.read(cx).state() == &PaneState::Ready)
+    });
+    let text = vcx.update(|_, cx| {
+        let pane = next.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.read(cx).text(cx).to_string()
+    });
+    assert_eq!(
+        text, "print('two')\n",
+        "the recovered python text is offered"
+    );
 }

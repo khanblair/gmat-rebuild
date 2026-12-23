@@ -1,6 +1,6 @@
 //! A `.py` file shown in the Script tab in place of the open mission. The owner reads, edits and
-//! saves it as text. It has no recovery file, the mission's completion names are not offered for
-//! it, and the mission's run marks never show on it. The open mission and its run do not change.
+//! saves it as text. Its unsaved text has a recovery file keyed by its own path. The mission's
+//! completion names are not offered for it, and the mission's run marks never show on it. The open mission and its run do not change.
 
 use std::path::Path;
 

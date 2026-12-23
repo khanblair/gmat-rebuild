@@ -68,10 +68,17 @@ impl MainWindow {
             self.set_notice(PYTHON_NO_MISSION_NOTICE, cx);
             return;
         };
+        let file = workspace.join(&rel);
+        // Keyed by the `.py` path, so its unsaved text survives a system quit like mission text.
+        let recovery_file = self
+            .runner
+            .as_ref()
+            .and_then(|runner| runner.config.audit_path.as_ref().ok())
+            .and_then(|audit| recovery_path(audit, &file));
         let source = Source {
-            file: workspace.join(&rel),
+            file,
             path: rel,
-            recovery_file: None,
+            recovery_file,
             session: Arc::new(SessionHold::new(session)),
         };
         let pane = self.script_pane.clone();
