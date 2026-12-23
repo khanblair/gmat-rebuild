@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use agent::{ActionTools, SessionLink, SessionOutcome};
+use agent::{ActionTools, ApprovalDesk, QuestionDesk, SessionLink, SessionOutcome, StopHandle};
+use app_core::actions::ActionSession;
 use gpui_kit::{Context, Task};
 use tokio::sync::oneshot;
 
@@ -63,4 +64,17 @@ pub(crate) fn spawn_run_follower(
     cx.spawn(async move |this, cx| {
         follow_session_runs(this, cx, tools, running, generation).await;
     })
+}
+
+/// The tools of one turn. Approvals and questions are answered through the given desks.
+pub(crate) fn turn_tools(
+    session: &Arc<ActionSession>,
+    desk: &ApprovalDesk,
+    stop: &StopHandle,
+    questions: &QuestionDesk,
+) -> Arc<ActionTools> {
+    Arc::new(
+        ActionTools::new(session.agent_handle(), desk.clone(), stop.clone())
+            .with_questions(questions.clone()),
+    )
 }

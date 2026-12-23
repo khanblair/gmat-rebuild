@@ -4,7 +4,7 @@
 //! `to_state()` into the panel. Every change is applied on the interface thread, and events
 //! for an older session are dropped by the caller before they reach this type.
 
-use agent::{EndReason, SessionEvent, SessionState};
+use agent::{AskRequest, EndReason, SessionEvent, SessionState};
 use app_core::actions::PendingRequest;
 use app_core::permissions::{PermissionMode as AppMode, RiskClass as AppRisk};
 use app_core::run_check::RunFinding;
@@ -14,7 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use providers::Message;
 use ui::components::{
     AgentConversationState, AgentTurnState, ApprovalDecision, ApprovalRequest, ApprovalState,
-    ConversationItem, DiffContent, PermissionMode, RiskClass, ToolCallItem, ToolCallState, TurnEnd,
+    ConversationItem, DiffContent, PermissionMode, QuestionAnswer, QuestionOption, QuestionRequest,
+    QuestionStatus, RiskClass, ToolCallItem, ToolCallState, TurnEnd,
 };
 
 /// Lines shown from a pre-run check finding, so the card stays short.
@@ -137,6 +138,9 @@ impl AgentChat {
             SessionEvent::ApprovalNeeded { request_id, .. } => {
                 self.pending = Some(PendingApproval { request_id });
             }
+            SessionEvent::QuestionAsked { call_id, request } => {
+                self.show_question(call_id, request);
+            }
             SessionEvent::ToolFinished {
                 id,
                 is_error,
@@ -183,6 +187,51 @@ impl AgentChat {
         self.items.push(ConversationItem::Approval(request));
     }
 
+    /// Shows a question card for a call the session is waiting on.
+    fn show_question(&mut self, call_id: String, request: AskRequest) {
+        let options = request
+            .options
+            .into_iter()
+            .map(|option| QuestionOption {
+                label: option.label,
+                description: option.description,
+            })
+            .collect();
+        self.items.push(ConversationItem::Question(QuestionRequest {
+            id: call_id,
+            question: request.question,
+            options,
+            multi_select: request.multi_select,
+            status: QuestionStatus::Open,
+        }));
+    }
+
+    /// Records the user's answer on an open question card. Returns `false` when the card
+    /// is not open, for example because its turn has ended.
+    pub fn answer_question(&mut self, id: &str, answer: &QuestionAnswer) -> bool {
+        for item in &mut self.items {
+            if let ConversationItem::Question(request) = item
+                && request.id == id
+                && request.is_open()
+            {
+                request.status = QuestionStatus::Answered(answer.clone());
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Ends every open question card, because its turn can no longer be answered.
+    pub fn withdraw_question(&mut self) {
+        for item in &mut self.items {
+            if let ConversationItem::Question(request) = item
+                && request.is_open()
+            {
+                request.status = QuestionStatus::Expired;
+            }
+        }
+    }
+
     pub fn set_mode(&mut self, mode: PermissionMode) {
         self.mode = mode;
     }
@@ -205,6 +254,7 @@ impl AgentChat {
             SessionState::Idle => AgentTurnState::Idle,
             SessionState::Streaming => AgentTurnState::Streaming,
             SessionState::AwaitingApproval => AgentTurnState::AwaitingApproval,
+            SessionState::AwaitingAnswer => AgentTurnState::AwaitingAnswer,
             SessionState::RunningTool => AgentTurnState::RunningTool,
             SessionState::Ended(reason) => AgentTurnState::Ended(turn_end(&reason)),
         };
@@ -242,6 +292,7 @@ impl AgentChat {
         let kind = turn_end(reason);
         self.turn = AgentTurnState::Ended(kind);
         self.withdraw_pending();
+        self.withdraw_question();
         let detail = match reason {
             EndReason::Done | EndReason::Stopped => None,
             other => Some(other.to_string()),

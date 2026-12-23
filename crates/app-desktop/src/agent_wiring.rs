@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use agent::{
-    ActionTools, ApprovalDesk, DEFAULT_SYSTEM_PROMPT, SessionEvent, SessionLink, SessionOutcome,
-    StopHandle,
+    ActionTools, ApprovalDesk, DEFAULT_SYSTEM_PROMPT, QuestionDesk, SessionEvent, SessionLink,
+    SessionOutcome, StopHandle,
 };
 use app_core::actions::ActionSession;
 use gpui_kit::{Context, Task};
@@ -22,13 +22,15 @@ use ui::components::{
     AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest, PermissionMode, TurnEnd,
 };
 
+mod question;
+
 use crate::{
     agent_chat::{PendingApproval, core_mode},
     agent_jobs::{
         WorkerJob, approval_request_for, approve_on_session, resolve_provider, stop_session_work,
     },
     agent_relay::{reject_in_session, relay_events},
-    agent_spawn::{spawn_run_follower, spawn_session_thread, stop_wait},
+    agent_spawn::{spawn_run_follower, spawn_session_thread, stop_wait, turn_tools},
     provider_settings_store::ProviderStorage,
     shell::MainWindow,
 };
@@ -52,6 +54,8 @@ pub struct LiveTurn {
     pub session: Arc<ActionSession>,
     pub stop: StopHandle,
     pub desk: ApprovalDesk,
+    /// Where the agent's questions wait for the user's answer.
+    pub questions: QuestionDesk,
     pub tools: Arc<ActionTools>,
     /// True while the session thread runs. Stop waits on it.
     pub running: Arc<AtomicBool>,
@@ -81,11 +85,20 @@ impl MainWindow {
             AgentPanelEvent::ApprovalAction { id, decision } => {
                 self.agent_answer(id, *decision, cx);
             }
+            AgentPanelEvent::QuestionAnswered { id, answer } => {
+                self.agent_question_answer(id, answer, cx);
+            }
             AgentPanelEvent::ToggleToolCall { .. } => {}
         }
     }
 
     /// Pushes the chat state into the panel.
+    /// Ends the turn with a message and redraws the agent panel.
+    fn agent_fail_turn(&mut self, message: &str, cx: &mut Context<Self>) {
+        self.agent.fail_turn(message);
+        self.agent_render(cx);
+    }
+
     pub(crate) fn agent_render(&mut self, cx: &mut Context<Self>) {
         let state = self.agent.to_state();
         self.agent_panel
@@ -155,18 +168,14 @@ impl MainWindow {
         let provider = match resolved {
             Ok(provider) => provider,
             Err(message) => {
-                self.agent.fail_turn(&message);
-                self.agent_render(cx);
+                self.agent_fail_turn(&message, cx);
                 return;
             }
         };
         let stop = StopHandle::new();
         let desk = ApprovalDesk::new();
-        let tools = Arc::new(ActionTools::new(
-            job.session.agent_handle(),
-            desk.clone(),
-            stop.clone(),
-        ));
+        let questions = QuestionDesk::new();
+        let tools = turn_tools(&job.session, &desk, &stop, &questions);
         let (events_tx, events_rx) = mpsc::unbounded_channel::<SessionEvent>();
         let (done_tx, done_rx) = oneshot::channel::<Result<SessionOutcome, String>>();
         let link = SessionLink {
@@ -184,9 +193,7 @@ impl MainWindow {
         let running = Arc::new(AtomicBool::new(true));
         let spawned = spawn_session_thread(worker, link, done_tx, Arc::clone(&running));
         if !spawned {
-            self.agent
-                .fail_turn("The agent could not start its session thread.");
-            self.agent_render(cx);
+            self.agent_fail_turn("The agent could not start its session thread.", cx);
             return;
         }
         self.agent.worker = Some(Arc::clone(&running));
@@ -203,6 +210,7 @@ impl MainWindow {
             session: job.session,
             stop,
             desk,
+            questions,
             tools,
             running,
             _forward: forward,
@@ -320,6 +328,8 @@ impl MainWindow {
             return;
         }
         self.agent_live = None;
+        // The turn is over, so no question on screen may still take an answer.
+        self.agent.withdraw_question();
         self.mcp_advance(cx);
         match outcome {
             Ok(outcome) => self.agent.keep_history(outcome.messages),
@@ -328,6 +338,7 @@ impl MainWindow {
         if self.agent.turn == AgentTurnState::Streaming
             || self.agent.turn == AgentTurnState::RunningTool
             || self.agent.turn == AgentTurnState::AwaitingApproval
+            || self.agent.turn == AgentTurnState::AwaitingAnswer
         {
             self.agent
                 .fail_turn("The agent session ended without a result.");
@@ -414,9 +425,11 @@ impl MainWindow {
         if self.agent.is_busy() {
             self.agent.turn = AgentTurnState::Ended(TurnEnd::Stopped);
         }
+        self.agent.withdraw_question();
         if let Some(live) = self.agent_live.take() {
             live.stop.stop();
             live.desk.cancel_all();
+            live.questions.cancel_all();
             let session = live.session;
             let tools = live.tools;
             let running = live.running;
