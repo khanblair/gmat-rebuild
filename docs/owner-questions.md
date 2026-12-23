@@ -25,6 +25,7 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | A10 | Should a resource field show its script name only on hover, as `ui-rules.md` says, or always beside the label, as the panel does now? | The name stays visible. |
 | A11 | Typed but unapplied values are dropped when you select another resource. Should the panel ask to apply or discard them first? | It drops them, as before. |
 | A12 | May the agent or an MCP client undo an edit that you made yourself? | No. They can undo only their own edits. |
+| A13 | May the agent or an MCP client write `.py` files in the mission folder? The Script tab needs `.py` to open and save, and the app runs Python that a mission calls. | Only you can open and save `.py`. The agent and MCP clients cannot. |
 
 ## Things only you can do
 
