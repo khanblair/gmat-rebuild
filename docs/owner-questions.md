@@ -24,7 +24,7 @@ All on 2026-12-23.
 | A2 | Lock script so builds and tests never run at once? | Add it (P0-17). |
 | A3, Q15 | Install IPOPT; does optimal control block v1.0? | Install it. v1.0 waits for optimal control. |
 | A4 | Licence texts for crates that ship none? | Keep copies in this repository. |
-| A5 | Licence of GMAT's data files? | Ship no GMAT data. The app finds the user's own GMAT R2026a, or asks for its folder (P7-09). |
+| A5 | Licence of GMAT's data files? | Ship no GMAT data. The app finds the user's own GMAT R2026a, or asks for its folder; other versions are refused (P7-09). |
 | A6 | Mission tree categories? | Follow GMAT's groups (P4-06). |
 | A7 | Should "Allow edits for this session" be per action? | Keep it per caller. |
 | A8 | Install NumPy? | Install it. |
