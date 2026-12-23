@@ -17,6 +17,7 @@ pub(crate) const ADDABLE_TYPES: &[&str] = &[
     "Optimize",
     "Report",
     "Write",
+    "Set",
     "Toggle",
     "ClearPlot",
     "Assignment",
@@ -100,6 +101,11 @@ fn statement_template(type_name: &str, resources: &[ResourceRecord]) -> Option<S
             spacecraft?
         ),
         "Write" => format!("Write {};", spacecraft?),
+        "Set" => format!(
+            "Set {} {};",
+            spacecraft?,
+            first_resource(resources, "FileInterface")?
+        ),
         "Toggle" => format!("Toggle {} On;", first_resource(resources, "OrbitView")?),
         "ClearPlot" => format!("ClearPlot {};", first_resource(resources, "XYPlot")?),
         "Assignment" => format!("{} = 1;", first_resource(resources, "Variable")?),
@@ -366,5 +372,22 @@ mod tests {
         );
         assert!(solver_types_for_block("Target", &[]).is_empty());
         assert!(solver_types_for_block("If", &with_sat).is_empty());
+    }
+
+    #[test]
+    fn set_loads_a_file_interface_into_a_spacecraft() {
+        let resources = [record("Spacecraft", "Sat"), record("FileInterface", "tvhf")];
+        assert_eq!(
+            command_template("Set", &resources).as_deref(),
+            Some("Set Sat tvhf;")
+        );
+        assert!(addable_command_types(&resources).contains(&"Set".to_string()));
+    }
+
+    #[test]
+    fn set_is_not_offered_without_a_file_interface() {
+        let resources = [record("Spacecraft", "Sat")];
+        assert_eq!(command_template("Set", &resources), None);
+        assert!(!addable_command_types(&resources).contains(&"Set".to_string()));
     }
 }

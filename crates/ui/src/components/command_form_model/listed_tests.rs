@@ -187,6 +187,17 @@ fn set_shows_its_object_and_value() {
 }
 
 #[test]
+fn set_template_statement_edits_its_value() {
+    check(
+        "Set",
+        "Set Sat tvhf;",
+        &["Object", "Value"],
+        ("Value", "tvhf2"),
+        "Set Sat tvhf2;",
+    );
+}
+
+#[test]
 fn call_gmat_function_shows_outputs_function_and_inputs() {
     check(
         "CallGmatFunction",

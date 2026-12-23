@@ -44,6 +44,7 @@ const EXTRA_RESOURCES: &[(&str, &str)] = &[
     ("Simulator", "Sim"),
     ("BatchEstimator", "BE"),
     ("Smoother", "Smo"),
+    ("FileInterface", "tvhf"),
 ];
 
 /// The lines that create the extra resources one template needs. Empty for the other templates.
@@ -55,6 +56,7 @@ fn extra_lines(template_type: &str) -> &'static str {
         "RunSimulator" => "Create Simulator Sim;\n",
         "RunEstimator" => "Create BatchEstimator BE;\n",
         "RunSmoother" => "Create Smoother Smo;\n",
+        "Set" => "Create FileInterface tvhf;\n",
         _ => "",
     }
 }
