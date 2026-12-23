@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::describe::DescribeFrame;
 use crate::plot_grid::{DisplaySnapshot, GroundTrackPoint};
+use crate::plot_view::ViewOptions;
 use crate::sequence::SequenceFrame;
 use crate::solver_progress::SolverProgressFrame;
 use crate::summary::SummaryFrame;
@@ -253,7 +254,7 @@ pub enum PlotKind {
 }
 
 /// Payload for `plot-open` frames.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlotOpenFrame {
     pub name: String,
     pub kind: PlotKind,
@@ -277,6 +278,10 @@ pub struct PlotOpenFrame {
     /// plotted points are in. Absent when that origin is not a body, and for other kinds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub central_body: Option<String>,
+    /// Orbit view only: the switches and camera from the script. Absent for other kinds and
+    /// from hosts that do not send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<ViewOptions>,
 }
 
 /// Single sample in an XY `plot-points` frame.

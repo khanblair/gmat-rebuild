@@ -168,6 +168,7 @@ pub fn wait_until_ended(agent: &ActionHandle, run_id: &str) {
 pub fn open_xy(name: &str) -> RunEvent {
     RunEvent::PlotOpen(PlotOpenFrame {
         central_body: None,
+        view: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,

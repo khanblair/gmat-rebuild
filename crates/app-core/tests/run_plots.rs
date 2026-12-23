@@ -28,6 +28,7 @@ fn plot_summary_keeps_the_reported_central_body() {
         0,
         RunEvent::PlotOpen(PlotOpenFrame {
             central_body: Some("Moon".to_string()),
+            view: None,
             satellites: 0,
             max_rows: 0,
             max_cols: 0,
@@ -182,6 +183,7 @@ fn orbit_points_are_kept_with_their_object_name() {
         0,
         RunEvent::PlotOpen(PlotOpenFrame {
             central_body: None,
+            view: None,
             satellites: 0,
             max_rows: 0,
             max_cols: 0,

@@ -5,6 +5,7 @@
 mod codec;
 mod describe;
 mod plot_grid;
+mod plot_view;
 mod sequence;
 mod solver_progress;
 mod summary;
@@ -18,6 +19,7 @@ pub use describe::{
     CommandsFrame, DescribeFrame, DescribeSummaryFrame, ResourceField, ResourceTypeFrame,
 };
 pub use plot_grid::{DisplayCell, DisplaySnapshot, GroundSatellite, GroundTrackPoint};
+pub use plot_view::{ViewCamera, ViewOptions};
 pub use sequence::{SequenceCommandFrame, SequenceEndFrame, SequenceErrorFrame, SequenceFrame};
 pub use solver_progress::{
     MAX_SOLVER_PROGRESS_ITEMS, MAX_SOLVER_PROGRESS_NAME_BYTES, SolverProgressFrame,

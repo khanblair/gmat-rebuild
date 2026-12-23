@@ -139,6 +139,7 @@ fn sample_plot_and_end_frames() -> Vec<HostFrame> {
             max_rows: 0,
             max_cols: 0,
             central_body: None,
+            view: None,
             name: "XYPlot1".to_owned(),
             kind: PlotKind::Xy,
             curves: vec!["Sat.Earth.Altitude".to_owned()],
@@ -200,6 +201,39 @@ fn round_trip_every_host_frame() {
 }
 
 #[test]
+fn round_trip_plot_open_view_block() {
+    let view = engine_protocol::ViewOptions {
+        axes: true,
+        sun_line: true,
+        use_initial_view: true,
+        camera: Some(engine_protocol::ViewCamera {
+            eye: [1.0, 2.0, 3.0],
+            target: [0.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+        }),
+        ..engine_protocol::ViewOptions::default()
+    };
+    let open = HostFrame::PlotOpen(PlotOpenFrame {
+        name: "Orbit".to_owned(),
+        kind: PlotKind::OrbitView,
+        curves: vec![],
+        objects: vec!["Sat".to_owned()],
+        x_axis: String::new(),
+        y_axis: String::new(),
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
+        central_body: Some("Earth".to_owned()),
+        view: Some(view),
+    });
+    let mut stream = Vec::new();
+    write_host_frame(&mut stream, &open).unwrap();
+
+    let decoded = decode_frame(&mut Cursor::new(stream)).unwrap();
+    assert_eq!(decoded, Some(open));
+}
+
+#[test]
 fn round_trip_plot_open_central_body() {
     let open = HostFrame::PlotOpen(PlotOpenFrame {
         name: "Orbit".to_owned(),
@@ -212,6 +246,7 @@ fn round_trip_plot_open_central_body() {
         max_rows: 0,
         max_cols: 0,
         central_body: Some("Moon".to_owned()),
+        view: None,
     });
     let mut stream = Vec::new();
     write_host_frame(&mut stream, &open).unwrap();

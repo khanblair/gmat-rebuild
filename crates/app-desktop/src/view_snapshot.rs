@@ -354,6 +354,7 @@ mod tests {
                 max_rows: 0,
                 max_cols: 0,
                 central_body: None,
+                view: None,
                 dropped_detail: 0,
             },
             stats: PlotStats {

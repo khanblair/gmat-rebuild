@@ -153,6 +153,37 @@ fn decode_plot_open_without_central_body() {
 }
 
 #[test]
+fn decode_plot_open_without_view_block() {
+    // Older hosts, and plot kinds other than orbit views, send no view block.
+    let open = decode_one(
+        engine_protocol::FRAME_TYPE_PLOT_OPEN,
+        r#"{"name":"Orbit","kind":"orbit-view","curves":[],"objects":["Sat"],"x_axis":"","y_axis":""}"#,
+    );
+    let HostFrame::PlotOpen(open) = open else {
+        panic!("expected plot-open");
+    };
+    assert_eq!(open.view, None);
+}
+
+#[test]
+fn decode_plot_open_with_view_block() {
+    // A block with only some switches still reads: the missing ones are off.
+    let open = decode_one(
+        engine_protocol::FRAME_TYPE_PLOT_OPEN,
+        r#"{"name":"Orbit","kind":"orbit-view","curves":[],"objects":["Sat"],"x_axis":"","y_axis":"","view":{"axes":true,"grid":true,"camera":{"eye":[1.0,2.0,3.0],"target":[0.0,0.0,0.0],"up":[0.0,0.0,1.0]}}}"#,
+    );
+    let HostFrame::PlotOpen(open) = open else {
+        panic!("expected plot-open");
+    };
+    let view = open.view.expect("view block");
+    assert!(view.axes && view.grid);
+    assert!(!view.xy_plane && !view.ecliptic_plane && !view.sun_line && !view.use_initial_view);
+    let camera = view.camera.expect("camera");
+    assert_eq!(camera.eye, [1.0, 2.0, 3.0]);
+    assert_eq!(camera.target, [0.0, 0.0, 0.0]);
+}
+
+#[test]
 fn decode_plot_open_with_central_body() {
     let open = decode_one(
         engine_protocol::FRAME_TYPE_PLOT_OPEN,

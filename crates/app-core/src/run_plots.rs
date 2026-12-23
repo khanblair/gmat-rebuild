@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 
 use engine_protocol::{
     DisplaySnapshot, GroundTrackPoint, OrbitPoint, PlotEndFrame, PlotKind, PlotOpenFrame,
-    PlotPointsFrame, XyPoint,
+    PlotPointsFrame, ViewOptions, XyPoint,
 };
 
 use crate::run_plots_grid::{
@@ -48,7 +48,7 @@ pub struct PlotPoint {
 }
 
 /// What a view needs to know about one plot.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlotSummary {
     /// Identifies the plot within its run. Ids start at 1 and are never reused.
     pub id: u64,
@@ -77,13 +77,15 @@ pub struct PlotSummary {
     /// Orbit view and ground track: the body the points are centred on, as the engine
     /// reported it. None when the engine reported no body, and for other kinds.
     pub central_body: Option<String>,
+    /// Orbit view: the switches and camera the script set. None when the engine sent none.
+    pub view: Option<ViewOptions>,
     /// Satellites or cells cut for a bound, over the run. Points cut for a bound are
     /// counted in `dropped`.
     pub dropped_detail: u64,
 }
 
 /// The plots of one run, with the run-wide counts that have no plot.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct RunPlotList {
     pub plots: Vec<PlotSummary>,
     /// Opens refused for the plot bound.
@@ -163,6 +165,7 @@ impl RunPlots {
             max_rows: shape.max_rows,
             max_cols: shape.max_cols,
             central_body: frame.central_body.clone(),
+            view: frame.view,
             dropped_detail: 0,
         };
         self.plots.push(PlotEntry {

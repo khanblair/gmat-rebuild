@@ -80,6 +80,7 @@ fn send_sample_frames(sock: &mut UnixStream) {
         }),
         HostFrame::PlotOpen(PlotOpenFrame {
             central_body: None,
+            view: None,
             satellites: 0,
             max_rows: 0,
             max_cols: 0,

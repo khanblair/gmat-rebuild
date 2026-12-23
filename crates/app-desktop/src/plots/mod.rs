@@ -371,6 +371,7 @@ fn open_frame(summary: &PlotSummary) -> PlotOpenFrame {
         max_rows: summary.max_rows,
         max_cols: summary.max_cols,
         central_body: summary.central_body.clone(),
+        view: summary.view,
     }
 }
 
