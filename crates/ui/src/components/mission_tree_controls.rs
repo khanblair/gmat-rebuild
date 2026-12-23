@@ -17,7 +17,7 @@ use gpui_kit::{
 
 use super::{
     mission_tree::MissionTree,
-    mission_tree_model::{AddPlace, command_at},
+    mission_tree_model::{AddPlace, command_at, types_for_place},
 };
 use crate::tokens::{SPACE_2, TYPE_DENSE_SIZE};
 
@@ -342,7 +342,7 @@ impl MissionTree {
             Some(AddPlace::InsertAfter(_)) => "Insert a command after the selected command:",
             _ => "Append a command:",
         };
-        let types = self.command_types.clone();
+        let types = types_for_place(&self.commands, &self.command_types, self.adding.as_ref());
         if types.is_empty() {
             return div()
                 .text_size(px(TYPE_DENSE_SIZE))

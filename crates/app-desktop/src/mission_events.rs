@@ -6,11 +6,11 @@
 use gpui_kit::{Context, Window};
 use ui::components::{CommandPanelEvent, MissionTreeEvent};
 
-use crate::command_templates::{addable_command_types, command_template};
+use crate::command_templates::{addable_command_types, command_template_at};
 use crate::mission_ops::{
-    Listing, Place, SeqWrite, after_place, append_place, before_place, edit_write, fetch_listing,
-    listed_at, move_place, read_only_reason, rename_write, run_write, shared_start_lines,
-    tree_commands,
+    Listing, Place, SeqWrite, after_place, append_place, before_place, edit_write, enclosing_block,
+    fetch_listing, listed_at, move_place, read_only_reason, rename_write, run_write,
+    shared_start_lines, tree_commands,
 };
 use crate::resource_book::NO_MISSION;
 use crate::resource_events::UNSAVED_TEXT;
@@ -24,13 +24,19 @@ struct ListingLoad {
 }
 
 /// Builds the insert write for a command of the given type at a resolved place.
+/// `enclosing` is the kind and name of the block the place is inside, or None at the top level.
 fn insert_write(
     place: Result<Place, String>,
     type_name: &str,
     resources: &[crate::resource_ops::ResourceRecord],
+    enclosing: Option<(String, String)>,
 ) -> Result<SeqWrite, String> {
-    let text = command_template(type_name, resources)
-        .ok_or_else(|| "The mission lacks resources for this command.".to_string())?;
+    let block = enclosing
+        .as_ref()
+        .map(|(kind, name)| (kind.as_str(), name.as_str()));
+    let text = command_template_at(type_name, resources, block).ok_or_else(|| {
+        "The mission lacks resources for this command, or it cannot go at this place.".to_string()
+    })?;
     place.map(|place| SeqWrite::Insert { place, text })
 }
 
@@ -113,6 +119,7 @@ impl MainWindow {
         let items = tree_commands(
             &self.mission_book.listing.commands,
             &self.mission_book.errors,
+            &self.resource_book.records,
         );
         self.mission_book.tree.update(cx, |tree, cx| {
             tree.set_commands(
@@ -160,25 +167,29 @@ impl MainWindow {
             MissionTreeEvent::Append { type_name } => {
                 let place = Ok(append_place(&self.mission_book.listing.commands));
                 self.mission_insert(
-                    insert_write(place, &type_name, &self.resource_book.records),
+                    insert_write(place, &type_name, &self.resource_book.records, None),
                     None,
                     window,
                     cx,
                 );
             }
             MissionTreeEvent::InsertBefore { path, type_name } => {
-                let place = before_place(&self.mission_book.listing.commands, &path);
+                let commands = &self.mission_book.listing.commands;
+                let place = before_place(commands, &path);
+                let enclosing = enclosing_block(commands, &path);
                 self.mission_insert(
-                    insert_write(place, &type_name, &self.resource_book.records),
+                    insert_write(place, &type_name, &self.resource_book.records, enclosing),
                     Some(path),
                     window,
                     cx,
                 );
             }
             MissionTreeEvent::InsertAfter { path, type_name } => {
-                let place = after_place(&self.mission_book.listing.commands, &path);
+                let commands = &self.mission_book.listing.commands;
+                let place = after_place(commands, &path);
+                let enclosing = enclosing_block(commands, &path);
                 self.mission_insert(
-                    insert_write(place, &type_name, &self.resource_book.records),
+                    insert_write(place, &type_name, &self.resource_book.records, enclosing),
                     Some(path),
                     window,
                     cx,

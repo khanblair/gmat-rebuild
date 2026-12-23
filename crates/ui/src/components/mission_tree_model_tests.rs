@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use super::mission_tree_model::{
-    CommandNameError, MAX_COMMAND_NAME_CHARS, MissionCommand, MissionRow, categories_of,
-    check_command_name, command_at, flatten_mission_rows,
+    AddPlace, CommandNameError, MAX_COMMAND_NAME_CHARS, MissionCommand, MissionRow, categories_of,
+    check_command_name, command_at, flatten_mission_rows, types_for_place,
 };
 
 fn sample() -> Vec<MissionCommand> {
@@ -125,4 +125,31 @@ fn a_command_name_is_trimmed_and_checked() {
 #[test]
 fn an_empty_sequence_has_no_rows() {
     assert!(flatten_mission_rows(&[], &none(), "", None).is_empty());
+}
+
+#[test]
+fn solver_types_are_offered_only_for_a_place_inside_their_block() {
+    let commands = vec![
+        MissionCommand::new("Target", "DC1", "Targeting")
+            .branch(vec![
+                MissionCommand::new("Vary", "", "Targeting").with_script("Vary DC1(Sat.X)"),
+            ])
+            .with_solver_types(vec!["Vary".to_string(), "Achieve".to_string()]),
+    ];
+    let common = vec!["Propagate".to_string()];
+    let inside = AddPlace::InsertAfter(vec![0, 0]);
+    let beside = AddPlace::InsertAfter(vec![0]);
+    let append = AddPlace::Append;
+
+    let offered_inside = types_for_place(&commands, &common, Some(&inside));
+    assert_eq!(offered_inside, vec!["Propagate", "Vary", "Achieve"]);
+    assert_eq!(
+        types_for_place(&commands, &common, Some(&beside)),
+        vec!["Propagate"]
+    );
+    assert_eq!(
+        types_for_place(&commands, &common, Some(&append)),
+        vec!["Propagate"]
+    );
+    assert_eq!(types_for_place(&commands, &common, None), vec!["Propagate"]);
 }

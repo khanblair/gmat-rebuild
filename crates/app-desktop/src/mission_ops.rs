@@ -9,6 +9,9 @@ use app_core::actions::{ActionOutput, ActionSession};
 use serde_json::{Value, json};
 use ui::components::MissionCommand;
 
+use crate::command_templates::solver_types_for_block;
+use crate::resource_ops::ResourceRecord;
+
 /// Message for a place the script cannot express: the first command of a block has no line above
 /// it inside the block, and `sequence.insert` and `sequence.move` only take a line to go after.
 pub(crate) const BLOCK_START_REFUSAL: &str = "A command at the start of a block cannot be moved or inserted above it here. Move or insert it after the line above, or edit the script.";
@@ -210,6 +213,19 @@ pub(crate) fn after_place(commands: &[ListedCommand], path: &[usize]) -> Result<
     Ok(Place::After(node.line))
 }
 
+/// The kind and name of the block that holds the command at `path`, or None at the top level.
+pub(crate) fn enclosing_block(
+    commands: &[ListedCommand],
+    path: &[usize],
+) -> Option<(String, String)> {
+    let (_, parent) = path.split_last()?;
+    if parent.is_empty() {
+        return None;
+    }
+    let block = listed_at(commands, parent)?;
+    Some((block.kind.clone(), block.name.clone().unwrap_or_default()))
+}
+
 /// The place just before the command at `path`: after the sibling above it, or the top.
 pub(crate) fn before_place(commands: &[ListedCommand], path: &[usize]) -> Result<Place, String> {
     let index = index_of(path)?;
@@ -314,6 +330,7 @@ pub(crate) fn renamed_text(text: &str, old: &str, new: &str) -> Option<String> {
 pub(crate) fn tree_commands(
     commands: &[ListedCommand],
     errors: &PathErrors,
+    resources: &[ResourceRecord],
 ) -> Vec<MissionCommand> {
     let mut path = Vec::new();
     let shared = shared_start_lines(commands);
@@ -322,7 +339,7 @@ pub(crate) fn tree_commands(
         .enumerate()
         .map(|(index, command)| {
             path.push(index);
-            let item = tree_command(command, &mut path, errors, &shared);
+            let item = tree_command(command, &mut path, errors, &shared, resources);
             path.pop();
             item
         })
@@ -363,10 +380,12 @@ fn tree_command(
     path: &mut Vec<usize>,
     errors: &PathErrors,
     shared: &BTreeSet<usize>,
+    resources: &[ResourceRecord],
 ) -> MissionCommand {
     let name = command.name.clone().unwrap_or_else(|| command.kind.clone());
     let mut item = MissionCommand::new(command.kind.clone(), name, category_of(&command.kind))
-        .with_script(command.text.clone());
+        .with_script(command.text.clone())
+        .with_solver_types(solver_types_for_block(&command.kind, resources));
     item.can_rename = !shared.contains(&command.line)
         && command
             .name
@@ -383,7 +402,7 @@ fn tree_command(
         .enumerate()
         .map(|(index, child)| {
             path.push(index);
-            let node = tree_command(child, path, errors, shared);
+            let node = tree_command(child, path, errors, shared, resources);
             path.pop();
             node
         })

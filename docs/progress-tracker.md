@@ -72,7 +72,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Open: the engine sends no default values, so unset fields show empty; the owner checks the screen |
 | P3-04 | Haiku | Done | `help.search` and a help panel over GMAT's own help pages; the toolbar, F1 and every panel open it. Open: the owner checks the screen |
 | P3-03 | Haiku, lead | Done | The resource tree and panel add, clone, rename and delete through the audited `resource.*` actions with undo, checked against all 191 sample scripts. Open: the owner checks the screen |
-| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 20 types that GMAT loads, and a Propagate shows every spacecraft. Solver progress shows above the messages; values carry no units. Open: templates for plot display, event, estimation and function call commands; the owner checks the screen |
+| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 33 types that GMAT loads (solver commands inside their blocks), and a Propagate shows every spacecraft. Solver progress shows above the messages; values carry no units. Open: a `CallGmatFunction` template (A9); the owner checks the screen |
 
 ## Decisions log
 

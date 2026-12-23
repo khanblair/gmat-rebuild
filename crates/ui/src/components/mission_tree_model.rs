@@ -27,6 +27,9 @@ pub struct MissionCommand {
     pub is_branch: bool,
     /// The commands inside a branch. Empty for other commands.
     pub children: Vec<MissionCommand>,
+    /// Command types the add menu offers only for a place inside this branch, such as `Vary` in a
+    /// `Target`. Empty for other commands.
+    pub solver_types: Vec<String>,
 }
 
 impl MissionCommand {
@@ -46,7 +49,14 @@ impl MissionCommand {
             running: false,
             is_branch: false,
             children: Vec::new(),
+            solver_types: Vec::new(),
         }
+    }
+
+    /// Sets the command types the add menu offers inside this branch.
+    pub fn with_solver_types(mut self, types: Vec<String>) -> Self {
+        self.solver_types = types;
+        self
     }
 
     /// Sets the script text.
@@ -232,6 +242,28 @@ fn push_rows(
         }
         path.pop();
     }
+}
+
+/// The command types the add menu offers for a place. `common` is offered everywhere. A place
+/// inside a branch also gets that branch's solver types. Append is always at the top level.
+pub fn types_for_place(
+    commands: &[MissionCommand],
+    common: &[String],
+    place: Option<&AddPlace>,
+) -> Vec<String> {
+    let mut types = common.to_vec();
+    let path = match place {
+        Some(AddPlace::InsertBefore(path) | AddPlace::InsertAfter(path)) => path,
+        _ => return types,
+    };
+    let parent = path
+        .split_last()
+        .filter(|(_, rest)| !rest.is_empty())
+        .and_then(|(_, parent_path)| command_at(commands, parent_path));
+    if let Some(parent) = parent {
+        types.extend(parent.solver_types.iter().cloned());
+    }
+    types
 }
 
 /// The command at `path`, if the path still leads to one.

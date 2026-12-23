@@ -141,7 +141,7 @@ fn shared_line_commands_cannot_be_renamed_in_the_tree() {
     ];
     assert!(shared_start_lines(&commands).contains(&2));
     assert!(
-        tree_commands(&commands, &BTreeMap::new())
+        tree_commands(&commands, &BTreeMap::new(), &[])
             .iter()
             .all(|row| !row.can_rename)
     );
@@ -212,7 +212,7 @@ fn tree_rows_carry_errors_on_their_own_path_and_blocks_hold_children() {
     let commands = sample();
     let mut errors = BTreeMap::new();
     errors.insert(vec![1, 0], "Bad line".to_string());
-    let rows = tree_commands(&commands, &errors);
+    let rows = tree_commands(&commands, &errors, &[]);
     assert_eq!(rows.len(), 3);
     assert!(rows[1].is_branch);
     assert_eq!(rows[1].children.len(), 2);
