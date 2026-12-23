@@ -129,6 +129,12 @@ Status for every feature is `Not started`. Live status is in [progress-tracker.m
 - Why: G2.
 - Checks: every panel opens its help page; bundled files keep their licence notices.
 
+### F15 Updates and feedback (P7)
+- What: the app checks for a new version (at start, can be turned off, and from a menu), downloads it and offers Restart. A feedback form opens a filled email.
+- How: GitHub releases, a download signed with our key; the user's own mail app sends the feedback.
+- Why: owner's request.
+- Checks: a download that fails the signature check is not installed; nothing is sent without the user's action.
+
 ### F14 Phone remote (v2, P8)
 - What, how and limits: [mobile.md](mobile.md).
 
@@ -167,7 +173,7 @@ Open questions live in [progress-tracker.md](progress-tracker.md) (Q1 and on). O
 | R3 GMAT does not build natively on Apple Silicon | Medium | High | Spike A first; NASA ships a Mac package named x64 only |
 | R4 Source-built engine differs from NASA's results | Medium | High | Parity suite with a stock baseline |
 | R5 Agent reports wrong results as right | Medium | High | Outcome checks, engine numbers only, evaluation suite |
-| R6 Models differ in agent quality | High | Medium | Gate G3 on the default model, report the others (Q7) |
+| R6 Models differ in agent quality | High | Medium | Gate G3 on OpenRouter and DeepSeek models, report the others |
 | R7 Script or prompt content makes the agent do harm | Medium | High | Permission modes and checks in [security.md](security.md) |
 | R8 GPUI and GPUI Kit are young and change | Medium | Medium | Pin versions, keep our own component layer |
 | R9 Parts NASA does not publish must be rebuilt, with no stock reference on this Mac | Certain | High | Open solvers, our own plugin, checks on constraints and published results |

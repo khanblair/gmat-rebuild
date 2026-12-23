@@ -1,6 +1,6 @@
 # Project overview
 
-Status: planning. No code exists yet. `gmat-rebuild` is a working name (Q1 in [progress-tracker.md](progress-tracker.md)).
+Status: being built. The product is named Periapsis (owner, 2026-12-23); the repository and some folders still use `gmat-rebuild` (P7-12).
 
 ## What it is
 
@@ -16,7 +16,7 @@ All four are measured at the v1.0 release. There is no fixed date.
 | --- | --- | --- | --- |
 | G1 | Same results as GMAT | Every script in the parity set (samples and tutorials that stock GMAT R2026a runs on the reference Mac, an Apple M3) runs in the app, with each compared value inside its tolerance. Tolerances are set in P0 | Parity test suite |
 | G2 | Easy for newcomers | 3 of 3 people new to GMAT finish the Simple Orbit Transfer tutorial in under 15 minutes (tester count proposed) | Timed sessions |
-| G3 | Agent finishes tutorials | From a plain request and with no manual fix, the agent builds and solves 11 of the 12 tutorials (GMAT Users Guide chapters 5 to 16) on the default model. Chapter 9 uses the private VF13ad solver and joins when a stand-in matches NASA's printed result | Scripted agent evaluation |
+| G3 | Agent finishes tutorials | From a plain request and with no manual fix, the agent builds and solves 11 of the 12 tutorials (GMAT Users Guide chapters 5 to 16) on an OpenRouter and a DeepSeek model. Chapter 9 uses the private VF13ad solver and joins when a stand-in matches NASA's printed result | Scripted agent evaluation |
 | G4 | Always responsive | While a mission runs, at most 1 frame in 100 is longer than 25 ms (a missed 60 Hz refresh), our drawing code takes at most 8 ms at the 99th percentile, and input is never blocked for more than 100 ms (for "60 frames per second, never freezes") | Frame timing log |
 
 ## Audience
@@ -36,7 +36,7 @@ All four are measured at the v1.0 release. There is no fixed date.
 5. **Familiar and clean.** GMAT users recognize the layout.
 6. **User in control.** Approvals, diffs, undo and an audit log.
 7. **Never freeze.** The interface does not wait on the engine or the network.
-8. **Local first.** Nothing leaves the Mac except requests to the AI provider the user picked.
+8. **Local first.** Nothing leaves the Mac except requests to the AI provider the user picked, the update check and feedback the user sends.
 
 ## Core concepts
 
@@ -49,7 +49,7 @@ All four are measured at the v1.0 release. There is no fixed date.
 | Run | One execution of a mission, with its own record |
 | Outcome | The verdict on a run: `succeeded`, `not-converged`, `load-error`, `run-error`, `timed-out`, `cancelled` |
 | Action | One typed operation of the app, such as `run.start`. Not a GMAT command |
-| Permission mode | `read-only`, `ask` or `auto` ([security.md](security.md)) |
+| Permission mode | `plan`, `read-only`, `ask`, `auto` or `bypass` ([security.md](security.md)) |
 
 Models in scope: Claude (default `claude-opus-5-6`), OpenAI, OpenRouter, DeepSeek and Gemini.
 
@@ -89,6 +89,9 @@ Changing one is a flagged event: log it in the tracker and fix every doc that as
 | Scope | All GMAT features and the agent in v1; phone and tweaks in v2 | Owner's choice |
 | Phone (v2) | Expo app on the same Wi-Fi | Owner's usual stack |
 | Parts NASA does not publish | Use open code where it exists, else build our own that matches NASA's script interface | Owner's choice |
+| GMAT data | Not shipped; the app uses the user's own GMAT R2026a | Owner's choice: the data files' licences are not confirmed |
+| Signing | Releases are unsigned | No Apple Developer ID |
+| Updates | Automatic and manual update check against GitHub releases, verified with our own key | Owner's choice |
 
 ## Doc map and reading order
 

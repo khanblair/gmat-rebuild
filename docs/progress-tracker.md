@@ -19,7 +19,7 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 ## Current phase
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
-Paused by the owner on 2026-12-23 about 17:45 EAT; next is `.agents/tasks/P2-03-view-fixes.md`. Workers: Codex is back; `agy` Claude models return 2026-12-29 13:15. At most 5 sessions; one build or test at a time (owner).
+Resumed by the owner on 2026-12-23 with every open question answered ([owner-questions.md](owner-questions.md)); new tasks are in [build-plan.md](build-plan.md). At most 5 sessions; one build or test at a time (owner).
 
 ## Phase status
 
@@ -80,19 +80,21 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 
 | Date | Decision | Reason | Docs |
 | --- | --- | --- | --- |
+| 2026-12-23 | Name Periapsis; bypass mode and shell tool; no GMAT data shipped; unsigned releases; updater and feedback in v1; optimal control blocks v1; agent evaluation on OpenRouter and DeepSeek | Owner | owner-questions, build-plan, security.md |
 | 2026-12-23 | Ask tool, thinking effort, allow list, per-action rules and plan mode added; two test keys exempted from the secret scan | Owner | build-plan, security.md, .gitleaksignore |
 
 ## Standing approvals
 
 Given by the owner on 2026-12-22:
 
-- Git: the repository is public under the owner's personal account. Commit, push, open and merge only when the owner says. From 2026-12-23, while the owner is away: commit and push verified progress to the feature branch (no pull request, no merge); questions go to [owner-questions.md](owner-questions.md).
+- Git: the repository is public under the owner's personal account. Commit, push, open and merge only when the owner says. From 2026-12-23, while the owner is away: commit verified progress on the feature branch; push only when v1 is complete and tested, or when the owner says (no pull request, no merge).
 - From SourceForge: `GMAT-src_and_data-R2026a.zip` (322 MB) and `gmat-mac-x64-R2026a-signed.dmg` (455 MB).
 - Rust crates listed in [library-docs.md](library-docs.md) and their dependencies, from crates.io.
 - Homebrew `swig`, `gcc` and `ninja`.
 - `agy` may run `cargo`, `cmake`, `ls`, `cat`, `grep` and `rg` during a task.
 - `cspice.tar.Z` (42 MB, NASA NAIF), `xerces-c-3.2.2.tar.gz` (7 MB, Apache archive) and Rust 1.100.1 through `rustup`.
 - Provider keys: the owner puts them in `.env` (ignored by git), names in `.env.example`.
+- On 2026-12-23: Homebrew `ipopt` and `numpy`; `tree-sitter-cli` 0.27 from crates.io; live provider tests on OpenRouter and DeepSeek up to 2 US dollars in total; the real Keychain test.
 
 ## For the owner to check
 
@@ -104,17 +106,8 @@ Given by the owner on 2026-12-22:
 
 | # | Question | Owner | Date | Status |
 | --- | --- | --- | --- | --- |
-| Q1 | Product name (`gmat-rebuild` is a working name) | Owner | 2026-12-22 | Open |
-| Q3 | Provider layer: `genai` or separate clients | Maintainer | 2026-12-22 | Open, spike D |
-| Q7 | Must G3 pass on every provider, or only the default model (proposed) | Owner | 2026-12-22 | Open |
 | Q8 | What the phone may do (assumed list in [mobile.md](mobile.md)) | Owner | 2026-12-22 | Open, v2 |
-| Q9 | Does the agent get a shell tool in v1 (planned as `external`, always asks) | Owner | 2026-12-22 | Open |
-| Q10 | Security contact address | Owner | 2026-12-22 | Open |
-| Q11 | Minimum macOS version (14.5 proposed) | Maintainer | 2026-12-22 | Open |
 | Q12 | Phone alerts when the app is closed need push services | Owner | 2026-12-22 | Open, v2 |
-| Q15 | Does optimal control block v1.0 if it is not proven when the rest passes | Owner | 2026-12-22 | Open |
-| Q16 | Scope addition P1-13: our own OpenFrames resources so 98 samples load (proposed, planned unless you say otherwise) | Owner | 2026-12-22 | Open |
-| Q17 | Install `tree-sitter-cli` 0.27 from crates.io (build tool only) for editor highlighting | Owner | 2026-12-22 | Open |
 
 Answered questions: [archive/questions.md](archive/questions.md).
 

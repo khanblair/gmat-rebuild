@@ -17,6 +17,7 @@ You lead the build. Workers write the code; you plan, brief, review, verify and 
 
 - `gpt-5.6-luna` and Helium write a task's first version. Findings on it, from your review, a second reviewer or CI, go to the fix model of the same tool (`gpt-6-sol` or Neon), resuming the same session. If that model is out of usage, use the other tool's fix model, then a first-delivery model.
 - A usage or quota error in a run's log means that model is out. Try `agy`'s other models before counting `agy` as out. Record it in the tracker (with the reset time, if the message gives one), give its tasks to the other tool, and switch back after the reset.
+- Never hold or schedule a task for a Codex or agy limit reset: dispatch Haiku at once, and use the tool again for new work after it resets.
 - A task cut off half way leaves its files in place. Add what is already done to the brief, then dispatch the next worker on it.
 - Both tools out: dispatch Haiku subagents on the same briefs. Haiku uses your own Claude usage; if that runs out too, schedule a wake-up for the reset.
 - Claude Code subagents are Haiku only, with the model passed each time: no Sonnet, no Opus, no `fork` (it copies your model). Sonnet runs only through `agy`. No Opus anywhere.

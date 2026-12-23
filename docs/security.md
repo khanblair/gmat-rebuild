@@ -40,6 +40,7 @@ Status: design. Nothing is built. Items marked v2 apply to the phone remote.
 | `read-only` | allowed | refused | refused |
 | `ask` (default) | allowed | asks; can be allowed for the session | asks every time |
 | `auto` | allowed | allowed | asks every time |
+| `bypass` (P1-18) | allowed | allowed | allowed |
 
 `forbidden` is refused in every mode.
 
@@ -49,14 +50,15 @@ Rules:
 - An approval shows the exact action, files and diff, and covers that action only.
 - Nothing read from a file, result or web page can grant permission.
 - The user's own clicks are not gated, but destructive ones ask for confirmation.
-- A shell tool for the agent is `external`. Whether v1 has one is question Q9.
+- A shell tool for the agent is `external` (decided by the owner on 2026-12-23, P1-19).
+- `bypass` asks for nothing, so text that tricks the agent can delete files or send data away. Only the user's own click turns it on, the app remembers it, a warning stays on screen, the audit log is still written and `forbidden` stays refused. No file in a workspace can turn it on.
 
 Session allows, saved rules and plan mode (decided by the owner on 2026-12-23). `app-core` decides them in one place, so the agent and MCP clients get the same answer:
 - The chat lists what was allowed for the session, one entry per caller, and the user can remove each.
 - A saved rule may refuse any action, or make an `edit` action ask or allow. A rule never loosens `external` or `forbidden`, and `read-only` and `plan` ignore rules that loosen.
 - Rules live in `~/Library/Application Support/gmat-rebuild/permission-rules.json`. A file inside the open workspace is not used. A file that is broken, over 16 KiB, a link, or names an unknown or repeated action gives no rules at all, and the app says why.
 - Only the user's own clicks change the mode, the rules or the session allows.
-- Only the user reads or writes `.py` files of the workspace, with `script.read` and `script.edit`. The agent and MCP clients are refused, `results.read` and `results.list` refuse and hide `.py`, a `.py` include is not read by the pre-run check, and a run that would write one is `external`.
+- Only the user reads or writes `.py` files of the workspace, with `script.read` and `script.edit`. The agent and MCP clients are refused, `results.read` and `results.list` refuse and hide `.py`, a `.py` include is not read by the pre-run check, and a run that would write one is `external`. The owner decided on 2026-12-23 that the agent and MCP clients may write `.py` with an approval for every write (P1-20), and may undo the user's edits with an approval each time (P1-21); neither is built.
 - `plan` permits what `read-only` permits. The agent sends a plan with `propose_plan`; approving the shown text moves the mode to `ask`. The plan text grants nothing.
 
 ## Secrets and credential storage
@@ -68,9 +70,9 @@ Session allows, saved rules and plan mode (decided by the owner on 2026-12-23). 
 
 ## Network exposure and remote access
 
-- v1: outbound HTTPS only, to the provider the user picked, or `http` to a loopback address for a local model. A custom base URL shows a warning with the host name.
+- v1: outbound HTTPS only, to the provider the user picked and to GitHub releases for the update check (P7-10), or `http` to a loopback address for a local model. A custom base URL shows a warning with the host name.
 - The provider client follows no redirects, and uses no proxy for a loopback address, so a key stays on the intended host.
-- No inbound connections, telemetry or automatic update check (proposed default). Space weather and Earth orientation data are updated by the user.
+- No inbound connections and no telemetry. The update check runs at start unless the user turns it off, and installs only a download signed with our key. Feedback leaves the Mac only as an email the user sends. Space weather and Earth orientation data are updated by the user.
 - v2: the listener is off by default, encrypted, limited to the local network, and never exposed to the internet by the app.
 
 ## Webhook verification

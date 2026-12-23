@@ -29,6 +29,7 @@ Goal: prove the risky parts and set up checks. Depends on: these documents.
 | P0-03 | Code smell and dead code limits | A seeded 80-line function and an unused function each fail CI |
 | P0-04 | Docs lint and AI slop check on docs, comments and interface text | A seeded em-dash and banned word each fail CI |
 | P0-05 | Secret scan | A seeded fake key fails CI |
+| P0-17 | `scripts/one-at-a-time`, so builds and tests never run at once | A second build waits for the first, tested; `AGENTS.md` names it |
 | P0-16 | Release workflow: a version tag builds the app and publishes it with checksums | A manual dry run produces the files without publishing |
 | P0-06 | Get stock GMAT R2026a, record its CPU type, re-check the parity list | Differences noted in `scope/gmat-parity.md` |
 | P0-07 | Stock baseline of all R2026a samples | Parity set, outputs and counts committed |
@@ -66,6 +67,11 @@ Goal: features F1 to F4 and F10 to F12. Depends on: P0.
 | P1-15 | Thinking effort in the agent chat (default, low, medium, high) and a collapsed thinking row | The choice reaches each provider that supports it and is saved |
 | P1-16 | Session allow list with remove, and saved per-action rules | A rule changes what asks; no rule loosens `external` or `forbidden`, tested |
 | P1-17 | Plan mode: the agent proposes a plan before it changes anything | Nothing changes until the user approves the plan, tested |
+| P1-18 | Bypass mode: nothing asks. Only the user's click turns it on, it is remembered, a warning stays visible | `forbidden` stays refused and every action is logged, tested; no file in a workspace turns it on |
+| P1-19 | Shell tool for the agent | Asks every time except in bypass; refused in `plan` and `read-only`, tested |
+| P1-20 | The agent and MCP clients can write `.py` files | Each write asks and shows the diff, tested |
+| P1-21 | The agent and MCP clients can undo the user's edits after asking | Each such undo asks, tested |
+| P1-22 | Syntax colouring in the script editor | GMAT keywords, types, strings and comments are coloured |
 
 ## P2 to P6
 
@@ -88,11 +94,14 @@ Goal: features F1 to F4 and F10 to F12. Depends on: P0.
 | P3-02 | Designed panels for common types | Panels pass the review checklist in `ui-rules.md` |
 | P3-03 | Resource tree actions | Add, clone, rename, delete, with undo |
 | P3-04 | Help panel and search (F13) | Every panel opens its help page |
+| P3-05 | Setting for field script names (always or on hover); ask before dropping typed, unapplied values | Both covered by window tests |
 | P4-01 | Mission tree | Nested sequences edit and round-trip to script |
 | P4-02 | Command panels for all 38 commands | Each sets its fields and saves |
 | P4-03 | Script sync states | No text is lost without a prompt in any transition |
 | P4-04 | Command summary | Values equal stock GMAT within tolerance |
 | P4-05 | Solver panels and progress | Iterations show live |
+| P4-06 | Mission tree filter categories follow GMAT's groups | Groups match the GMAT source |
+| P4-07 | Add a GMAT function call from the menu | Inputs and outputs are read from the function file and can be edited; the script loads |
 | P5-01 | Estimation and filtering | Tutorials 13 to 16 run |
 | P5-02 | Event location | Contact and eclipse tutorial runs |
 | P5-03 | Python functions and setup checks | Python samples run; a missing install is named |
@@ -102,7 +111,7 @@ Goal: features F1 to F4 and F10 to F12. Depends on: P0.
 | P6-02 | Our optimal control plugin, matching NASA's script interface | The 9 samples load and solve; constraints met; compared with values NASA publishes |
 | P6-03 | Optimal control panels | Same checks as F8 |
 
-If P6 is not proven when the rest of v1 passes, ask the owner whether v1.0 ships without it (Q15).
+v1.0 waits for P6 (owner, 2026-12-23).
 
 ## P7 Release v1.0
 
@@ -111,12 +120,18 @@ Goal: a public release that meets G1 to G4. Depends on: P1 to P6.
 | ID | Task | Done when |
 | --- | --- | --- |
 | P7-01 | Full parity run (G1) | All parity cases pass; exclusions listed with reasons |
-| P7-02 | Agent evaluation (G3) | All in-scope tutorials pass on the default model (11, or 12 once P5-04 passes); other models reported |
+| P7-02 | Agent evaluation (G3) | All in-scope tutorials pass on an OpenRouter and a DeepSeek model (11, or 12 once P5-04 passes); other models reported |
 | P7-03 | Newcomer sessions (G2) | 3 of 3 finish in under 15 minutes |
 | P7-04 | Performance budgets (G4) | Every budget in `architecture.md` met or changed with a reason |
-| P7-05 | Sign and notarize | Fresh Mac opens the app with no warning |
+| P7-05 | Unsigned release with first-open instructions (no Apple Developer ID) | A fresh Mac opens the app by following them |
 | P7-06 | Licences, notices, security checklist | Checklist in `security.md` complete |
 | P7-07 | Public repository and release | Tagged release with checksums |
+| P7-08 | App bundle: app, engine host, engine and plugins, no GMAT data | The bundle runs a mission on a Mac without the source tree |
+| P7-09 | Find the user's GMAT R2026a data, or ask for its folder | A found, chosen, missing and wrong-version install each behave, tested |
+| P7-10 | Update check, automatic (can be turned off) and manual; download, verify our signature, Restart to update | A tampered download is refused; an older app updates itself in a test |
+| P7-11 | Feedback form that opens a filled email | The email carries the app and macOS versions; the address is not in tracked files |
+| P7-12 | Rename the product to Periapsis: app, window, folders, Keychain service | No user-visible `gmat-rebuild` is left; the repository keeps its name |
+| P7-13 | Live provider tests on OpenRouter and DeepSeek | Both pass the tool loop; spend is at most 2 US dollars |
 
 ## v2
 
