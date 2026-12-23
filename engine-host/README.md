@@ -156,6 +156,11 @@ present. OpenFrames and its OVtoOFI adapter are left out because the source
 archive does not contain the OpenFrames dependency. No patch is needed for
 this build.
 
+`scripts/test-plugins` runs one mission each for ExtraPropagators (NASA's
+`Ex_Integrators` sample), SaveCommand and PolyhedronGravity (fixtures in
+`tests/fixtures/plugins`). PolyhedronGravity needs a `CreateForceBody` line and
+the shape file's full path: GMAT does not look beside the mission.
+
 ## Measured result
 
 Measured from a clean `build/` folder on the first dev Mac:

@@ -1,0 +1,34 @@
+% Optional plugin check: a low orbit about an octahedron shaped Moon, so the
+% PolyhedronGravity plugin has to load and compute. GMAT does not look for the
+% shape file beside the mission, so scripts/test-plugins writes its full path
+% in place of @SHAPE_FILE@.
+Create Spacecraft Sat;
+Sat.CoordinateSystem = LunaEq;
+Sat.DisplayStateType = Cartesian;
+Sat.X = 2500;
+Sat.Y = 0;
+Sat.Z = 0;
+Sat.VX = 0;
+Sat.VY = 1.4;
+Sat.VZ = 0;
+
+Create CoordinateSystem LunaEq;
+LunaEq.Origin = Luna;
+LunaEq.Axes = BodyInertial;
+
+Create ForceModel FM;
+FM.CentralBody = Luna;
+FM.PolyhedralBodies = {Luna};
+FM.PolyhedronGravityModel.Luna.CreateForceBody = Luna;
+FM.PolyhedronGravityModel.Luna.ShapeFileName = '@SHAPE_FILE@';
+FM.PolyhedronGravityModel.Luna.BodyDensity = 3340;
+
+Create Propagator Prop;
+Prop.FM = FM;
+
+Create ReportFile Result;
+Result.Filename = 'result.txt';
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedSecs = 600};
+Report Result Sat.ElapsedSecs Sat.LunaEq.X Sat.LunaEq.Y Sat.LunaEq.Z;

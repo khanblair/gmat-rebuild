@@ -1,0 +1,66 @@
+#!/bin/sh
+# Runs one mission for each optional plugin that has no outside runtime
+# (ExtraPropagators, PolyhedronGravity, SaveCommand) on the built engine.
+# Needs a built app-cli (cargo build -p app-cli), engine and engine host.
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cli=${APP_CLI:-$root/target/debug/app-cli}
+host=${GMAT_HOST:-$root/build/engine-host/engine-host}
+engine=${GMAT_ENGINE:-$root/build/engine/gmat}
+fixtures=$root/tests/fixtures/plugins
+
+for needed in "$cli" "$host" "$engine/samples/Ex_Integrators.script"; do
+    if [ ! -e "$needed" ]; then
+        echo "test-plugins: missing $needed" >&2
+        exit 2
+    fi
+done
+
+# The real path: the sandbox rules name files by it.
+work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/gmat-plugins.XXXXXX")" && pwd -P)
+trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work"; exit 1' HUP INT TERM
+
+run() {
+    "$cli" run "$work/$1/$1.script" --workspace "$work/$1" --host "$host" \
+        --engine "$engine" --timeout 600 --json > "$work/$1/result.json" || true
+    if ! grep -q '"outcome": "completed"' "$work/$1/result.json"; then
+        echo "test-plugins: $1 did not complete" >&2
+        cat "$work/$1/result.json" >&2
+        exit 1
+    fi
+}
+
+written() {
+    file=$(find "$work/$1" -type f -name "$2" | head -n 1)
+    if [ -z "$file" ]; then
+        echo "test-plugins: $1 wrote no $2" >&2
+        exit 1
+    fi
+    printf '%s\n' "$file"
+}
+
+mkdir -p "$work/integrators" "$work/save" "$work/polyhedron"
+cp "$engine/samples/Ex_Integrators.script" "$work/integrators/integrators.script"
+cp "$fixtures/save-command.script" "$work/save/save.script"
+cp "$fixtures/octahedron.txt" "$work/polyhedron/"
+sed "s|@SHAPE_FILE@|$work/polyhedron/octahedron.txt|" \
+    "$fixtures/polyhedron-gravity.script" > "$work/polyhedron/polyhedron.script"
+
+run integrators
+echo "ExtraPropagators: passed"
+
+run save
+written save Sat.Spacecraft.data > /dev/null
+echo "SaveCommand: passed"
+
+run polyhedron
+report=$(written polyhedron result.txt)
+# 600 s from x = 2500 km: with no pull x stays 2500, a full sphere gives 2360.
+if ! awk 'NR == 2 { found = ($2 > 2440 && $2 < 2470) } END { exit found ? 0 : 1 }' "$report"; then
+    echo "test-plugins: the polyhedron orbit is not where it should be" >&2
+    cat "$report" >&2
+    exit 1
+fi
+echo "PolyhedronGravity: passed"

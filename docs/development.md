@@ -71,6 +71,7 @@ CI (`.github/workflows/ci.yml`) runs the checks on every pull request and push t
 | Parity run | `sh scripts/parity run --engine <folder> --samples <folder> --out <folder>` |
 | Full stock baseline | On GitHub only, workflow `Stock baseline`: every sample on arm64 twice and x86_64 once |
 | Engine host | `sh scripts/build-engine-host <engine folder>`, then `sh scripts/test-engine-host <engine folder>` (needs a built engine, so not in CI) |
+| Optional plugins | `cargo build -p app-cli`, then `sh scripts/test-plugins` (needs a built engine and host, so not in CI) |
 | Docs, comment and interface text check | `sh scripts/lint-text` |
 
 ## Testing notes

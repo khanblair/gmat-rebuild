@@ -1,0 +1,5 @@
+% Optional plugin check: the Save command of the SaveCommand plugin.
+Create Spacecraft Sat;
+
+BeginMissionSequence;
+Save Sat;
