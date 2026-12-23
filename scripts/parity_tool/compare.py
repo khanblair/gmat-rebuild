@@ -2,6 +2,7 @@ from decimal import Decimal, InvalidOperation
 import json
 
 from .common import NUMBER
+from .tolerance import Tolerances
 
 
 def index_samples(record):
@@ -59,7 +60,8 @@ def comparable_outputs(sample):
         if name in result:
             raise ValueError(f"duplicate output name: {name}")
         result[name] = output["sha256"]
-    return result
+    # Python writes bytecode caches beside a sample's own modules. GMAT does not produce them.
+    return {name: digest for name, digest in result.items() if "__pycache__" not in name.split("/")}
 
 
 def comparable_states(sample):
@@ -72,22 +74,85 @@ def comparable_states(sample):
     return result
 
 
-def compare(first, second):
+def last_rows(sample):
+    return {output["name"]: output["last_row"] for output in sample.get("outputs", []) if "last_row" in output}
+
+
+def states_match(a, b, tolerances):
+    left, right = comparable_states(a), comparable_states(b)
+    if left.keys() != right.keys():
+        return False
+    for name in left:
+        if left[name].keys() != right[name].keys():
+            return False
+        for key, value in left[name].items():
+            if not tolerances.close(tolerances.state_kind(key), value, right[name][key]):
+                return False
+    return True
+
+
+def unnumbered_checksums(sample):
+    # Files with no numeric last row are compared by checksum. GmatLog.txt is covered by status, first error and solver counts.
+    return {name: digest for name, digest in comparable_outputs(sample).items()
+            if name not in last_rows(sample) and name.split("/")[-1] != "GmatLog.txt"}
+
+
+def outputs_match(a, b, tolerances):
+    # Numeric files are judged by their numbers alone: a checksum change with equal numbers is not a difference.
+    if comparable_outputs(a).keys() != comparable_outputs(b).keys():
+        return False
+    if unnumbered_checksums(a) != unnumbered_checksums(b):
+        return False
+    left, right = last_rows(a), last_rows(b)
+    if left.keys() != right.keys():
+        return False
+    for name, row in left.items():
+        if len(row) != len(right[name]):
+            return False
+        for index, value in enumerate(row):
+            if not tolerances.close(tolerances.output_kind(name, index), value, right[name][index]):
+                return False
+    return True
+
+
+def changed_fields(a, b, tolerances):
+    if tolerances is None:
+        changes = [field for field in ("status", "solver_runs") if a.get(field) != b.get(field)]
+        if comparable_states(a) != comparable_states(b):
+            changes.append("final_state")
+        if comparable_outputs(a) != comparable_outputs(b):
+            changes.append("outputs")
+        return changes
+    changes = [field for field in ("status", "solver_runs", "first_error") if a.get(field) != b.get(field)]
+    if not states_match(a, b, tolerances):
+        changes.append("final_state")
+    if not outputs_match(a, b, tolerances):
+        changes.append("outputs")
+    return changes
+
+
+def exact_numbers(a, b):
+    return comparable_states(a) == comparable_states(b) and last_rows(a) == last_rows(b)
+
+
+def compare(first, second, tolerance_file=None):
+    tolerances = Tolerances(tolerance_file) if tolerance_file else None
     left = index_samples(json.loads(first.read_text()))
     right = index_samples(json.loads(second.read_text()))
-    count = 0
+    if tolerances is not None:
+        tolerances.check_samples(set(left) | set(right))
+    count = passed = 0
     for path in sorted(set(left) | set(right)):
         if path not in left or path not in right:
             print(f"{path}: missing sample")
             count += 1
             continue
         a, b = left[path], right[path]
-        changes = [field for field in ("status", "solver_runs") if a.get(field) != b.get(field)]
-        if comparable_states(a) != comparable_states(b):
-            changes.append("final_state")
-        if comparable_outputs(a) != comparable_outputs(b):
-            changes.append("outputs")
+        view = tolerances.for_sample(path) if tolerances is not None else None
+        changes = changed_fields(a, b, view)
         if not changes:
+            if tolerances is not None and not exact_numbers(a, b):
+                passed += 1
             continue
         absolute, relative, missing = numeric_difference(a, b)
         detail = f"max_abs={absolute}; max_rel={relative}"
@@ -97,6 +162,8 @@ def compare(first, second):
         count += 1
     if count:
         print(f"Total: {count} samples differ out of {len(set(left) | set(right))}")
-        return 1
-    print(f"No differences found in {len(left)} samples")
-    return 0
+    else:
+        print(f"No differences found in {len(left)} samples")
+    if tolerances is not None:
+        print(f"Passed only by tolerance: {passed} samples")
+    return 1 if count else 0

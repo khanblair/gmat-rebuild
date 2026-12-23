@@ -1,0 +1,253 @@
+{
+  "format": 1,
+  "rule": "Two values are equal when abs(a - b) <= max(abs_tol, rel_tol * max(|a|, |b|)). The rel_tol of a sample listed in samples replaces the type rel_tol for that sample only (the larger of the two is used). Values are compared as decimals. Non-numeric values, values of unknown type, and non-finite values (nan, inf) are compared exactly. A samples entry is refused above rel_tol 1e-3.",
+  "measured_on": "tests/parity/baseline/arm64-1.json against x86_64-1.json, the 148 samples that do not differ in numbers between the two arm64 passes. Needed relative tolerance per sample is the largest relative difference over values that differ by more than the type's absolute floor. 130 samples fit the default, 9 need a samples entry (rel_tol from 1e-7 to 1e-3), 9 are findings above 1e-3.",
+  "parity_state": {
+    "file": "ParityState.txt",
+    "period": 7
+  },
+  "types": {
+    "epoch": {
+      "fields": [
+        "A1ModJulian"
+      ],
+      "parity_columns": [
+        0
+      ],
+      "abs_tol": 0,
+      "rel_tol": 1e-11,
+      "measured": {
+        "max_rel_default_band": 9.71e-12,
+        "samples_in_default_band": 130
+      },
+      "reason": "Epoch is about 3e4 days, so a relative tolerance is used. Default covers every sample whose needed relative tolerance is at most 1e-7 (largest such value 9.7e-12). Samples above that are in the samples section."
+    },
+    "position": {
+      "fields": [
+        "EarthMJ2000Eq.X",
+        "EarthMJ2000Eq.Y",
+        "EarthMJ2000Eq.Z"
+      ],
+      "parity_columns": [
+        1,
+        2,
+        3
+      ],
+      "abs_tol": 1e-10,
+      "rel_tol": 6e-08,
+      "measured": {
+        "max_rel_default_band": 5.13e-08,
+        "samples_in_default_band": 130
+      },
+      "reason": "Position in km. Default covers samples up to 1e-7 relative (largest such value 5.1e-8). Values near zero (under 1e-6 km) differ by at most 6.5e-11 km, which the absolute floor covers."
+    },
+    "velocity": {
+      "fields": [
+        "EarthMJ2000Eq.VX",
+        "EarthMJ2000Eq.VY",
+        "EarthMJ2000Eq.VZ"
+      ],
+      "parity_columns": [
+        4,
+        5,
+        6
+      ],
+      "abs_tol": 1e-11,
+      "rel_tol": 9e-08,
+      "measured": {
+        "max_rel_default_band": 8.68e-08,
+        "samples_in_default_band": 130
+      },
+      "reason": "Velocity in km/s. Default covers samples up to 1e-7 relative (largest such value 8.7e-8). Values near zero differ by at most 6.9e-12 km/s."
+    },
+    "mass": {
+      "fields": [],
+      "parity_columns": [],
+      "abs_tol": 0,
+      "rel_tol": 0,
+      "measured": {
+        "max_rel": null,
+        "max_abs_small": null,
+        "compared_values": 0,
+        "worst": null
+      },
+      "reason": "No mass value in the baseline: final state holds only epoch and position or velocity, and report last rows are unnamed. Compared exactly until a sample measures it."
+    },
+    "angle": {
+      "fields": [],
+      "parity_columns": [],
+      "abs_tol": 0,
+      "rel_tol": 0,
+      "measured": {
+        "max_rel": null,
+        "max_abs_small": null,
+        "compared_values": 0,
+        "worst": null
+      },
+      "reason": "No angle value in the baseline, as for mass. Compared exactly until measured."
+    },
+    "dimensionless": {
+      "fields": [],
+      "parity_columns": [],
+      "abs_tol": 0,
+      "rel_tol": 0,
+      "measured": {
+        "max_rel": null,
+        "max_abs_small": null,
+        "compared_values": 0,
+        "worst": null
+      },
+      "reason": "No dimensionless value in the baseline, as for mass. Compared exactly until measured."
+    },
+    "other": {
+      "other_outputs": true,
+      "abs_tol": 1e-15,
+      "rel_tol": 4e-08,
+      "measured": {
+        "max_rel_default_band": 3.39e-08,
+        "samples_in_default_band": 130
+      },
+      "reason": "Other report numbers: every last row value of an output that is not ParityState.txt. Their type is not recorded, so one tolerance covers them. Default covers samples up to 1e-7 relative (largest such value 3.4e-8)."
+    }
+  },
+  "not_repeatable": {
+    "Navigation/Ex_Estimate_BRTSTracking.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Estimate_NPlateSRP_AreaCoefficient.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Estimate_RangeRangeRate.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Estimate_TDRSAndUser.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Estimate_TDRSOneWayReturnDoppler.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Estimate_TDRSUserTracking.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Estimate_ThrustAngles.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_MultiSpacecraft_Simultaneous_BatchEstimation.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Second_Level_Data_Editing.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Simulate_and_Process_GpsPosVec_data.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Ex_Simulate_and_Process_Range_and_RangeRate_data.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Navigation/Simulate_DSN_Range_then_Estimate_CartesianState_and_Cr.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "NeedOpenFramesInterface/Ex_OFI_RealTimeMOC.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)",
+    "Tut_Inter_Spacecraft_Tracking.script": "arm64 pass 1 and arm64 pass 2 differ in numbers (estimation or simulation with unseeded noise, per the baseline README)"
+  },
+  "findings": {
+    "Ex_LEOStationKeeping.script": "Final state differs between x86_64 and arm64 by up to 265 km (relative 0.15) in position and 0.39 in velocity. The two arm64 passes agree (only GmatLog text differs), so this is a real architecture divergence, not noise.",
+    "Ex_L2Design.script": "Solver status differs: x86_64 differential corrector converged 4 of 4 runs, arm64 converged 0 of 4 (4 not converged). Final state differs by up to 9.66e+05 km in position, 0.954 km/s in velocity, 25.6 days in epoch. Real divergence, not folded into a tolerance.",
+    "Ex_GMATFunction_TargetInsideFunction.script": "Final state differs by up to 95.8 km (relative 0.059) in position and 0.10 km/s in velocity; report values differ by up to relative 1.0. Far outside the bulk spread (about 1e-4 at most).",
+    "Ex_GivenEpochGoToTheMoon.script": "Final state differs by up to 6.5e+03 km (relative 0.038) in position, 0.015 km/s in velocity, 0.087 days in epoch. Far outside the bulk spread.",
+    "NeedOpenFramesInterface/Ex_OFI_GivenEpochGoToTheMoon.script": "Same divergence as Ex_GivenEpochGoToTheMoon (up to 8.0e+03 km, relative 0.045, in position; 0.108 days in epoch). Far outside the bulk spread.",
+    "Navigation/Ex_Simulate_And_Estimate_OEMPropagator.script": "Position differs by up to relative 3.5e-3 and velocity by up to relative 4.0e-3, about 10 times the largest bulk value. Far outside the bulk spread.",
+    "Ex_TargetFiniteBurn_CenterPeriapsisDuration.script": "Report value differs by up to relative 1.5e-3, above the 1e-3 other-report tolerance and above every other bulk sample. Possibly a targeter path difference; needs a look.",
+    "Navigation/Ex_Estimate_SPADSRPScaleFactor.script": "Estimation report values near zero change sign between architectures (relative difference up to 1.5, absolute up to 0.011). Estimation result is not stable across architectures.",
+    "Tut_Orbit_Estimation_using_DSN_Range_and_Doppler_Data.script": "Estimation_Error.report value differs by relative 0.015 (absolute 0.018 on 4.75). Estimation result is not stable across architectures."
+  },
+  "samples": {
+    "Ex_LCROSSTrajectory.script": {
+      "rel_tol": {
+        "velocity": 0.0006,
+        "position": 3e-06
+      },
+      "measured_rel": {
+        "velocity": 0.0005275,
+        "position": 2.215e-06
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only position, velocity for this sample; below the 1e-3 cap."
+    },
+    "Ex_LunarTransfer.script": {
+      "rel_tol": {
+        "velocity": 0.0006,
+        "position": 0.0002,
+        "other": 2e-06
+      },
+      "measured_rel": {
+        "velocity": 0.0005213,
+        "position": 0.0001088,
+        "other": 1.334e-06
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only other, position, velocity for this sample; below the 1e-3 cap."
+    },
+    "Ex_MathInScript.script": {
+      "rel_tol": {
+        "epoch": 3e-11,
+        "velocity": 0.0004,
+        "position": 0.0003
+      },
+      "measured_rel": {
+        "epoch": 2.082e-11,
+        "velocity": 0.0003366,
+        "position": 0.0002869
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only epoch, position, velocity for this sample; below the 1e-3 cap."
+    },
+    "Ex_TargetFiniteBurn_CenterPeriapsisTA.script": {
+      "rel_tol": {
+        "velocity": 2e-06,
+        "position": 2e-06,
+        "other": 0.001
+      },
+      "measured_rel": {
+        "velocity": 1.498e-06,
+        "position": 1.307e-06,
+        "other": 0.0009068
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only other, position, velocity for this sample; below the 1e-3 cap."
+    },
+    "Ex_Yukon_MarsLaunchWindowAnalysis.script": {
+      "rel_tol": {
+        "epoch": 2e-10,
+        "velocity": 2e-06,
+        "position": 2e-06
+      },
+      "measured_rel": {
+        "epoch": 1.264e-10,
+        "velocity": 1.279e-06,
+        "position": 1.02e-06
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only epoch, position, velocity for this sample; below the 1e-3 cap."
+    },
+    "Navigation/Ex_Estimate_ThrustScaleFactor.script": {
+      "rel_tol": {
+        "position": 0.0002,
+        "other": 2e-06
+      },
+      "measured_rel": {
+        "position": 0.0001251,
+        "other": 1.047e-06
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only other, position for this sample; below the 1e-3 cap."
+    },
+    "NeedOpenFramesInterface/Ex_OFI_LCROSSTrajectory.script": {
+      "rel_tol": {
+        "velocity": 0.0006,
+        "position": 3e-06
+      },
+      "measured_rel": {
+        "velocity": 0.0005275,
+        "position": 2.215e-06
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only position, velocity for this sample; below the 1e-3 cap."
+    },
+    "NeedOpenFramesInterface/Ex_OFI_LunarTransfer.script": {
+      "rel_tol": {
+        "velocity": 0.0006,
+        "position": 0.0002,
+        "other": 2e-06
+      },
+      "measured_rel": {
+        "velocity": 0.0005213,
+        "position": 0.0001088,
+        "other": 1.334e-06
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only other, position, velocity for this sample; below the 1e-3 cap."
+    },
+    "NeedOpenFramesInterface/Ex_OFI_Yukon_MarsLaunchWindowAnalysis.script": {
+      "rel_tol": {
+        "epoch": 2e-10,
+        "velocity": 2e-06,
+        "position": 2e-06
+      },
+      "measured_rel": {
+        "epoch": 1.264e-10,
+        "velocity": 1.279e-06,
+        "position": 1.02e-06
+      },
+      "reason": "Long propagation or targeting run, repeatable on arm64. Widens only epoch, position, velocity for this sample; below the 1e-3 cap."
+    }
+  }
+}

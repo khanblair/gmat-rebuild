@@ -23,6 +23,7 @@ def main():
     compare_parser = commands.add_parser("compare")
     compare_parser.add_argument("first", type=Path)
     compare_parser.add_argument("second", type=Path)
+    compare_parser.add_argument("--tolerances", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "run":
@@ -30,7 +31,7 @@ def main():
         elif args.command == "record":
             record(args.out, args.to)
         else:
-            return compare(args.first, args.second)
+            return compare(args.first, args.second, args.tolerances)
     except (OSError, ValueError, KeyError) as error:
         print(f"parity: {error}", file=sys.stderr)
         return 2

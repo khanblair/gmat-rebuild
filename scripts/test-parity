@@ -139,4 +139,164 @@ mkdir -p "$test_root/out/completed.script/output"
 echo stale > "$test_root/out/completed.script/output/stale.txt"
 sh "$script_dir/parity" run --engine "$test_root/engine" --samples "$test_root/samples" --out "$test_root/out" --only completed.script --jobs 1
 test ! -e "$test_root/out/completed.script/output/stale.txt"
+python3 -I - "$test_root" <<'PY'
+import copy
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+first = json.loads((root / "first.json").read_text())
+LIMIT = {"abs_tol": 0, "rel_tol": 1e-9, "reason": "test fixture"}
+EXACT = {"abs_tol": 0, "rel_tol": 0, "reason": "test fixture"}
+COORDS = ["EarthMJ2000Eq." + axis for axis in ("X", "Y", "Z")]
+VELOCITY = ["EarthMJ2000Eq." + axis for axis in ("VX", "VY", "VZ")]
+tolerance = {
+    "format": 1,
+    "rule": "test fixture",
+    "parity_state": {"file": "ParityState.txt", "period": 7},
+    "types": {
+        "epoch": dict(LIMIT, fields=["A1ModJulian"], parity_columns=[0]),
+        "position": dict(LIMIT, fields=COORDS, parity_columns=[1, 2, 3]),
+        "velocity": dict(LIMIT, fields=VELOCITY, parity_columns=[4, 5, 6]),
+        "mass": dict(EXACT),
+        "angle": dict(EXACT),
+        "dimensionless": dict(EXACT),
+        "other": dict(LIMIT, other_outputs=True),
+    },
+}
+
+
+def completed(record):
+    return next(item for item in record["samples"] if item["path"] == "completed.script")
+
+
+def variant(edit):
+    record = copy.deepcopy(first)
+    edit(completed(record))
+    return record
+
+
+def set_value(key, value):
+    def edit(item):
+        for state in item["final_state"]:
+            if key in state["values"]:
+                state["values"][key] = value
+    return edit
+
+
+def set_status(item):
+    item["status"] = "run-error"
+
+
+def add_value(value):
+    def edit(item):
+        item["final_state"][0]["values"]["TestSC.Foo"] = value
+    return edit
+
+
+broken_rel = copy.deepcopy(tolerance)
+broken_rel["types"]["position"]["rel_tol"] = -1
+files = {
+    "changed_within.json": variant(set_value("TestSC.EarthMJ2000Eq.X", "2.0000000001")),
+    "changed_outside.json": variant(set_value("TestSC.EarthMJ2000Eq.X", "2.001")),
+    "changed_status.json": variant(set_status),
+    "unknown_a.json": variant(add_value("1")),
+    "unknown_b.json": variant(add_value("1.0000000001")),
+}
+for name, record in files.items():
+    (root / name).write_text(json.dumps(record))
+(root / "tolerances.json").write_text(json.dumps(tolerance))
+(root / "tolerances_negative.json").write_text(json.dumps(broken_rel))
+(root / "tolerances_broken.json").write_text("{")
+entry = {"rel_tol": {"position": 1e-6}, "measured_rel": {"position": 5e-7}, "reason": "test fixture"}
+velocity_entry = {"rel_tol": {"velocity": 1e-6}, "measured_rel": {"velocity": 5e-7}, "reason": "test fixture"}
+speed_entry = {"rel_tol": {"speed": 1e-6}, "measured_rel": {"speed": 5e-7}, "reason": "test fixture"}
+(root / "tolerances_sample.json").write_text(json.dumps(dict(tolerance, samples={"completed.script": entry})))
+(root / "tolerances_unknown_sample.json").write_text(json.dumps(dict(tolerance, samples={"nope.script": entry})))
+(root / "tolerances_wide_sample.json").write_text(json.dumps(dict(tolerance, samples={"completed.script": dict(entry, rel_tol={"position": 0.01})})))
+(root / "tolerances_velocity_sample.json").write_text(json.dumps(dict(tolerance, samples={"completed.script": velocity_entry})))
+(root / "tolerances_speed_sample.json").write_text(json.dumps(dict(tolerance, samples={"completed.script": speed_entry})))
+PY
+tolerance_compare() {
+  want=$1
+  shift
+  set +e
+  sh "$script_dir/parity" compare "$@" > "$test_root/tolerance.log" 2>&1
+  code=$?
+  set -e
+  if [ "$code" != "$want" ]; then
+    cat "$test_root/tolerance.log"
+    echo "parity compare exited $code, wanted $want" >&2
+    exit 1
+  fi
+}
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_within.json"
+tolerance_compare 0 "$test_root/first.json" "$test_root/changed_within.json" --tolerances "$test_root/tolerances.json"
+grep -q 'Passed only by tolerance: 1 samples' "$test_root/tolerance.log"
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_outside.json" --tolerances "$test_root/tolerances.json"
+grep -q 'completed.script: final_state' "$test_root/tolerance.log"
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_status.json" --tolerances "$test_root/tolerances.json"
+grep -q 'completed.script: status' "$test_root/tolerance.log"
+tolerance_compare 1 "$test_root/unknown_a.json" "$test_root/unknown_b.json" --tolerances "$test_root/tolerances.json"
+grep -q 'completed.script: final_state' "$test_root/tolerance.log"
+tolerance_compare 2 "$test_root/first.json" "$test_root/first.json" --tolerances "$test_root/tolerances_broken.json"
+grep -q '^parity: ' "$test_root/tolerance.log"
+tolerance_compare 2 "$test_root/first.json" "$test_root/first.json" --tolerances "$test_root/tolerances_negative.json"
+grep -q '^parity: ' "$test_root/tolerance.log"
+tolerance_compare 2 "$test_root/first.json" "$test_root/first.json" --tolerances "$test_root/tolerances_unknown_sample.json"
+grep -q '^parity: .*nope.script' "$test_root/tolerance.log"
+tolerance_compare 2 "$test_root/first.json" "$test_root/first.json" --tolerances "$test_root/tolerances_wide_sample.json"
+grep -q '^parity: ' "$test_root/tolerance.log"
+# Both samples move by 5e-7 relative in position; only completed.script has a sample entry.
+python3 -I - "$test_root" <<'PY'
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+record = json.loads((root / "first.json").read_text())
+for item in record["samples"]:
+    if item["path"] in ("completed.script", "multi.script"):
+        for state in item["final_state"]:
+            if "TestSC.EarthMJ2000Eq.X" in state["values"]:
+                state["values"]["TestSC.EarthMJ2000Eq.X"] = "2.000001"
+            if "SatA.EarthMJ2000Eq.X" in state["values"]:
+                state["values"]["SatA.EarthMJ2000Eq.X"] = "2.000001"
+(root / "changed_mid.json").write_text(json.dumps(record))
+PY
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_mid.json" --tolerances "$test_root/tolerances.json"
+grep -q 'completed.script: final_state' "$test_root/tolerance.log"
+grep -q 'multi.script: final_state' "$test_root/tolerance.log"
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_mid.json" --tolerances "$test_root/tolerances_sample.json"
+grep -q 'multi.script: final_state' "$test_root/tolerance.log"
+! grep -q 'completed.script:' "$test_root/tolerance.log"
+grep -q 'Passed only by tolerance: 1 samples' "$test_root/tolerance.log"
+tolerance_compare 1 "$test_root/first.json" "$test_root/changed_mid.json" --tolerances "$test_root/tolerances_velocity_sample.json"
+grep -q 'completed.script: final_state' "$test_root/tolerance.log"
+tolerance_compare 2 "$test_root/first.json" "$test_root/first.json" --tolerances "$test_root/tolerances_speed_sample.json"
+grep -q '^parity: ' "$test_root/tolerance.log"
+python3 -I - "$test_root" <<'PY'
+import copy
+import json
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+first = json.loads((root / "first.json").read_text())
+
+
+def with_outputs(report_sha, gmat_sha):
+    record = copy.deepcopy(first)
+    item = next(entry for entry in record["samples"] if entry["path"] == "completed.script")
+    item["outputs"].append({"name": "completed.script/output/report.txt", "sha256": report_sha, "size": 1})
+    item["outputs"].append({"name": "completed.script/output/GmatLog.txt", "sha256": gmat_sha, "size": 1})
+    return record
+
+
+(root / "out_a.json").write_text(json.dumps(with_outputs("a", "a")))
+(root / "out_b.json").write_text(json.dumps(with_outputs("b", "a")))
+(root / "out_c.json").write_text(json.dumps(with_outputs("a", "b")))
+PY
+tolerance_compare 1 "$test_root/out_a.json" "$test_root/out_b.json" --tolerances "$test_root/tolerances.json"
+grep -q 'completed.script: outputs' "$test_root/tolerance.log"
+tolerance_compare 0 "$test_root/out_a.json" "$test_root/out_c.json" --tolerances "$test_root/tolerances.json"
+grep -q 'No differences found' "$test_root/tolerance.log"
 echo 'parity offline test passed'
