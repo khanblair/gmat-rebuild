@@ -51,7 +51,7 @@ pub(crate) struct MissionBook {
 impl MissionBook {
     /// Creates the tree and the panel, and routes their events to the window.
     pub(crate) fn new(window: &mut Window, cx: &mut Context<MainWindow>) -> Self {
-        let tree = cx.new(|cx| MissionTree::new(window, cx));
+        let tree = cx.new(|cx| MissionTree::new(window, cx).without_controls());
         let panel = cx.new(|cx| CommandPanel::new(window, cx));
         let tree_sub = cx.subscribe_in(
             &tree,

@@ -1,23 +1,33 @@
-//! The sidebar outline: four foldable sections in one column (Resources, Mission sequence, Output,
-//! Files). A section is as tall as its content needs. When the open sections do not all fit, they
-//! share the height and each scrolls on its own. Folding state lives in `OutlineState`.
+//! The sidebar outline: one search box, then four foldable sections in one column (Resources,
+//! Mission sequence, Output, Files). A section is as tall as its content needs. When the open
+//! sections do not all fit, they share the height and each scrolls on its own. Folding state and
+//! the search text live in `OutlineState`.
 
 use gpui_kit::{
-    AnyElement, App, Context, FocusHandle, FontWeight, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement,
+    StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
-    component::{ActiveTheme as _, Icon, h_flex, v_flex},
+    component::{
+        ActiveTheme as _, Icon, h_flex,
+        input::{InputEvent, InputState},
+        v_flex,
+    },
     div,
     prelude::FluentBuilder as _,
     px,
 };
 use ui::components::{
-    ADD_LIST_HEIGHT, ADD_LIST_MIN_HEIGHT, mission_append_button, resource_add_button,
+    ADD_LIST_HEIGHT, ADD_LIST_MIN_HEIGHT, mission_append_button, mission_filter_button,
+    resource_add_button,
 };
 use ui::tokens::{CONTROL_HEIGHT, ROW_HEIGHT, SPACE_2, TYPE_LABEL_SIZE};
 
 use crate::mission_book::render_mission_body;
-use crate::panels::workspace_files_panel::{open_folder_button, render_files_body};
+use crate::panels::outline_search::search_box;
+use crate::panels::workspace_files_panel::{
+    matching_file_count, open_folder_button, render_files_body,
+};
 use crate::resource_book::render_resources_body;
 use crate::shell::MainWindow;
 
@@ -33,7 +43,7 @@ pub(crate) enum Section {
 impl Section {
     const COUNT: usize = 4;
 
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         match self {
             Self::Resources => 0,
             Self::Mission => 1,
@@ -62,28 +72,64 @@ impl Section {
     }
 }
 
-/// Which sections are open, and the focus handle of each header.
+/// Which sections are open, the focus handle of each header, and the one search box.
 pub(crate) struct OutlineState {
     /// Files starts folded; the others start open.
     open: [bool; Section::COUNT],
     headers: [FocusHandle; Section::COUNT],
+    /// The search box above the sections. Its text filters every section.
+    pub(crate) search: Entity<InputState>,
+    /// The search text, as the box last reported it. Blank shows everything.
+    pub(crate) query: String,
+    _search_sub: Subscription,
 }
 
 impl OutlineState {
-    pub(crate) fn new(cx: &App) -> Self {
+    pub(crate) fn new(window: &mut Window, cx: &mut Context<MainWindow>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let search_sub = cx.subscribe_in(
+            &search,
+            window,
+            |this: &mut MainWindow, entity, event: &InputEvent, _, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let text = entity.read(cx).value().to_string();
+                    this.set_outline_query(text, cx);
+                }
+            },
+        );
         Self {
             open: [true, true, true, false],
             headers: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+            search,
+            query: String::new(),
+            _search_sub: search_sub,
         }
     }
 
-    pub(crate) fn is_open(&self, section: Section) -> bool {
-        self.open[section.index()]
+    /// Whether the section draws its body: it is unfolded, or a search is set and it holds a
+    /// match.
+    pub(crate) fn shows_body(&self, section: Section, rows: usize) -> bool {
+        self.open[section.index()] || (rows > 0 && !self.query.trim().is_empty())
     }
 
     /// The focus handle of the section's header. Return or Space on it folds or unfolds the section.
     pub(crate) fn header_focus(&self, section: Section) -> &FocusHandle {
         &self.headers[section.index()]
+    }
+
+    /// The sidebar search text. Blank when nothing is searched.
+    pub(crate) fn query(&self) -> &str {
+        &self.query
+    }
+
+    /// The focus handle of the search box.
+    pub(crate) fn search_focus(&self, cx: &App) -> FocusHandle {
+        self.search.read(cx).focus_handle(cx)
+    }
+
+    /// Whether the keyboard is in the search box.
+    pub(crate) fn search_focused(&self, window: &Window, cx: &App) -> bool {
+        self.search_focus(cx).is_focused(window)
     }
 }
 
@@ -100,10 +146,6 @@ impl MainWindow {
 const HEADER: f32 = CONTROL_HEIGHT;
 /// Rows a section always has room for, so its controls and some rows stay in view.
 const MIN_ROWS: usize = 3;
-/// Height of the Resources tree's search above its rows, with the gap below it.
-const RESOURCE_CHROME: f32 = CONTROL_HEIGHT + SPACE_2;
-/// Height of the Mission tree's search and category filters above its rows, with the gaps.
-const MISSION_CHROME: f32 = 2.0 * CONTROL_HEIGHT + 2.0 * SPACE_2;
 
 /// One section as the outline lays it out.
 struct Part<'a> {
@@ -114,7 +156,8 @@ struct Part<'a> {
     trailing: Vec<AnyElement>,
     /// Rows the body holds now.
     rows: usize,
-    /// Height the body needs above its rows.
+    /// Height the body needs above its rows. The trees draw no search of their own here, so only
+    /// Files, with its status line, needs any.
     chrome: f32,
     /// The body's type list for adding is open.
     adding: bool,
@@ -132,16 +175,13 @@ fn section_bounds(part: &Part<'_>) -> (f32, f32) {
     }
 }
 
-/// Rows held by each section: Resources, Mission, Output, Files.
-fn section_rows(view: &MainWindow, cx: &App) -> [usize; Section::COUNT] {
+/// Rows each section shows now, after the search: Resources, Mission, Output, Files.
+pub(crate) fn section_rows(view: &MainWindow, cx: &App) -> [usize; Section::COUNT] {
     [
-        view.resource_book.tree.read(cx).rendered_row_count(),
-        view.mission_book.tree.read(cx).rendered_row_count(),
+        view.resource_book.tree.read(cx).rows().len(),
+        view.mission_book.tree.read(cx).rows().len(),
         view.output_tree().read(cx).rows().len(),
-        view.workspace
-            .listing
-            .as_ref()
-            .map_or(0, |listing| listing.files.len()),
+        matching_file_count(view),
     ]
 }
 
@@ -220,7 +260,7 @@ fn section_element(
     body: impl FnOnce() -> AnyElement,
     cx: &Context<MainWindow>,
 ) -> AnyElement {
-    let open = state.is_open(part.section);
+    let open = state.shows_body(part.section, part.rows);
     let (basis, min) = section_bounds(&part);
     let root = v_flex()
         .id(format!("{}-section", part.section.key()))
@@ -238,6 +278,26 @@ fn section_element(
         .when(open, |this| {
             this.child(div().flex_1().min_h_0().overflow_hidden().child(body()))
         })
+        .into_any_element()
+}
+
+/// The body of a section, or a short "No matches" line when a search is set and the section has
+/// no row to show.
+fn section_body(
+    query: &str,
+    rows: usize,
+    body: impl FnOnce() -> AnyElement,
+    cx: &App,
+) -> AnyElement {
+    if query.trim().is_empty() || rows > 0 {
+        return body();
+    }
+    div()
+        .px_2()
+        .py_1()
+        .text_sm()
+        .text_color(cx.theme().muted_foreground)
+        .child("No matches")
         .into_any_element()
 }
 
@@ -266,26 +326,131 @@ fn resources_part<'a>(
         focus: Some(&view.resource_book.section_focus),
         trailing,
         rows,
-        chrome: RESOURCE_CHROME,
+        chrome: 0.0,
         adding: view.resource_book.tree.read(cx).is_adding(),
     }
 }
 
-/// The Mission sequence part. Its header holds the "+" that appends a command.
+/// The Mission sequence part. Its header holds the filter menu for categories, then the "+" that
+/// appends a command.
 fn mission_part<'a>(view: &'a MainWindow, rows: usize, cx: &App) -> Part<'a> {
     Part {
         section: Section::Mission,
         focus: Some(&view.mission_book.section_focus),
-        trailing: vec![mission_append_button(&view.mission_book.tree, cx).into_any_element()],
+        trailing: vec![
+            mission_filter_button(&view.mission_book.tree, cx).into_any_element(),
+            mission_append_button(&view.mission_book.tree, cx).into_any_element(),
+        ],
         rows,
-        chrome: MISSION_CHROME,
+        chrome: 0.0,
         adding: view.mission_book.tree.read(cx).adding().is_some(),
     }
 }
+/// The Resources section: its body is the notice and the tree, or a "No matches" line.
+fn resources_section(
+    view: &MainWindow,
+    state: &OutlineState,
+    close: Option<AnyElement>,
+    rows: usize,
+    cx: &Context<MainWindow>,
+) -> AnyElement {
+    let query = state.query().to_owned();
+    section_element(
+        state,
+        resources_part(view, close, rows, cx),
+        || {
+            section_body(
+                &query,
+                rows,
+                || render_resources_body(view, cx).into_any_element(),
+                cx,
+            )
+        },
+        cx,
+    )
+}
 
-/// Renders the outline: the four sections in one column, which scrolls only when the open
-/// sections do not fit even at their least height. `close` is the compact layout's close button,
-/// drawn in the Resources header.
+/// The Mission sequence section: its body is the notice and the tree, or a "No matches" line.
+fn mission_section(
+    view: &MainWindow,
+    state: &OutlineState,
+    rows: usize,
+    cx: &Context<MainWindow>,
+) -> AnyElement {
+    let query = state.query().to_owned();
+    section_element(
+        state,
+        mission_part(view, rows, cx),
+        || {
+            section_body(
+                &query,
+                rows,
+                || render_mission_body(view, cx).into_any_element(),
+                cx,
+            )
+        },
+        cx,
+    )
+}
+
+/// The Output section: its body is the run tree, or a "No matches" line.
+fn output_section(
+    view: &MainWindow,
+    state: &OutlineState,
+    rows: usize,
+    cx: &Context<MainWindow>,
+) -> AnyElement {
+    let query = state.query().to_owned();
+    let output = Part {
+        section: Section::Output,
+        focus: Some(&view.part_focus.output),
+        trailing: Vec::new(),
+        rows,
+        chrome: 0.0,
+        adding: false,
+    };
+    section_element(
+        state,
+        output,
+        || section_body(&query, rows, || render_output_body(view), cx),
+        cx,
+    )
+}
+
+/// The Files section, folded at first: its body is the file list, or a "No matches" line.
+fn files_section(
+    view: &MainWindow,
+    state: &OutlineState,
+    rows: usize,
+    cx: &Context<MainWindow>,
+) -> AnyElement {
+    let query = state.query().to_owned();
+    let files = Part {
+        section: Section::Files,
+        focus: None,
+        trailing: vec![open_folder_button(view, cx).into_any_element()],
+        rows,
+        chrome: CONTROL_HEIGHT,
+        adding: false,
+    };
+    section_element(
+        state,
+        files,
+        || {
+            section_body(
+                &query,
+                rows,
+                || render_files_body(view, cx).into_any_element(),
+                cx,
+            )
+        },
+        cx,
+    )
+}
+
+/// Renders the outline: the search box, then the four sections in one column, which scrolls only
+/// when the open sections do not fit even at their least height. `close` is the compact layout's
+/// close button, drawn in the Resources header.
 pub(crate) fn render_outline(
     view: &MainWindow,
     close: Option<AnyElement>,
@@ -293,52 +458,15 @@ pub(crate) fn render_outline(
 ) -> impl IntoElement {
     let rows = section_rows(view, cx);
     let state = &view.part_focus.outline;
-    let resources = resources_part(view, close, rows[0], cx);
-    let mission = mission_part(view, rows[1], cx);
-    let output = Part {
-        section: Section::Output,
-        focus: Some(&view.part_focus.output),
-        trailing: Vec::new(),
-        rows: rows[2],
-        chrome: 0.0,
-        adding: false,
-    };
-    let files = Part {
-        section: Section::Files,
-        focus: None,
-        trailing: vec![open_folder_button(view, cx).into_any_element()],
-        rows: rows[3],
-        chrome: CONTROL_HEIGHT,
-        adding: false,
-    };
     v_flex()
         .id("outline-scroll")
         .test_support()
         .size_full()
         .min_h_0()
         .overflow_y_scroll()
-        .child(section_element(
-            state,
-            resources,
-            || render_resources_body(view, cx).into_any_element(),
-            cx,
-        ))
-        .child(section_element(
-            state,
-            mission,
-            || render_mission_body(view, cx).into_any_element(),
-            cx,
-        ))
-        .child(section_element(
-            state,
-            output,
-            || render_output_body(view),
-            cx,
-        ))
-        .child(section_element(
-            state,
-            files,
-            || render_files_body(view, cx).into_any_element(),
-            cx,
-        ))
+        .child(search_box(state, cx))
+        .child(resources_section(view, state, close, rows[0], cx))
+        .child(mission_section(view, state, rows[1], cx))
+        .child(output_section(view, state, rows[2], cx))
+        .child(files_section(view, state, rows[3], cx))
 }

@@ -97,6 +97,11 @@ impl MainWindow {
             let panel = self.mission_book.panel.read(cx);
             return Some(help_page_for(panel.command_type()).to_owned());
         }
+        // The sidebar's one search box sits above the sections. Its help is the Resources page, as
+        // the Resources search's was.
+        if self.part_focus.outline.search_focused(window, cx) {
+            return Some("ResourceTree".to_owned());
+        }
         // Each section's root covers its tree, search field and filters.
         if self.mission_book.section_focus.contains_focused(window, cx) {
             return Some("MissionTree".to_owned());

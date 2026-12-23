@@ -208,3 +208,135 @@ fn the_add_list_of_a_short_mission_section_is_not_clipped(cx: &mut TestAppContex
         "the type list has no room for two rows"
     );
 }
+
+fn sidebar_query(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) -> String {
+    cx.update(|_, cx| shell.read(cx).part_focus.outline.query().to_owned())
+}
+
+fn focus_sidebar_search(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) {
+    let search = cx.update(|_, cx| shell.read(cx).part_focus.outline.search_focus(cx));
+    cx.update(|window, cx| search.focus(window, cx));
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn typing_in_the_sidebar_box_filters_every_section_and_escape_clears(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-search");
+    let (shell, cx) = open(cx, &env);
+    focus_sidebar_search(cx, &shell);
+    cx.simulate_input("Propagate");
+    settle(cx);
+    assert_eq!(sidebar_query(cx, &shell), "Propagate");
+    let (resources, commands, output) = cx.update(|_, cx| {
+        let view = shell.read(cx);
+        (
+            view.resource_book.tree.read(cx).query().to_owned(),
+            view.mission_book.tree.read(cx).query().to_owned(),
+            view.output_tree().read(cx).query().to_owned(),
+        )
+    });
+    assert_eq!(resources, "Propagate", "resources did not get the search");
+    assert_eq!(
+        commands, "Propagate",
+        "mission commands did not get the search"
+    );
+    assert_eq!(output, "Propagate", "outputs did not get the search");
+    let files = cx
+        .update(|_, cx| crate::panels::workspace_files_panel::matching_file_count(shell.read(cx)));
+    assert_eq!(files, 0, "a file path without the search text still shows");
+    press_key(cx, "escape");
+    settle(cx);
+    assert_eq!(
+        sidebar_query(cx, &shell),
+        "",
+        "Escape did not clear the search"
+    );
+    let commands = cx.update(|_, cx| shell.read(cx).mission_book.tree.read(cx).query().to_owned());
+    assert_eq!(commands, "", "Escape did not clear the mission commands");
+}
+
+#[gpui_kit::test]
+fn sidebar_draws_no_tree_search_or_filter_row(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-no-tree-controls");
+    let (shell, cx) = open(cx, &env);
+    cx.update(|window, cx| {
+        assert!(
+            window.try_find("outline-search").is_some(),
+            "the sidebar has no search box"
+        );
+        assert!(
+            window.try_find("mission-tree-filter-all").is_none(),
+            "the category filter row is still drawn in the sidebar"
+        );
+        let view = shell.read(cx);
+        assert!(!view.resource_book.tree.read(cx).search_box_shown());
+        assert!(!view.mission_book.tree.read(cx).controls_shown());
+    });
+}
+
+#[gpui_kit::test]
+fn down_from_the_sidebar_box_moves_into_the_first_section_with_a_match(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-search-down");
+    let (shell, cx) = open(cx, &env);
+    focus_sidebar_search(cx, &shell);
+    cx.simulate_input("Propagate");
+    settle(cx);
+    press_key(cx, "down");
+    settle(cx);
+    let mission = cx.update(|_, cx| {
+        shell
+            .read(cx)
+            .mission_book
+            .tree
+            .read(cx)
+            .focus_handle()
+            .clone()
+    });
+    cx.update(|window, _| {
+        assert!(
+            mission.is_focused(window),
+            "Down did not move into the Mission section, the first one with a match"
+        );
+    });
+}
+
+#[gpui_kit::test]
+fn mission_header_filter_menu_sets_and_clears_the_category_filter(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-filter-menu");
+    let (shell, cx) = open(cx, &env);
+    let tree = cx.update(|_, cx| shell.read(cx).mission_book.tree.clone());
+    let filter =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| tree.read(cx).filter().map(str::to_owned));
+    assert_eq!(filter(cx), None);
+    click_center(cx, "mission-tree-header-filter");
+    // Down moves onto the first category, after All; Return chooses it.
+    press_key(cx, "down");
+    press_key(cx, "down");
+    press_key(cx, "enter");
+    settle(cx);
+    assert!(filter(cx).is_some(), "the menu did not set a category");
+    click_center(cx, "mission-tree-header-filter");
+    // Down moves onto All, the first item; Return clears the filter.
+    press_key(cx, "down");
+    press_key(cx, "enter");
+    settle(cx);
+    assert_eq!(filter(cx), None, "All did not clear the category filter");
+}
+
+#[gpui_kit::test]
+fn a_search_opens_a_folded_section_that_holds_a_match(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-search-folded");
+    let (shell, cx) = open(cx, &env);
+    let folded = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.try_find("workspace-files-list").is_none())
+    };
+    assert!(folded(cx), "Files starts folded");
+    let name = env.mission_a.file_name().expect("a file name");
+    focus_sidebar_search(cx, &shell);
+    cx.simulate_input(&name.to_string_lossy());
+    settle(cx);
+    assert!(!folded(cx), "the matching file stays hidden");
+    press_key(cx, "escape");
+    settle(cx);
+    assert!(folded(cx), "clearing the search did not fold Files again");
+}

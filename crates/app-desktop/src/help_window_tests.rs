@@ -8,7 +8,7 @@ use gpui_kit::{
     AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
     TestAppContext, VisualTestContext, base::Root, px, size, test::TestWindowExt as _,
 };
-use ui::components::HelpView;
+use ui::components::{HelpView, MissionCommand};
 
 use crate::help_wiring::panel_page_view;
 use crate::{actions, shell::MainWindow};
@@ -129,7 +129,25 @@ fn mission_and_resource_search_fields_open_their_pages(cx: &mut TestAppContext) 
         shell.update(cx, |this, _| this.help.test_dir = Some(folder));
     });
 
-    let mission = cx.update(|_, cx| shell.read(cx).mission_book.tree.read(cx).search_focus(cx));
+    // The mission tree draws its list, the part that takes focus, only when it has a command.
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.mission_book.tree.update(cx, |tree, cx| {
+                let command = MissionCommand::new("Propagate", "Prop", "Physics");
+                tree.set_commands(vec![command], Vec::new(), cx);
+            })
+        })
+    });
+    settle(cx);
+    let mission = cx.update(|_, cx| {
+        shell
+            .read(cx)
+            .mission_book
+            .tree
+            .read(cx)
+            .focus_handle()
+            .clone()
+    });
     focus_part(cx, mission);
     press_key(cx, "f1");
     let (open, view) = help_state(cx, &shell);
@@ -137,7 +155,7 @@ fn mission_and_resource_search_fields_open_their_pages(cx: &mut TestAppContext) 
     assert_eq!(shown_page(&view), Some("MissionTree"));
 
     press_key(cx, "escape");
-    let resource = cx.update(|_, cx| shell.read(cx).resource_book.tree.read(cx).search_focus(cx));
+    let resource = cx.update(|_, cx| shell.read(cx).part_focus.outline.search_focus(cx));
     focus_part(cx, resource);
     press_key(cx, "f1");
     let (open, view) = help_state(cx, &shell);

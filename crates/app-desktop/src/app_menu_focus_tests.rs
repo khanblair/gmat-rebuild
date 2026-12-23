@@ -369,7 +369,7 @@ fn f1_from_the_resource_search_opens_the_resource_tree_page(cx: &mut TestAppCont
     use_help_folder(cx, &shell, &dir);
 
     let target = focus_of(cx, &shell, |shell, cx| {
-        shell.resource_book.tree.read(cx).search_focus(cx)
+        shell.part_focus.outline.search_focus(cx)
     });
     assert_eq!(f1_from(cx, &shell, target).as_deref(), Some("ResourceTree"));
     let _ = fs::remove_dir_all(&dir);
@@ -381,9 +381,10 @@ fn f1_from_the_mission_search_opens_the_mission_tree_page(cx: &mut TestAppContex
     let env = LiveEnv::new("menu-f1-mission-search");
     let (shell, cx) = open_mission(cx, &env);
     use_help_folder(cx, &shell, &dir);
+    give_mission_tree_a_command(cx, &shell);
 
     let target = focus_of(cx, &shell, |shell, cx| {
-        shell.mission_book.tree.read(cx).search_focus(cx)
+        shell.mission_book.tree.read(cx).focus_handle().clone()
     });
     assert_eq!(f1_from(cx, &shell, target).as_deref(), Some("MissionTree"));
     let _ = fs::remove_dir_all(&dir);

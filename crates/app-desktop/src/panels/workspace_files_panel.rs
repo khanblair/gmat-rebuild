@@ -108,12 +108,32 @@ fn status_lines(view: &MainWindow, cx: &Context<MainWindow>) -> Vec<gpui_kit::An
     lines
 }
 
-/// Renders the Files section's body: the status lines and one row per listed file. The outline
-/// draws the header and its Folder button.
+/// Whether a listed file path contains the sidebar search text, ignoring case. A blank search
+/// matches every file.
+fn file_matches(rel: &str, query: &str) -> bool {
+    let needle = query.trim().to_lowercase();
+    needle.is_empty() || rel.to_lowercase().contains(&needle)
+}
+
+/// How many listed files the sidebar search keeps.
+pub(crate) fn matching_file_count(view: &MainWindow) -> usize {
+    let query = view.part_focus.outline.query();
+    view.workspace.listing.as_ref().map_or(0, |listing| {
+        listing
+            .files
+            .iter()
+            .filter(|rel| file_matches(rel, query))
+            .count()
+    })
+}
+
+/// Renders the Files section's body: the status lines and one row per listed file that the
+/// sidebar search keeps. The outline draws the header and its Folder button.
 pub(crate) fn render_files_body(
     view: &MainWindow,
     cx: &Context<MainWindow>,
 ) -> impl IntoElement + use<> {
+    let query = view.part_focus.outline.query();
     let rows: Vec<gpui_kit::AnyElement> = view
         .workspace
         .listing
@@ -123,6 +143,7 @@ pub(crate) fn render_files_body(
                 .files
                 .iter()
                 .enumerate()
+                .filter(|(_, rel)| file_matches(rel, query))
                 .map(|(ix, rel)| file_row(rel, ix, cx).into_any_element())
                 .collect()
         })

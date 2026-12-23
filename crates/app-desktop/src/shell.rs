@@ -58,11 +58,11 @@ pub(crate) struct PartFocus {
 }
 
 impl PartFocus {
-    fn new(cx: &Context<MainWindow>) -> Self {
+    fn new(window: &mut Window, cx: &mut Context<MainWindow>) -> Self {
         Self {
             output: cx.focus_handle(),
             plot: cx.focus_handle(),
-            outline: OutlineState::new(cx),
+            outline: OutlineState::new(window, cx),
         }
     }
 }
@@ -169,7 +169,7 @@ impl MainWindow {
             agent_focus: resources.agent_panel.read(cx).panel_focus().clone(),
             messages_focus: cx.focus_handle(),
             output_tree: resources.output_tree,
-            part_focus: PartFocus::new(cx),
+            part_focus: PartFocus::new(window, cx),
             output: resources.output,
             message_list: resources.message_list,
             report_viewer: None,
