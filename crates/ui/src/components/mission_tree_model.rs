@@ -17,6 +17,8 @@ pub struct MissionCommand {
     pub category: String,
     /// The script text of the command. Search looks at it too.
     pub script_text: String,
+    /// Whether this command has a distinct name in its script text.
+    pub can_rename: bool,
     /// The engine's problem with this command, if it has one.
     pub error: Option<String>,
     /// True for the command the run is on now.
@@ -39,6 +41,7 @@ impl MissionCommand {
             name: name.into(),
             category: category.into(),
             script_text: String::new(),
+            can_rename: true,
             error: None,
             running: false,
             is_branch: false,
@@ -122,6 +125,8 @@ pub enum MissionTreeEvent {
     Rename { path: Vec<usize>, new_name: String },
     /// The user confirmed deleting the command at `path`.
     Delete { path: Vec<usize> },
+    /// The user asked to move the command at `path` one place up (`up`) or down among its siblings.
+    Move { path: Vec<usize>, up: bool },
 }
 
 /// Why a command name is refused. The message is shown next to the edit.

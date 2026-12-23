@@ -67,7 +67,9 @@ impl MissionTree {
         let Some(path) = self.selected.clone() else {
             return;
         };
-        let Some(current) = command_at(&self.commands, &path).map(|command| command.name.clone())
+        let Some(current) = command_at(&self.commands, &path)
+            .filter(|command| command.can_rename)
+            .map(|command| command.name.clone())
         else {
             return;
         };
@@ -143,6 +145,18 @@ impl MissionTree {
     }
 
     /// Asks the user to confirm deleting the selected command. Nothing is deleted yet.
+    /// Asks the caller to move the focused command one place up or down. Nothing changes here.
+    pub fn request_move(&mut self, up: bool, cx: &mut Context<Self>) {
+        let Some(path) = self
+            .focused_index
+            .and_then(|index| self.rows.get(index))
+            .map(|row| row.path.clone())
+        else {
+            return;
+        };
+        cx.emit(MissionTreeEvent::Move { path, up });
+    }
+
     pub fn request_delete(&mut self, cx: &mut Context<Self>) {
         if self.rename.is_some() {
             return;

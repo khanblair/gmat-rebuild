@@ -3,6 +3,7 @@
 use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
 use crate::components::agent_model::{ApprovalRequest, ToolCallItem};
+use crate::components::plan_model::PlanRequest;
 use crate::components::question_model::QuestionRequest;
 
 /// Permission mode matching `docs/security.md`.
@@ -12,16 +13,19 @@ pub enum PermissionMode {
     #[default]
     Ask,
     Auto,
+    /// Reads only. The agent proposes a plan, and nothing changes until the user approves it.
+    Plan,
 }
 
 impl PermissionMode {
-    pub const ALL: &'static [Self] = &[Self::ReadOnly, Self::Ask, Self::Auto];
+    pub const ALL: &'static [Self] = &[Self::ReadOnly, Self::Ask, Self::Auto, Self::Plan];
 
     pub fn index(self) -> usize {
         match self {
             Self::ReadOnly => 0,
             Self::Ask => 1,
             Self::Auto => 2,
+            Self::Plan => 3,
         }
     }
 
@@ -30,6 +34,7 @@ impl PermissionMode {
             Self::ReadOnly => "read-only",
             Self::Ask => "ask",
             Self::Auto => "auto",
+            Self::Plan => "plan",
         }
     }
 
@@ -38,6 +43,7 @@ impl PermissionMode {
             Self::ReadOnly => "Read-only",
             Self::Ask => "Ask",
             Self::Auto => "Auto",
+            Self::Plan => "Plan",
         }
     }
 
@@ -47,6 +53,9 @@ impl PermissionMode {
             Self::ReadOnly => "Allows read actions; refuses edits and external actions.",
             Self::Ask => "Allows reads; asks for edits and external actions.",
             Self::Auto => "Allows reads and edits; asks for external actions.",
+            Self::Plan => {
+                "Allows reads only; the agent proposes a plan and waits for your approval."
+            }
         }
     }
 
@@ -55,6 +64,7 @@ impl PermissionMode {
             Self::ReadOnly => LucideIcon::FileText,
             Self::Ask => LucideIcon::TriangleAlert,
             Self::Auto => LucideIcon::Activity,
+            Self::Plan => LucideIcon::Info,
         }
     }
 
@@ -63,6 +73,7 @@ impl PermissionMode {
             Self::ReadOnly => theme.muted_foreground,
             Self::Ask => theme.primary,
             Self::Auto => theme.warning,
+            Self::Plan => theme.success,
         }
     }
 }
@@ -190,6 +201,8 @@ pub enum ConversationItem {
     Approval(ApprovalRequest),
     /// A question card. Its status says whether it still takes answers.
     Question(QuestionRequest),
+    /// A plan card. Its status says whether it still takes an answer.
+    Plan(PlanRequest),
     EndLine {
         kind: TurnEnd,
         detail: Option<String>,
@@ -217,7 +230,7 @@ mod tests {
     #[test]
     fn permission_mode_defaults_to_ask_with_unique_labels_and_descriptions() {
         assert_eq!(PermissionMode::default(), PermissionMode::Ask);
-        assert_eq!(PermissionMode::ALL.len(), 3);
+        assert_eq!(PermissionMode::ALL.len(), 4);
 
         for (ix, mode) in PermissionMode::ALL.iter().enumerate() {
             assert_eq!(mode.index(), ix);

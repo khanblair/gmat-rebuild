@@ -30,6 +30,11 @@ impl MissionTree {
         }
         let key = event.keystroke.key.as_str();
         let current = self.focused_index.unwrap_or(0);
+        if event.keystroke.modifiers.alt && matches!(key, "up" | "down") {
+            self.request_move(key == "up", cx);
+            cx.stop_propagation();
+            return;
+        }
         match key {
             "down" => {
                 let next = if self.focused_index.is_some() {

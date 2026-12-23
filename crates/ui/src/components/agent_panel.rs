@@ -30,18 +30,27 @@ use crate::{
             render_conversation_row, render_empty_state, render_turn_state_bar,
         },
         mode_menu::ModeMenu,
+        permission_rule_list::PermissionRuleRow,
         question_card::QuestionCard,
+        session_allowance_list::render_session_allowance_list,
+        session_allowance_model::SessionAllowanceRow,
         thinking_effort::ThinkingEffort,
         thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
     },
     tokens::TYPE_DENSE_SIZE,
 };
 
+mod permissions;
+
 /// Conversation view with virtualized tail-following list, header `ModeMenu`, and composer.
 pub struct AgentPanel {
     mode_menu: Entity<ModeMenu>,
     thinking_menu: Entity<ThinkingMenu>,
     turn_state: AgentTurnState,
+    allowances: Vec<SessionAllowanceRow>,
+    rules_problem: Option<String>,
+    rule_rows: Vec<PermissionRuleRow>,
+    rules_open: bool,
     pub(super) rows: Vec<AgentConversationRow>,
     pub(super) entry_views: Vec<AgentEntryView>,
     pub(super) scroller_state: Entity<MessageScrollerState>,
@@ -98,6 +107,10 @@ impl AgentPanel {
             mode_menu,
             thinking_menu,
             turn_state: AgentTurnState::Idle,
+            allowances: Vec::new(),
+            rules_problem: None,
+            rule_rows: Vec::new(),
+            rules_open: false,
             rows: Vec::new(),
             entry_views: Vec::new(),
             scroller_state,
@@ -420,6 +433,23 @@ impl Render for AgentPanel {
         );
         let state_bar = render_turn_state_bar(self.turn_state, &theme);
         let body = self.render_body(cx);
+        let weak = cx.entity().downgrade();
+        let remove: crate::components::RemoveAllowance = Rc::new(move |key, _, cx| {
+            let _ = weak.update(cx, |_, cx| {
+                cx.emit(AgentPanelEvent::RemoveSessionAllowance { key })
+            });
+        });
+        let allowances = (!self.allowances.is_empty()).then(|| {
+            render_session_allowance_list(&self.allowances, remove, &theme).into_any_element()
+        });
+        let rules_problem = self.rules_problem.as_ref().map(|message| {
+            div()
+                .px_2()
+                .py_1()
+                .text_color(theme.danger)
+                .child(message.clone())
+        });
+        let rules = self.render_rules(&theme, cx);
         let composer = self.render_composer(&theme, cx);
 
         v_flex()
@@ -443,6 +473,9 @@ impl Render for AgentPanel {
                     .overflow_hidden()
                     .child(body),
             )
+            .children(allowances)
+            .children(rules_problem)
+            .child(rules)
             .child(composer)
     }
 }

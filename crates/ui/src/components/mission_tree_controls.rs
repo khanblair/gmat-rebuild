@@ -195,7 +195,12 @@ impl MissionTree {
             "Rename",
             "Rename the selected command",
             Look::Ghost,
-            has_target,
+            has_target
+                && self
+                    .selected
+                    .as_ref()
+                    .and_then(|path| super::mission_tree_model::command_at(&self.commands, path))
+                    .is_some_and(|command| command.can_rename),
         );
         rename.icon = Some(LucideIcon::Pencil);
         let rename = self.control(rename, cx, |this, window, cx| this.start_rename(window, cx));

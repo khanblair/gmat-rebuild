@@ -92,6 +92,14 @@ impl CommandPanel {
         cx.notify();
     }
 
+    /// Empties the panel. No command is selected, so the panel shows its waiting text.
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.command = CommandForm::new("Command", "");
+        self.form = ResourceForm::loading("", "");
+        self.inputs.clear();
+        cx.notify();
+    }
+
     /// Restores the original statement without emitting an event.
     pub fn revert(&mut self, cx: &mut Context<Self>) {
         self.command.revert();

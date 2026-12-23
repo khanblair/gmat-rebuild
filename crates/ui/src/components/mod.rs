@@ -33,6 +33,9 @@ mod output_rows;
 mod output_tree;
 mod panel_header;
 mod panel_placeholder;
+mod permission_rule_list;
+mod plan_card;
+mod plan_model;
 mod provider_settings;
 mod provider_settings_model;
 mod provider_settings_rows;
@@ -62,6 +65,8 @@ mod script_editor;
 mod script_editor_model;
 #[cfg(test)]
 mod script_editor_model_tests;
+mod session_allowance_list;
+mod session_allowance_model;
 mod thinking_effort;
 mod thinking_menu;
 mod thinking_row;
@@ -112,6 +117,9 @@ pub use output_model::{
 pub use output_tree::OutputTree;
 pub use panel_header::panel_header;
 pub use panel_placeholder::panel_placeholder;
+pub use permission_rule_list::{ChangeRule, PermissionRuleRow, render_permission_rules};
+pub use plan_card::PlanCard;
+pub use plan_model::{PlanCardEvent, PlanRequest, PlanStatus};
 pub use provider_settings::ProviderSettings;
 pub use provider_settings_model::{
     ProviderEntry, ProviderKind, ProviderSettingsEvent, ProviderSettingsState, ProviderStatus,
@@ -160,6 +168,10 @@ pub use script_editor::{
 pub use script_editor_model::{
     CompletionSource, DiagnosticList, DiagnosticSeverity, ScriptDiagnostic, ScriptSyncState,
     TextEdit, change_indent, find_next, line_offset, line_start, replace_all, toggle_comment,
+};
+pub use session_allowance_list::{RemoveAllowance, render_session_allowance_list};
+pub use session_allowance_model::{
+    SessionAllowanceRow, session_allowance_row, session_allowance_rows,
 };
 pub use thinking_effort::ThinkingEffort;
 pub use thinking_menu::{ThinkingMenu, ThinkingMenuEvent};

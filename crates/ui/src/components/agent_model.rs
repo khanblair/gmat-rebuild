@@ -1,12 +1,9 @@
 //! Plain data models for agent tool call rows and approval cards.
-
-use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
-
 use crate::components::{
     agent_conversation_model::PermissionMode,
     safe_text::{MAX_DIFF_BYTES, MAX_DIFF_LINE_BYTES, MAX_FIELD_BYTES},
 };
-
+use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 /// Risk class matching `docs/security.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RiskClass {
@@ -63,7 +60,6 @@ impl RiskClass {
         !matches!(self, Self::Forbidden)
     }
 }
-
 /// Execution state for one tool call row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolCallState {
@@ -101,7 +97,6 @@ impl ToolCallState {
         }
     }
 }
-
 /// Diff payload attached to a tool call row or approval request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DiffContent {
@@ -109,7 +104,6 @@ pub enum DiffContent {
     Text { before: String, after: String },
     Unavailable { reason: String },
 }
-
 /// Plain data describing one tool call row in the agent panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolCallItem {
@@ -317,7 +311,6 @@ pub enum ApprovalCardEvent {
         decision: ApprovalDecision,
     },
 }
-
 /// Event emitted by the agent panel for child interactions, input actions, and mode changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentPanelEvent {
@@ -333,12 +326,24 @@ pub enum AgentPanelEvent {
         id: String,
         answer: crate::components::question_model::QuestionAnswer,
     },
+    /// The user approved a plan card (`approved`), or chose to keep planning on it.
+    PlanAnswered {
+        id: String,
+        approved: bool,
+    },
     SendMessage {
         text: String,
     },
     StopTurn,
     ModeChanged {
         mode: PermissionMode,
+    },
+    RemoveSessionAllowance {
+        key: &'static str,
+    },
+    RuleChanged {
+        action: String,
+        rule: Option<&'static str>,
     },
     /// The user picked a thinking effort. It applies from the next turn.
     ThinkingEffortChanged {

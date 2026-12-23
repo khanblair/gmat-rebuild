@@ -23,6 +23,7 @@ use crate::{
         mode_menu::ModeMenu,
         panel_header::panel_header,
         panel_placeholder::panel_placeholder,
+        plan_card::PlanCard,
         question_card::QuestionCard,
         question_model::QuestionRequest,
         safe_text::{EscapedText, escape_visible_text, wrap_text_columns},
@@ -166,6 +167,8 @@ pub enum AgentConversationRow {
     Thinking(Entity<ThinkingRow>),
     ToolCall(Entity<ToolCallRow>),
     Approval(Entity<ApprovalCard>),
+    /// A plan card, built when its row is added.
+    Plan(Entity<PlanCard>),
     /// The card is built on the first render after the rows change, since it needs a window.
     Question {
         request: QuestionRequest,
@@ -448,6 +451,7 @@ pub(crate) fn render_conversation_row(
         AgentConversationRow::Thinking(entity) => entity.clone().into_any_element(),
         AgentConversationRow::ToolCall(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Approval(entity) => entity.clone().into_any_element(),
+        AgentConversationRow::Plan(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Question {
             card: Some(entity), ..
         } => entity.clone().into_any_element(),
