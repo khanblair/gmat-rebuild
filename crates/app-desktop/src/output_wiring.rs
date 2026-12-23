@@ -207,7 +207,6 @@ impl MainWindow {
             let viewer = cx.new(|cx| ReportViewer::new(state, window, cx));
             self.report_viewer = Some(viewer);
         }
-        self.active_tab = WorkTab::Report;
-        cx.notify();
+        self.set_active_tab(WorkTab::Report, cx);
     }
 }

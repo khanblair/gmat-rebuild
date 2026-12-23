@@ -299,6 +299,11 @@ impl PlotWorkspace {
             .collect()
     }
 
+    /// True while at least one plot is open.
+    pub(crate) fn has_plots(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
     /// The names of the open plots, in window order.
     pub(crate) fn plot_names(&self) -> Vec<String> {
         self.entries
@@ -337,6 +342,7 @@ impl PlotWorkspace {
         cx: &mut Context<Self>,
     ) {
         self.apply_batch(PlotBatch { summary, points }, cx);
+        cx.notify();
     }
 }
 

@@ -20,7 +20,7 @@ use crate::run_test_support::{FakePlan, ScriptedLauncher, pump_until};
 use crate::shell::MainWindow;
 
 /// The plot the tests open: y = 2x for x = 1 to 4.
-fn ramp_summary() -> PlotSummary {
+pub(crate) fn ramp_summary() -> PlotSummary {
     PlotSummary {
         id: 1,
         name: "Ramp".to_owned(),
@@ -43,7 +43,7 @@ fn ramp_summary() -> PlotSummary {
     }
 }
 
-fn ramp_points() -> Vec<PlotPoint> {
+pub(crate) fn ramp_points() -> Vec<PlotPoint> {
     (1_u64..=4)
         .map(|number| {
             let x = number as f64;

@@ -271,12 +271,12 @@ impl MainWindow {
     /// Refuses a tab change that would hide the text field that has the keyboard. The
     /// script editor and the resource fields live in the Script and Resource tabs.
     fn check_tab_change(&self, target: WorkTab, window: &Window, cx: &App) -> Result<(), String> {
-        let text_tab = matches!(self.active_tab, WorkTab::Script | WorkTab::Resource);
+        let text_tab = matches!(self.active_tab(), WorkTab::Script | WorkTab::Resource);
         // The work area's own handle is not a text field. Only focus on a child of it
         // (the editor or a resource field) counts as typing.
         let work_focus = self.work_focus();
         let inside = work_focus.contains_focused(window, cx) && !work_focus.is_focused(window);
-        if self.active_tab == target || !text_tab || !inside {
+        if self.active_tab() == target || !text_tab || !inside {
             return Ok(());
         }
         Err(
@@ -369,7 +369,7 @@ impl MainWindow {
     }
 
     fn snapshot_facts(&self, cx: &App) -> SnapshotFacts {
-        let open_view = match self.active_tab {
+        let open_view = match self.active_tab() {
             WorkTab::Script => "script",
             WorkTab::Resource => "resource",
             WorkTab::Plot => "plot",
