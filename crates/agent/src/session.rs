@@ -90,6 +90,9 @@ pub enum SessionState {
 pub enum SessionEvent {
     StateChanged(SessionState),
     TextDelta(String),
+    /// Reasoning the model streams. It is for display only: it never enters the history
+    /// and is never sent back to a provider.
+    ReasoningDelta(String),
     /// Sent for every call in a reply, including a call that is skipped
     /// because the session is ending (its result then says it did not run).
     ToolStarted {

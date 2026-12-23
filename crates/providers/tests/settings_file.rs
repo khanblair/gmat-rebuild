@@ -43,6 +43,7 @@ fn provider(id: &str, kind: ProviderKind, base_url: Option<&str>) -> ProviderSet
         kind,
         base_url: base_url.map(str::to_string),
         default_model: "model-a".to_string(),
+        thinking_effort: providers::ThinkingEffort::Default,
     }
 }
 

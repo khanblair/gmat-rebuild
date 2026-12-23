@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GenAiProvider, KeyStore, ProviderConfig, ProviderError, ProviderKind};
+use crate::{GenAiProvider, KeyStore, ProviderConfig, ProviderError, ProviderKind, ThinkingEffort};
 
 /// Persisted provider settings. API keys live in the Keychain, never here.
 ///
@@ -17,6 +17,9 @@ pub struct ProviderSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_url: Option<String>,
     pub default_model: String,
+    /// Saved only when it is not `Default`, so older settings files load unchanged.
+    #[serde(default, skip_serializing_if = "ThinkingEffort::is_default")]
+    pub thinking_effort: ThinkingEffort,
 }
 
 /// Build a [`GenAiProvider`] from saved settings and a [`KeyStore`].
@@ -44,12 +47,13 @@ pub(crate) fn provider_from_key(
     settings: &ProviderSettings,
     api_key: &str,
 ) -> Result<GenAiProvider, ProviderError> {
-    GenAiProvider::new(ProviderConfig {
+    let provider = GenAiProvider::new(ProviderConfig {
         kind: settings.kind,
         model: settings.default_model.clone(),
         api_key: api_key.to_string(),
         base_url: settings.base_url.clone(),
-    })
+    })?;
+    Ok(provider.with_thinking_effort(settings.thinking_effort, &settings.default_model))
 }
 
 /// Check that a custom base URL uses `https`, or `http` on a loopback address.

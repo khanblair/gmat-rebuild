@@ -63,6 +63,7 @@ fn settings_for(id: &str, kind: ProviderKind, base_url: &str) -> ProviderSetting
         kind,
         base_url: Some(base_url.to_string()),
         default_model: "test-model".to_string(),
+        thinking_effort: providers::ThinkingEffort::Default,
     }
 }
 

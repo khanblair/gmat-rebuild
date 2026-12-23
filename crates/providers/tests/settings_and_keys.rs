@@ -31,6 +31,7 @@ fn sample_settings(id: &str, base_url: Option<&str>) -> ProviderSettings {
         kind: ProviderKind::OpenAi,
         base_url: base_url.map(str::to_string),
         default_model: "test-model".to_string(),
+        thinking_effort: providers::ThinkingEffort::Default,
     }
 }
 

@@ -15,7 +15,8 @@ use serde::{Deserialize, Serialize};
 use crate::http_client::build_http_client;
 use crate::{
     EventStream, Message, Provider, ProviderConfig, ProviderData, ProviderError, ProviderKind,
-    Reply, Secret, StreamEvent, TokenUsage, ToolCall, ToolDef, redact_secret, validate_base_url,
+    Reply, Secret, StreamEvent, ThinkingEffort, TokenUsage, ToolCall, ToolDef, redact_secret,
+    requested_effort, validate_base_url,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -23,11 +24,15 @@ struct StoredProviderPayload {
     content: Option<MessageContent>,
     reasoning_content: Option<String>,
     response_id: Option<String>,
+    /// The provider that wrote this reply. Its blocks are not replayed to another provider.
+    #[serde(default)]
+    provider: Option<ProviderKind>,
 }
 
 /// Provider adapter backed by `genai`.
 pub struct GenAiProvider {
     client: Client,
+    kind: ProviderKind,
     model_iden: ModelIden,
     api_key: Secret,
     options: ChatOptions,
@@ -82,10 +87,20 @@ impl GenAiProvider {
 
         Ok(Self {
             client,
+            kind: config.kind,
             model_iden: ModelIden::new(adapter_kind, model_name),
             api_key,
             options,
         })
+    }
+
+    /// Sets the thinking effort for this model. Sends nothing when the provider or model has
+    /// no effort control, or when the choice is `Default`.
+    pub fn with_thinking_effort(mut self, effort: ThinkingEffort, model: &str) -> Self {
+        if let Some(level) = requested_effort(self.kind, model, effort) {
+            self.options = self.options.with_reasoning_effort(level);
+        }
+        self
     }
 }
 
@@ -96,7 +111,7 @@ impl Provider for GenAiProvider {
         tools: &'a [ToolDef],
     ) -> BoxFuture<'a, Result<EventStream<'a>, ProviderError>> {
         Box::pin(async move {
-            let req = build_request(messages, tools)?;
+            let req = build_request(messages, tools, self.kind)?;
             let api_key = self.api_key.clone();
             let resp = self
                 .client
@@ -106,6 +121,7 @@ impl Provider for GenAiProvider {
 
             let state = StreamState {
                 inner: resp.stream,
+                kind: self.kind,
                 api_key,
                 text: String::new(),
                 pending: VecDeque::new(),
@@ -120,6 +136,7 @@ impl Provider for GenAiProvider {
 
 struct StreamState {
     inner: genai::chat::ChatStream,
+    kind: ProviderKind,
     api_key: Secret,
     text: String,
     pending: VecDeque<Result<StreamEvent, ProviderError>>,
@@ -146,7 +163,7 @@ async fn next_event(
             }
             Some(Ok(ChatStreamEvent::End(end))) => {
                 state.finished = true;
-                let event = enqueue_end(&mut state.pending, end, &state.text);
+                let event = enqueue_end(&mut state.pending, end, &state.text, state.kind);
                 return Some((event, state));
             }
             Some(Ok(_)) => continue,
@@ -167,8 +184,9 @@ fn enqueue_end(
     pending: &mut VecDeque<Result<StreamEvent, ProviderError>>,
     end: StreamEnd,
     fallback_text: &str,
+    kind: ProviderKind,
 ) -> Result<StreamEvent, ProviderError> {
-    let reply = reply_from_end(end, fallback_text)?;
+    let reply = reply_from_end(end, fallback_text, kind)?;
     for call in &reply.tool_calls {
         pending.push_back(Ok(StreamEvent::ToolCall(call.clone())));
     }
@@ -197,10 +215,14 @@ fn ensure_trailing_slash(url: &str) -> String {
     }
 }
 
-fn build_request(messages: &[Message], tools: &[ToolDef]) -> Result<ChatRequest, ProviderError> {
+fn build_request(
+    messages: &[Message],
+    tools: &[ToolDef],
+    kind: ProviderKind,
+) -> Result<ChatRequest, ProviderError> {
     let mut chat_messages = Vec::with_capacity(messages.len());
     for msg in messages {
-        chat_messages.push(convert_message(msg)?);
+        chat_messages.push(convert_message(msg, kind)?);
     }
     let mut req = ChatRequest::from_messages(chat_messages);
     if !tools.is_empty() {
@@ -214,7 +236,7 @@ fn build_request(messages: &[Message], tools: &[ToolDef]) -> Result<ChatRequest,
     Ok(req)
 }
 
-fn convert_message(msg: &Message) -> Result<ChatMessage, ProviderError> {
+fn convert_message(msg: &Message, kind: ProviderKind) -> Result<ChatMessage, ProviderError> {
     match msg {
         Message::System(text) => Ok(ChatMessage::system(text.clone())),
         Message::User(text) => Ok(ChatMessage::user(text.clone())),
@@ -223,9 +245,14 @@ fn convert_message(msg: &Message) -> Result<ChatMessage, ProviderError> {
             tool_calls,
             provider_data,
         } => {
-            if let Some(data) = provider_data {
-                let stored: StoredProviderPayload = serde_json::from_value(data.payload.clone())
-                    .map_err(|e| ProviderError::InvalidData(e.to_string()))?;
+            // Blocks from another provider, or from a reply with no provider tag, are dropped.
+            let stored = provider_data
+                .as_ref()
+                .map(|data| serde_json::from_value::<StoredProviderPayload>(data.payload.clone()))
+                .transpose()
+                .map_err(|e| ProviderError::InvalidData(e.to_string()))?
+                .filter(|stored| stored.provider == Some(kind));
+            if let Some(stored) = stored {
                 let content = stored
                     .content
                     .filter(|c| !c.is_empty())
@@ -276,7 +303,11 @@ fn build_assistant_content(text: &str, tool_calls: &[ToolCall]) -> MessageConten
     MessageContent::from_parts(parts)
 }
 
-fn reply_from_end(end: StreamEnd, fallback_text: &str) -> Result<Reply, ProviderError> {
+fn reply_from_end(
+    end: StreamEnd,
+    fallback_text: &str,
+    kind: ProviderKind,
+) -> Result<Reply, ProviderError> {
     let tool_calls = end
         .captured_tool_calls()
         .map(|calls| {
@@ -311,6 +342,7 @@ fn reply_from_end(end: StreamEnd, fallback_text: &str) -> Result<Reply, Provider
             content: end.captured_content,
             reasoning_content: end.captured_reasoning_content,
             response_id: end.captured_response_id,
+            provider: Some(kind),
         };
         let value =
             serde_json::to_value(payload).map_err(|e| ProviderError::InvalidData(e.to_string()))?;
@@ -383,91 +415,5 @@ fn map_error(err: genai::Error, api_key: &str) -> ProviderError {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn map_error_unwraps_web_stream_http_status_and_redacts_key() {
-        let secret = "sk-stream-secret-42";
-        let http_err = genai::Error::HttpError {
-            status: 429.try_into().unwrap(),
-            canonical_reason: "Too Many Requests".to_string(),
-            body: format!("rate limited for {secret}"),
-            headers: Box::default(),
-        };
-        let wrapped = genai::Error::WebStream {
-            model_iden: ModelIden::new(AdapterKind::Anthropic, "mock-model"),
-            cause: http_err.to_string(),
-            error: Box::new(http_err),
-        };
-        let mapped = map_error(wrapped, secret);
-        assert!(matches!(
-            mapped,
-            ProviderError::RateLimited { status: 429, .. }
-        ));
-        let disp = mapped.to_string();
-        assert!(!disp.contains(secret));
-        assert!(disp.contains("[REDACTED]"));
-    }
-
-    #[test]
-    fn token_usage_uses_reported_total_and_fills_missing_parts() {
-        let reported = genai::chat::Usage {
-            prompt_tokens: Some(10),
-            completion_tokens: Some(5),
-            total_tokens: Some(20),
-            ..Default::default()
-        };
-        assert_eq!(
-            token_usage(&reported),
-            Some(TokenUsage {
-                input_tokens: 10,
-                output_tokens: 5,
-                total_tokens: 20,
-            })
-        );
-
-        let no_total = genai::chat::Usage {
-            prompt_tokens: Some(10),
-            completion_tokens: Some(5),
-            ..Default::default()
-        };
-        assert_eq!(token_usage(&no_total).map(|u| u.total_tokens), Some(15));
-    }
-
-    #[test]
-    fn token_usage_is_none_without_counts() {
-        assert_eq!(token_usage(&genai::chat::Usage::default()), None);
-    }
-
-    #[test]
-    fn convert_message_rebuilds_text_and_tool_calls_when_provider_content_is_none() {
-        let payload = serde_json::to_value(StoredProviderPayload {
-            content: None,
-            reasoning_content: Some("thinking step".to_string()),
-            response_id: Some("resp_1".to_string()),
-        })
-        .unwrap();
-        let msg = Message::Assistant {
-            text: "calling tool".to_string(),
-            tool_calls: vec![ToolCall {
-                id: "call_1".to_string(),
-                name: "compute_dv".to_string(),
-                arguments: serde_json::json!({ "alt_km": 400 }),
-            }],
-            provider_data: Some(ProviderData { payload }),
-        };
-
-        let converted = convert_message(&msg).unwrap();
-        assert_eq!(converted.content.first_text(), Some("calling tool"));
-        let calls = converted.content.tool_calls();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].call_id, "call_1");
-        assert_eq!(calls[0].fn_name, "compute_dv");
-        assert_eq!(calls[0].fn_arguments, serde_json::json!({ "alt_km": 400 }));
-        assert_eq!(
-            converted.content.reasoning_contents(),
-            vec!["thinking step"]
-        );
-    }
-}
+#[path = "genai_adapter_tests.rs"]
+mod tests;

@@ -258,11 +258,18 @@ impl Session<'_> {
         while let Some(event) = stream.next().await {
             match event? {
                 StreamEvent::TextDelta(delta) => self.push_delta(delta, partial),
+                StreamEvent::ReasoningDelta(delta) => self.push_reasoning(delta),
                 StreamEvent::Done(reply) => return Ok(reply),
-                StreamEvent::ReasoningDelta(_) | StreamEvent::ToolCall(_) => {}
+                StreamEvent::ToolCall(_) => {}
             }
         }
         Err(ProviderError::IncompleteStream)
+    }
+
+    fn push_reasoning(&self, delta: String) {
+        if !delta.is_empty() {
+            self.emit(SessionEvent::ReasoningDelta(delta));
+        }
     }
 
     fn push_delta(&self, delta: String, partial: &mut String) {

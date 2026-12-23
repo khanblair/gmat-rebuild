@@ -6,6 +6,7 @@ mod connection;
 mod genai_adapter;
 mod http_client;
 mod key_store;
+mod reasoning;
 mod secret;
 mod settings;
 mod settings_file;
@@ -22,6 +23,7 @@ use thiserror::Error;
 pub use connection::{ConnectionTestError, test_connection};
 pub use genai_adapter::GenAiProvider;
 pub use key_store::{KEYCHAIN_SERVICE, KeyStore, KeyStoreError, KeychainKeyStore, MemoryKeyStore};
+pub use reasoning::{EffortSupport, ThinkingEffort, effort_support, requested_effort};
 pub use secret::Secret;
 pub use settings::{ProviderSettings, build_provider, validate_base_url};
 pub use settings_file::{

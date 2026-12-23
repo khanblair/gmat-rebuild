@@ -46,6 +46,7 @@ fn provider(id: &str, model: &str) -> ProviderSettings {
         kind: ProviderKind::OpenAi,
         base_url: None,
         default_model: model.to_string(),
+        thinking_effort: providers::ThinkingEffort::Default,
     }
 }
 
