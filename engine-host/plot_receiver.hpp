@@ -118,6 +118,9 @@ private:
       // Data display: table size from SetDynamicDataTableSize, sent in plot-open.
       std::size_t max_rows = 0;
       std::size_t max_cols = 0;
+      // Orbit view and ground track: body at the origin of the plotted coordinate
+      // system, sent as central_body in plot-open. Empty when the origin is not a body.
+      std::string central_body;
       // Ground track satellites or data display cells that were not sent. Counted
       // apart from `dropped`, which counts points, and reported in plot-end.
       std::size_t dropped_detail = 0;

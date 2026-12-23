@@ -7,12 +7,35 @@
 #include <limits>
 #include <sstream>
 
+#include "CoordinateSystem.hpp"
+#include "SpacePoint.hpp"
 #include "plot_limits.hpp"
 #include "protocol.hpp"
 
 namespace {
 
 constexpr std::size_t kBatchSize = 32;
+
+// Name of the body at the origin of a coordinate system, or "" when the origin is not a
+// celestial body (a barycentre or a spacecraft) or there is no origin.
+std::string celestial_body_name(const CoordinateSystem* system)
+{
+   if (system == nullptr)
+      return "";
+   const SpacePoint* origin = system->GetOrigin();
+   if (origin == nullptr || !origin->IsOfType(Gmat::CELESTIAL_BODY))
+      return "";
+   return origin->GetName();
+}
+
+// The central_body field of plot-open, for the kinds that have one. Empty otherwise.
+std::string central_body_field(const std::string& kind, const std::string& body)
+{
+   const bool has_body = kind == "orbit-view" || kind == "ground-track";
+   if (!has_body || body.empty())
+      return "";
+   return "," + json_value("central_body", body);
+}
 
 }
 
@@ -66,7 +89,7 @@ bool HostPlotReceiver::open(Plot& item)
       payload = "{" + json_value("name", item.name) + "," +
                 json_value("kind", item.kind) + ",\"satellites\":" +
                 std::to_string(item.satellites) + ",\"objects\":" +
-                strings(names) + "}";
+                strings(names) + central_body_field(item.kind, item.central_body) + "}";
    } else if (item.kind == "data-display") {
       payload = "{" + json_value("name", item.name) + "," +
                 json_value("kind", item.kind) + ",\"max_rows\":" +
@@ -78,7 +101,8 @@ bool HostPlotReceiver::open(Plot& item)
                 "\"curves\":" + strings(item.curves) + "," +
                 "\"objects\":" + strings(item.objects) + "," +
                 json_value("x_axis", item.x_axis) + "," +
-                json_value("y_axis", item.y_axis) + "}";
+                json_value("y_axis", item.y_axis) +
+                central_body_field(item.kind, item.central_body) + "}";
    }
    item.opened = send(FrameType::PlotOpen, payload);
    item.transport_failed = !item.opened;
@@ -200,9 +224,12 @@ void HostPlotReceiver::SetGlObject(const std::string& name, const StringArray& n
    plot(name, "orbit-view").objects = names;
 }
 
-void HostPlotReceiver::SetGlCoordSystem(const std::string&, CoordinateSystem*,
-                                        CoordinateSystem*, CoordinateSystem*)
+void HostPlotReceiver::SetGlCoordSystem(const std::string& name, CoordinateSystem*,
+                                        CoordinateSystem* view, CoordinateSystem*)
 {
+   // The points are sent in the view coordinate system, so its origin is the body they
+   // are centred on. Set on every call, so a rerun cannot keep an older body.
+   plot(name, "orbit-view").central_body = celestial_body_name(view);
 }
 
 void HostPlotReceiver::SetGl2dDrawingOption(const std::string&, const std::string&,

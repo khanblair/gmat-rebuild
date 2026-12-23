@@ -2,12 +2,29 @@
 #include <string>
 #include <vector>
 
+#include "Moderator.hpp"
+#include "Subscriber.hpp"
 #include "plot_limits.hpp"
 #include "plot_receiver.hpp"
 #include "protocol.hpp"
 
 // Ground track plots (GMAT GroundTrack resource): one point per update, with
 // longitude and latitude per satellite.
+
+namespace {
+
+// GMAT does not send the central body to the plot receiver. The GroundTrack subscriber
+// keeps it as its CentralBody parameter, so read it from the configured subscriber that
+// has the plot's name. Empty when there is no such GroundTrack.
+std::string ground_track_body(const std::string& name)
+{
+   Subscriber* subscriber = Moderator::Instance()->GetSubscriber(name);
+   if (subscriber == nullptr || !subscriber->IsOfType("GroundTrack"))
+      return "";
+   return subscriber->GetStringParameter("CentralBody");
+}
+
+}
 
 bool HostPlotReceiver::CreateGroundTrackWindow(const std::string& name,
                                                const std::string& old_name,
@@ -16,6 +33,7 @@ bool HostPlotReceiver::CreateGroundTrackWindow(const std::string& name,
 {
    Plot& item = renamed_plot(name, old_name, "ground-track");
    item.objects.clear();
+   item.central_body = ground_track_body(name);
    return true;
 }
 

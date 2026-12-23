@@ -43,7 +43,7 @@ Host frames use JSON payloads unless noted otherwise:
 | 4 | `run-state` | `{ "state": "loading\|running\|paused" }` |
 | 5 | `solver-result` | `{ "name": "DC1", "status": "converged\|not-converged", "source": "engine-status\|engine-object\|message-history" }` |
 | 6 | `end` | `{ "status": "completed\|load-error\|run-error\|stopped", "engine_status": 1, "plot_points_dropped": 0 }` |
-| 7 | `plot-open` | `{ "name": "XYPlot1", "kind": "xy", "curves": ["Sat.Earth.Altitude"], "objects": [], "x_axis": "Sat.A1ModJulian", "y_axis": "Sat.Earth.Altitude" }` |
+| 7 | `plot-open` | `{ "name": "XYPlot1", "kind": "xy", "curves": ["Sat.Earth.Altitude"], "objects": [], "x_axis": "Sat.A1ModJulian", "y_axis": "Sat.Earth.Altitude" }`; orbit-view and ground-track opens may add `"central_body": "Earth"`, see below |
 | 8 | `plot-points` | XY: `{ "name": "XYPlot1", "kind": "xy", "points": [{ "x": 21545.0, "y": [100.0] }] }`; OrbitView: `{ "name": "Orbit", "kind": "orbit-view", "points": [{ "epoch": 21545.0, "object": "Sat", "position": [7000.0, 0.0, 0.0], "velocity": [0.0, 7.5, 0.0] }] }` |
 | 9 | `plot-end` | `{ "name": "XYPlot1", "kind": "xy", "dropped_points": 0 }` |
 | 10 | `check-result` | The pre-run report described below. |
@@ -51,6 +51,8 @@ Host frames use JSON payloads unless noted otherwise:
 | 12 | `summary` | One part of a command summary answer described below. |
 | 13 | `sequence` | One part of a mission sequence answer described below. |
 | 14 | `solver-progress` | One solver iteration or final solver status, described below. |
+
+`central_body` (orbit-view and ground-track plot-open only, optional): the name of the body at the origin of the coordinate system the plotted points are in. For an orbit view it is the origin of the view coordinate system. For a ground track it is the GroundTrack's `CentralBody`. It is absent when the origin is not a body (a barycentre or a spacecraft), and for other kinds. Readers must accept a plot-open without it.
 
 A plot number that is not finite is sent as `null`. The host batches up to 32 points in a `plot-points` frame. XY `y` values are in
 curve order. OrbitView emits one point per object in each callback, with the
