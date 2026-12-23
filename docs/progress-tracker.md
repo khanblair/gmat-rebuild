@@ -19,7 +19,7 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 ## Current phase
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
-Worker limits (EAT): Codex hit its usage limit again 2026-12-23 05:36, resets 10:05, Haiku takes its tasks; `agy` is out, its Claude models return 2026-12-29 13:15. At most 5 sessions at once; only one build or test runs at a time, code may be written in parallel (owner).
+Worker limits (EAT): Codex is back since 2026-12-23 10:05 and takes engine, core and fix tasks; `agy` is out, its Claude models return 2026-12-29 13:15. At most 5 sessions at once; only one build or test runs at a time, code may be written in parallel (owner).
 
 ## Phase status
 
@@ -72,7 +72,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Open: the engine sends no default values, so unset fields show empty; the owner checks the screen |
 | P3-04 | Haiku | Done | `help.search` and a help panel over GMAT's own help pages; the toolbar, F1 and every panel open it. Open: the owner checks the screen |
 | P3-03 | Haiku, lead | Done | The resource tree and panel add, clone, rename and delete through the audited `resource.*` actions with undo, checked against all 191 sample scripts. Open: the owner checks the screen |
-| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 33 types that GMAT loads (solver commands inside their blocks), and a Propagate shows every spacecraft. Solver progress shows above the messages; values carry no units. The agent and MCP clients read command summaries of the last run. Open: command summary panel in the window (P4-04), a `CallGmatFunction` template (A9); the owner checks the screen |
+| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 33 types that GMAT loads (solver commands inside their blocks), and a Propagate shows every spacecraft. Solver progress shows above the messages; values carry no units. The agent, MCP clients and a window panel read command summaries of the last run. Open: a `CallGmatFunction` template (A9); the owner checks the screen |
 
 ## Decisions log
 
@@ -97,7 +97,7 @@ Given by the owner on 2026-12-22:
 ## For the owner to check
 
 - P0-12: look at the 3D view spike (`cargo run --release` in `spikes/gpui-view`). Drag to rotate, scroll to zoom. Throwaway code: only smoothness and feel matter.
-- P1-04, P1-05, P1-06: the main window (`cargo run -p app-desktop -- <mission.script>`, with `GMAT_HOST` and `GMAT_ENGINE` set): look, light and dark, resizing and keyboard use; open, edit, save and run a mission; open a report from Output; the Messages panel, agent panel, mode menu and provider settings. Other panels hold placeholders. Also: the agent question card, solver progress above Messages, ground track and data display plots.
+- P1-04, P1-05, P1-06: the main window (`cargo run -p app-desktop -- <mission.script>`, with `GMAT_HOST` and `GMAT_ENGINE` set): look, light and dark, resizing and keyboard use; open, edit, save and run a mission; open a report from Output; the Messages panel, agent panel, mode menu and provider settings. Other panels hold placeholders. Also: the agent question card, solver progress above Messages, ground track and data display plots; the command summary panel (select a command in the mission tree, press `s` or Summary).
 - P2-05, P3-04: help (toolbar, F1, the panel Help buttons), and ask the agent to open a plot and describe it: panels must not jump or take focus from what you type.
 
 ## Open questions
