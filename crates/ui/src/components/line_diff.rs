@@ -2,7 +2,8 @@
 
 use crate::components::safe_text::escape_visible_text;
 
-/// Maximum combined line count eligible for a minimal diff before falling back.
+/// Maximum combined line count of the changed middle (after the common prefix and suffix
+/// are removed) eligible for a minimal diff before falling back.
 pub const MAX_DIFF_LINES: usize = 4_000;
 
 /// Maximum DP cell count (at 4 bytes per cell, <= 400 KiB) for minimal LCS diff.
@@ -325,10 +326,7 @@ pub fn compute_line_diff(before: &str, after: &str) -> LineDiff {
     let old_lines = split_diff_lines(before, both_crlf);
     let new_lines = split_diff_lines(after, both_crlf);
 
-    if old_lines.len().saturating_add(new_lines.len()) > MAX_DIFF_LINES {
-        return fallback_diff(&old_lines, &new_lines, before, after, both_crlf);
-    }
-
+    // Trim the common prefix and suffix first: only the changed middle needs the bounds.
     let prefix = common_prefix_len(&old_lines, &new_lines);
     let suffix = common_suffix_len(&old_lines, &new_lines, prefix);
     let old_mid_end = old_lines.len() - suffix;
@@ -336,8 +334,9 @@ pub fn compute_line_diff(before: &str, after: &str) -> LineDiff {
     let old_mid = &old_lines[prefix..old_mid_end];
     let new_mid = &new_lines[prefix..new_mid_end];
 
+    let middle_lines = old_mid.len().saturating_add(new_mid.len());
     let cells = old_mid.len().checked_mul(new_mid.len());
-    if cells.is_none_or(|count| count > MAX_LCS_CELLS) {
+    if middle_lines > MAX_DIFF_LINES || cells.is_none_or(|count| count > MAX_LCS_CELLS) {
         return fallback_diff(&old_lines, &new_lines, before, after, both_crlf);
     }
 

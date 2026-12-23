@@ -9,7 +9,7 @@ use app_core::audit::Actor;
 use gpui_kit::{TestAppContext, VisualTestContext};
 
 use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, open_window, settle};
-use crate::script_pane::{PaneState, SaveIntent, ScriptPaneEvent};
+use crate::script_pane::{PaneState, SaveIntent, ScriptPane, ScriptPaneEvent};
 use crate::shell::MainWindow;
 
 const ORIGINAL: &str = "Create Spacecraft Sat;\nBeginMissionSequence;\n";
@@ -50,6 +50,28 @@ fn set_editor_text(cx: &mut VisualTestContext, shell: &gpui_kit::Entity<MainWind
         let pane = shell.read(cx).script_pane.clone();
         let editor = pane.read(cx).editor().clone();
         editor.update(cx, |editor, cx| editor.set_text(text, window, cx));
+    });
+}
+
+/// Reads one value from the pane (the diff panel's state, for example).
+fn pane_value<T>(
+    cx: &mut VisualTestContext,
+    shell: &gpui_kit::Entity<MainWindow>,
+    read: impl FnOnce(&ScriptPane) -> T,
+) -> T {
+    cx.update(|_, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        read(pane.read(cx))
+    })
+}
+
+/// Presses the "Show changes" toggle: opens or closes the panel.
+fn toggle_diff(cx: &mut VisualTestContext, shell: &gpui_kit::Entity<MainWindow>) {
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| {
+            this.script_pane
+                .update(cx, |pane, cx| pane.toggle_diff(window, cx));
+        });
     });
 }
 
@@ -174,4 +196,61 @@ fn sync_and_run_saves_first_then_starts_one_run(cx: &mut TestAppContext) {
 
     wait_until(cx, |_| launcher.launches() == 1);
     assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EDITED);
+}
+
+#[gpui_kit::test]
+fn show_changes_says_so_when_the_editor_matches_the_file(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-diff-same");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    toggle_diff(cx, &shell);
+    assert!(pane_value(cx, &shell, |pane| pane.diff_open()));
+    wait_until(cx, |cx| pane_value(cx, &shell, |pane| pane.diff_ready()));
+    assert!(!pane_value(cx, &shell, |pane| pane.diff_has_view()));
+    let status = pane_value(cx, &shell, |pane| pane.diff_status_text());
+    assert!(status.starts_with("No changes"), "{status}");
+
+    toggle_diff(cx, &shell);
+    assert!(!pane_value(cx, &shell, |pane| pane.diff_open()));
+}
+
+#[gpui_kit::test]
+fn show_changes_shows_a_diff_when_the_editor_differs_from_the_file(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-diff-changed");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    set_editor_text(cx, &shell, EDITED);
+    toggle_diff(cx, &shell);
+    wait_until(cx, |cx| pane_value(cx, &shell, |pane| pane.diff_ready()));
+    assert!(pane_value(cx, &shell, |pane| pane.diff_has_view()));
+    let compared = pane_value(cx, &shell, |pane| pane.diff_compared_text());
+    assert!(compared.contains("saved file"), "{compared}");
+    // The file on disk is not touched by showing changes.
+    assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), ORIGINAL);
+}
+
+#[gpui_kit::test]
+fn show_changes_names_both_texts_when_the_file_changed_on_disk(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("pane-diff-unsync");
+    fs::write(&env.mission_a, ORIGINAL).expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_mission(cx, &env, launcher);
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Ready);
+
+    fs::write(&env.mission_a, EXTERNAL).expect("write external change");
+    set_editor_text(cx, &shell, EDITED);
+    send_event(cx, &shell, ScriptPaneEvent::SaveRequested(SaveIntent::Save));
+    wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Unsynchronized);
+
+    toggle_diff(cx, &shell);
+    wait_until(cx, |cx| pane_value(cx, &shell, |pane| pane.diff_ready()));
+    assert!(pane_value(cx, &shell, |pane| pane.diff_has_view()));
+    let compared = pane_value(cx, &shell, |pane| pane.diff_compared_text());
+    assert!(compared.contains("file on disk"), "{compared}");
 }

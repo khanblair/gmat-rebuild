@@ -76,6 +76,7 @@ pub struct DiffView {
     scroll_row: usize,
     focus_handle: FocusHandle,
     scroll_handle: VirtualListScrollHandle,
+    total_lines: Option<usize>,
 }
 
 impl DiffView {
@@ -101,7 +102,15 @@ impl DiffView {
             scroll_row: 0,
             focus_handle: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
+            total_lines: None,
         }
+    }
+
+    /// Sets the line count shown in the summary, for a diff the caller trimmed before it
+    /// reached the view. `None` shows the number of lines held.
+    pub fn set_total_lines(&mut self, total: Option<usize>, cx: &mut Context<Self>) {
+        self.total_lines = total;
+        cx.notify();
     }
 
     pub fn diff(&self) -> &LineDiff {
@@ -345,7 +354,7 @@ impl Render for DiffView {
             "+{} / -{} lines ({} total)",
             self.diff.added_count,
             self.diff.removed_count,
-            self.diff.lines.len()
+            self.total_lines.unwrap_or(self.diff.lines.len())
         );
         let fallback_notice = self.diff.used_fallback.then(|| {
             render_notice_bar(

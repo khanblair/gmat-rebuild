@@ -87,6 +87,7 @@ impl ScriptPane {
             PaneState::Unsynchronized => {
                 self.changed_disk_text = Some(loaded.text);
                 self.changed_disk_digest = Some(loaded.digest);
+                self.refresh_diff(window, cx);
                 cx.notify();
             }
             PaneState::Empty | PaneState::Loading | PaneState::Failed(_) => {}

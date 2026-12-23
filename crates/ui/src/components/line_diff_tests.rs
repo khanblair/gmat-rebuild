@@ -191,3 +191,40 @@ fn large_pair_uses_fallback_and_keeps_every_line() {
         assert_eq!(line.text, format!("new-{i}"));
     }
 }
+
+#[test]
+fn one_edit_in_a_10000_line_text_is_a_minimal_diff() {
+    let before: String = (1..=10_000).map(|n| format!("Line{n};\n")).collect();
+    let after = before.replacen("Line5000;", "Line5000 = 1;", 1);
+
+    let diff = compute_line_diff(&before, &after);
+    assert!(!diff.used_fallback);
+    assert_eq!(diff.removed_count, 1);
+    assert_eq!(diff.added_count, 1);
+    assert_eq!(diff.lines.len(), 10_001);
+
+    let removed = diff
+        .lines
+        .iter()
+        .find(|line| line.kind == DiffLineKind::Removed)
+        .expect("removed line");
+    assert_eq!(removed.old_line, Some(5000));
+    assert_eq!(removed.text, "Line5000;");
+    let added = diff
+        .lines
+        .iter()
+        .find(|line| line.kind == DiffLineKind::Added)
+        .expect("added line");
+    assert_eq!(added.new_line, Some(5000));
+    assert_eq!(added.text, "Line5000 = 1;");
+}
+
+#[test]
+fn large_changed_middle_still_falls_back() {
+    let before: String = (0..3_000).map(|i| format!("old-{i}\n")).collect();
+    let after: String = (0..3_000).map(|i| format!("new-{i}\n")).collect();
+
+    let diff = compute_line_diff(&before, &after);
+    assert!(diff.used_fallback);
+    assert_eq!(diff.lines.len(), 6_000);
+}

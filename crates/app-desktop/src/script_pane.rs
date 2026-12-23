@@ -13,11 +13,13 @@ use std::sync::Arc;
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement, Render, Styled,
     Subscription, Task, Window,
-    component::{ActiveTheme as _, Sizable as _, button::Button, h_flex, v_flex},
+    component::{ActiveTheme as _, v_flex},
     div,
 };
 use ui::components::{ScriptEditor, ScriptEditorEvent, ScriptSyncState};
 
+mod actions;
+mod diff;
 mod feed;
 mod io;
 mod recovery;
@@ -26,6 +28,7 @@ mod session;
 mod state;
 mod watch;
 
+use diff::DiffPanel;
 use feed::LoadMarks;
 use io::SaveOutcome;
 pub(crate) use io::{LoadedText, read_script};
@@ -100,6 +103,8 @@ pub(crate) struct ScriptPane {
     /// A mission to show, taken on the next render (which has a window to load into).
     pending_open: Option<Option<Source>>,
     marks: LoadMarks,
+    /// The "Show changes" panel.
+    diff: DiffPanel,
     _subs: Vec<Subscription>,
 }
 
@@ -144,6 +149,7 @@ impl ScriptPane {
             watch_task: None,
             pending_open: None,
             marks: LoadMarks::default(),
+            diff: DiffPanel::default(),
             _subs: subs,
         }
     }
@@ -432,6 +438,7 @@ impl ScriptPane {
         self.editor
             .update(cx, |editor, cx| editor.set_sync_state(sync, window, cx));
         self.refresh_marks(cx);
+        self.refresh_diff(window, cx);
     }
 }
 
@@ -455,40 +462,17 @@ impl Render for ScriptPane {
             }
             (None, PaneState::Failed(message)) => message.clone(),
         };
-        let theme = cx.theme();
-        let choice = (self.state == PaneState::Unsynchronized).then(|| {
-            h_flex()
-                .gap_2()
-                .px_2()
-                .child(
-                    Button::new("script-keep-editor")
-                        .small()
-                        .label("Keep editor text")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.keep_editor_text(window, cx);
-                        })),
-                )
-                .child(
-                    Button::new("script-use-file")
-                        .small()
-                        .label("Use file text")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.use_file_text(window, cx);
-                        })),
-                )
-        });
+        let message_line = div()
+            .px_2()
+            .text_sm()
+            .text_color(cx.theme().muted_foreground)
+            .child(message);
         v_flex()
             .size_full()
             .min_h_0()
             .min_w_0()
-            .child(
-                div()
-                    .px_2()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(message),
-            )
-            .children(choice)
-            .child(div().flex_1().min_h_0().child(self.editor.clone()))
+            .child(message_line)
+            .child(self.render_actions(cx))
+            .child(self.render_body(cx))
     }
 }
