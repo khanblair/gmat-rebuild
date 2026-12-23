@@ -12,6 +12,7 @@ use crate::action_results_types::{
     ResultsReadOutput, RunListArgs, RunListOutput, RunSummary,
 };
 use crate::action_run::RunHandles;
+use crate::action_summary::command_summary;
 use crate::action_types::{ActionError, ActionOutput, ParsedArgs};
 use crate::audit::{AuditEvent, AuditResult};
 use crate::permissions::Decision;
@@ -30,6 +31,7 @@ pub(crate) fn read_action(
         ParsedArgs::ResultsList(args) => results_list(handles, &args),
         ParsedArgs::ResultsRead(args) => results_read(handles, &args),
         ParsedArgs::ResultsProgress(args) => results_progress(handles, &args),
+        ParsedArgs::ResultsCommandSummary(args) => command_summary(handles, &args),
         _ => Err(ActionError::InvalidArguments {
             action: "read".to_string(),
             message: "not a run list or results action".to_string(),

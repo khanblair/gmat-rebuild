@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
 
 use super::registry_host::RunControl;
+use super::registry_summary::KeptSlot;
 use crate::run_store::RunStore;
 use crate::runs::RunTracker;
 
@@ -23,6 +24,8 @@ pub(crate) struct LiveRun {
     pub(crate) tracker: Arc<Mutex<RunTracker>>,
     pub(crate) control: Mutex<Option<Arc<dyn RunControl>>>,
     pub(crate) stop_requested: Mutex<bool>,
+    /// The run's start number, from `RegistryInner::begin_run`.
+    pub(crate) started: u64,
 }
 
 /// State shared by a registry and its follow threads.
@@ -37,6 +40,8 @@ pub(crate) struct RegistryInner<L> {
     pub(crate) kept: Mutex<VecDeque<(String, Arc<Mutex<RunTracker>>)>>,
     pub(crate) threads: Mutex<HashMap<String, JoinHandle<()>>>,
     pub(crate) follow_errors: Mutex<HashMap<String, String>>,
+    /// The host of the newest finished run, open for command summaries.
+    pub(crate) kept_host: Mutex<KeptSlot>,
 }
 
 impl<L> RegistryInner<L> {
@@ -56,6 +61,7 @@ impl<L> RegistryInner<L> {
             kept: Mutex::new(VecDeque::new()),
             threads: Mutex::new(HashMap::new()),
             follow_errors: Mutex::new(HashMap::new()),
+            kept_host: Mutex::new(KeptSlot::default()),
         }
     }
 
@@ -89,6 +95,11 @@ impl<L> RegistryInner<L> {
             return;
         };
         self.keep_tracker(id, Arc::clone(&live.tracker));
+        // Kept before the live entry goes, so a reader that sees the run not live finds its host.
+        let control = lock(&live.control).clone();
+        if let Some(control) = control {
+            self.keep_host(id, live.started, control);
+        }
         if lock(&self.live).remove(id).is_some() {
             self.release_slot();
         }
@@ -136,6 +147,9 @@ impl<L> Drop for RegistryOwner<L> {
             mark_drop_stop(live);
             stop_live_control(Some(live));
         }
+        // Before the joins: a kept host holds its event sender, so a follow thread
+        // still reading that channel would not end until the host is gone.
+        self.inner.close_kept_host();
         let threads = std::mem::take(&mut *lock(&self.inner.threads));
         for (_, thread) in threads {
             let _ = thread.join();

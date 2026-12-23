@@ -350,6 +350,7 @@ pub(crate) fn handle_allow(
         | ParsedArgs::ResultsList(_)
         | ParsedArgs::ResultsRead(_)
         | ParsedArgs::ResultsProgress(_)
+        | ParsedArgs::ResultsCommandSummary(_)
         | ParsedArgs::HelpSearch(_) => Err(ActionError::InvalidArguments {
             action: ctx.action.to_string(),
             message: "this action is not handled here".to_string(),
@@ -414,6 +415,9 @@ pub(crate) fn parse_args(def: &'static ActionDef, args: Value) -> Result<ParsedA
         ActionKind::ResultsList => decode_args(def.name, args).map(ParsedArgs::ResultsList),
         ActionKind::ResultsRead => decode_args(def.name, args).map(ParsedArgs::ResultsRead),
         ActionKind::ResultsProgress => decode_args(def.name, args).map(ParsedArgs::ResultsProgress),
+        ActionKind::ResultsCommandSummary => {
+            decode_args(def.name, args).map(ParsedArgs::ResultsCommandSummary)
+        }
         ActionKind::HelpSearch => decode_args(def.name, args).map(ParsedArgs::HelpSearch),
         _ => parse_resource_args(def, args),
     }

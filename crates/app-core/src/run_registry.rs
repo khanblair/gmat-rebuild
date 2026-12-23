@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use engine_client::{LaunchConfig, RunEvent};
+use engine_client::{LaunchConfig, RunEvent, SummaryError};
 use futures::channel::mpsc::Receiver;
 use thiserror::Error;
 
@@ -13,11 +13,14 @@ use crate::run_plots::{PlotPointsRead, RunPlotList};
 use crate::run_progress::RunProgress;
 use crate::run_store::{OUTPUT_DIR, RunInspection, RunStore, RunStoreError, existing_dir, follow};
 use crate::runs::{RunRecord, RunTracker};
+use registry_summary::KEPT_HOST_IDLE;
 
 #[path = "run_registry_host.rs"]
 mod registry_host;
 #[path = "run_registry_state.rs"]
 mod registry_state;
+#[path = "run_registry_summary.rs"]
+mod registry_summary;
 #[cfg(test)]
 #[path = "run_registry_tests.rs"]
 mod run_registry_tests;
@@ -69,6 +72,18 @@ pub enum RunRegistryError {
         id: String,
         #[source]
         source: RunLaunchError,
+    },
+    #[error("run {id} is still running; ask for its command summary after it ends")]
+    SummaryNotReady { id: String },
+    #[error(
+        "the command summary host of run {id} is closed (the app restarted, the idle time passed, or another run started). Run the mission again to get its summary."
+    )]
+    SummaryHostGone { id: String },
+    #[error("could not read the command summary of run {id}: {source}")]
+    Summary {
+        id: String,
+        #[source]
+        source: SummaryError,
     },
 }
 
@@ -157,6 +172,8 @@ where
         };
         slot.consume();
         inner.join_finished_threads();
+        // Only one finished host is kept: a new run closes the previous one.
+        let started = inner.begin_run();
         let prepared = match inner.store.create_from_inspection(&inspection) {
             Ok(prepared) => prepared,
             Err(error) => {
@@ -173,6 +190,7 @@ where
             tracker: Arc::clone(&tracker),
             control: Mutex::new(None),
             stop_requested: Mutex::new(false),
+            started,
         });
         lock(&inner.live).insert(id.clone(), Arc::clone(&live_run));
         let (control, events) =
@@ -199,7 +217,8 @@ where
             prepared.mission_path,
             prepared.output_dir,
             true,
-        );
+        )
+        .with_keep_alive_after_end(KEPT_HOST_IDLE);
         let launched = match self.inner().launcher.launch(config) {
             Ok(launched) => launched,
             Err(source) => {

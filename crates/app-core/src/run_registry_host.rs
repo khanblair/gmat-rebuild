@@ -1,6 +1,9 @@
 //! Launcher and host control types used by the run registry.
 
-use engine_client::{ClientError, LaunchConfig, RunEvent, RunHost};
+use std::time::Duration;
+
+use engine_client::{ClientError, CommandSummaries, LaunchConfig, RunEvent, RunHost, SummaryError};
+use engine_protocol::CommandSummaryRequest;
 use futures::channel::mpsc::Receiver;
 use thiserror::Error;
 
@@ -21,6 +24,18 @@ impl From<ClientError> for RunLaunchError {
 pub trait RunControl: Send + Sync {
     fn start(&self) -> Result<(), RunLaunchError>;
     fn stop(&self) -> Result<(), RunLaunchError>;
+
+    /// Asks the host for the command summaries of its finished run. Only a host kept open
+    /// after `end` answers; the default refuses, so a control without one needs no change.
+    fn command_summaries(
+        &self,
+        _request: &CommandSummaryRequest,
+        _timeout: Duration,
+    ) -> Result<CommandSummaries, SummaryError> {
+        Err(SummaryError::HostFailed {
+            reason: "this run host does not keep command summaries".to_owned(),
+        })
+    }
 }
 
 /// A host handle and its event stream returned by a launcher.
@@ -47,6 +62,14 @@ impl RunControl for EngineRunControl {
 
     fn stop(&self) -> Result<(), RunLaunchError> {
         self.0.stop().map_err(RunLaunchError::from)
+    }
+
+    fn command_summaries(
+        &self,
+        request: &CommandSummaryRequest,
+        timeout: Duration,
+    ) -> Result<CommandSummaries, SummaryError> {
+        self.0.command_summaries(request, timeout)
     }
 }
 

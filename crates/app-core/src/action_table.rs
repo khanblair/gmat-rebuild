@@ -9,6 +9,7 @@ use crate::action_schemas::{
     mission_new_schema, mission_open_schema, script_edit_schema, script_read_schema,
     script_search_schema,
 };
+use crate::action_summary_types::command_summary_schema;
 use crate::action_types::{ActionDef, ActionKind};
 use crate::permissions::RiskClass;
 
@@ -109,6 +110,14 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
         description: "Read one page of a run's solver progress JSON with its outcome.",
         risk: RiskClass::Read,
         schema_fn: results_progress_schema,
+    },
+    ActionDef {
+        kind: ActionKind::ResultsCommandSummary,
+        name: "results.command_summary",
+        tool_name: "results_command_summary",
+        description: "Read one page of the spacecraft state after each command of a finished run, in one coordinate system, with the run's outcome.",
+        risk: RiskClass::Read,
+        schema_fn: command_summary_schema,
     },
     ActionDef {
         kind: ActionKind::HelpSearch,

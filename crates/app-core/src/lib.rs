@@ -22,6 +22,8 @@ mod action_schemas;
 mod action_search;
 mod action_sequence;
 mod action_sequence_types;
+mod action_summary;
+mod action_summary_types;
 mod action_table;
 mod action_types;
 mod action_user_write;

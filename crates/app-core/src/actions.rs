@@ -323,7 +323,8 @@ impl ActionSession {
             ParsedArgs::RunList(_)
             | ParsedArgs::ResultsList(_)
             | ParsedArgs::ResultsRead(_)
-            | ParsedArgs::ResultsProgress(_) => {
+            | ParsedArgs::ResultsProgress(_)
+            | ParsedArgs::ResultsCommandSummary(_) => {
                 drop(state);
                 read_action(&self.runs, parsed)
             }
@@ -477,7 +478,8 @@ impl ActionHandle {
                 ParsedArgs::RunList(_)
                 | ParsedArgs::ResultsList(_)
                 | ParsedArgs::ResultsRead(_)
-                | ParsedArgs::ResultsProgress(_) => {
+                | ParsedArgs::ResultsProgress(_)
+                | ParsedArgs::ResultsCommandSummary(_) => {
                     let output = read_action_audited(state, &self.runs, parsed, &ctx)?;
                     Ok(CallOutcome::Completed { output })
                 }

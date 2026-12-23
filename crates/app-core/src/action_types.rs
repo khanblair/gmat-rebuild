@@ -23,6 +23,7 @@ use crate::action_sequence_types::{
     SequenceInsertArgs, SequenceListArgs, SequenceListOutput, SequenceMoveArgs, SequenceRemoveArgs,
     SequenceSetArgs,
 };
+use crate::action_summary_types::{CommandSummaryArgs, CommandSummaryOutput};
 use crate::action_table::ACTIONS;
 use crate::audit::AuditError;
 use crate::help_library::HelpError;
@@ -70,6 +71,7 @@ pub enum ActionKind {
     ResultsList,
     ResultsRead,
     ResultsProgress,
+    ResultsCommandSummary,
     HelpSearch,
     ResourceList,
     ResourceGet,
@@ -186,6 +188,7 @@ pub(crate) enum ParsedArgs {
     ResultsList(ResultsListArgs),
     ResultsRead(ResultsReadArgs),
     ResultsProgress(ResultsProgressArgs),
+    ResultsCommandSummary(CommandSummaryArgs),
     HelpSearch(HelpSearchArgs),
     ResourceList(ResourceListArgs),
     ResourceGet(ResourceGetArgs),
@@ -228,6 +231,7 @@ impl ParsedArgs {
             | Self::ResultsList(_)
             | Self::ResultsRead(_)
             | Self::ResultsProgress(_)
+            | Self::ResultsCommandSummary(_)
             | Self::HelpSearch(_) => None,
         }
     }
@@ -294,6 +298,7 @@ pub enum ActionOutput {
     ResultsList(ResultsListOutput),
     ResultsRead(ResultsReadOutput),
     ResultsProgress(ResultsProgressOutput),
+    ResultsCommandSummary(CommandSummaryOutput),
     HelpSearch(HelpSearchOutput),
     ResourceList(ResourceListOutput),
     ResourceGet(ResourceGetOutput),
