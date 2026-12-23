@@ -27,6 +27,23 @@ esac
 archive_name="gmat-rebuild-${version}-macos-arm64.tar.gz"
 archive_path="$repo_root/dist/$archive_name"
 
+# The notices step reads made-up component texts and a made-up metadata file
+# (app-cli only), so the test needs no third_party folder and no crate registry.
+notices_root="$tmp_dir/notices-root"
+mkdir -p "$notices_root/third_party/gmat" "$notices_root/third_party/xerces-c-3.2.2" "$notices_root/third_party/cspice"
+cp "$repo_root/LICENSE" "$notices_root/LICENSE"
+echo "Made-up GMAT licence text." > "$notices_root/third_party/gmat/License.txt"
+echo "Made-up Xerces licence text." > "$notices_root/third_party/xerces-c-3.2.2/LICENSE"
+echo "Made-up Xerces notice text." > "$notices_root/third_party/xerces-c-3.2.2/NOTICE"
+echo "Made-up NAIF text." > "$notices_root/third_party/cspice/NAIF-RULES.txt"
+notices_metadata="$tmp_dir/notices-metadata.json"
+app_id="app-cli ${version} (path+fake)"
+cat > "$notices_metadata" <<EOF
+{"packages":[{"id":"${app_id}","name":"app-cli","version":"${version}","license":"Apache-2.0","manifest_path":"${notices_root}/Cargo.toml"}],"workspace_members":["${app_id}"],"resolve":{"root":"${app_id}","nodes":[{"id":"${app_id}","deps":[]}]}}
+EOF
+export NOTICES_PROJECT_ROOT="$notices_root"
+export NOTICES_METADATA="$notices_metadata"
+
 if ! sh "$package_script" > "$tmp_dir/package-version"; then
     fail "package script failed"
 fi
@@ -36,10 +53,10 @@ grep -Fx "$version" "$tmp_dir/package-version" >/dev/null || fail "package scrip
 [ -f "$repo_root/dist/SHA256SUMS" ] || fail "SHA256SUMS was not created"
 
 tar -tzf "$archive_path" > "$tmp_dir/archive-files"
-for file in app-cli LICENSE NOTICE README.md; do
+for file in app-cli LICENSE NOTICE README.md THIRD-PARTY-NOTICES.txt; do
     grep -Fx "$file" "$tmp_dir/archive-files" >/dev/null || fail "archive is missing ${file}"
 done
-[ "$(grep -c . "$tmp_dir/archive-files")" -eq 4 ] || fail "archive contains unexpected files"
+[ "$(grep -c . "$tmp_dir/archive-files")" -eq 5 ] || fail "archive contains unexpected files"
 
 (
     cd "$repo_root/dist"
@@ -48,6 +65,7 @@ done
 
 mkdir -p "$tmp_dir/extracted"
 tar -xzf "$archive_path" -C "$tmp_dir/extracted"
+grep -Fq "Name: NASA GMAT" "$tmp_dir/extracted/THIRD-PARTY-NOTICES.txt" || fail "notices file lacks the GMAT section"
 version_output=$("$tmp_dir/extracted/app-cli" --version)
 [ "$version_output" = "app-cli ${version}" ] || fail "packaged binary printed: ${version_output}"
 

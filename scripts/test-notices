@@ -1,0 +1,231 @@
+#!/bin/sh
+
+# Runs scripts/notices on made-up inputs: a fake project folder, fake component
+# texts and a fake cargo metadata file. It needs no network and no build.
+
+set -eu
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+notices_script="$repo_root/scripts/notices"
+
+temporary_folder=$(mktemp -d)
+cleanup() {
+    rm -rf "$temporary_folder"
+}
+trap cleanup EXIT HUP INT TERM
+
+exec python3 -I - "$notices_script" "$temporary_folder" <<'PY'
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+notices_script = sys.argv[1]
+work = Path(sys.argv[2])
+
+
+def fail(message):
+    print(f"test-notices: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def run_notices(root, metadata, output):
+    return subprocess.run(
+        ["sh", notices_script, "--project-root", str(root),
+         "--metadata", str(metadata), str(output)],
+        capture_output=True,
+        text=True,
+    )
+
+
+# Fake project and component texts.
+project = work / "project"
+write(project / "LICENSE", "Project licence text, made up.\n")
+write(project / "third_party/gmat/License.txt", "GMAT licence text, made up.\n")
+write(project / "third_party/xerces-c-3.2.2/LICENSE", "Xerces licence text, made up.\n")
+write(project / "third_party/xerces-c-3.2.2/NOTICE", "Xerces notice text, made up.\n")
+write(project / "third_party/cspice/NAIF-RULES.txt", "NAIF rules text, made up.\n")
+
+# Fake crate folders in a fake registry.
+registry = work / "registry"
+write(registry / "alpha-1.0.0/LICENSE-MIT", "Alpha MIT text, made up.\n")
+write(registry / "alpha-1.0.0/LICENSE-APACHE", "Alpha Apache text, made up.\n")
+write(registry / "alpha-1.0.0/src/lib.rs", "pub fn alpha() {}\n")
+write(registry / "devonly-1.0.0/LICENSE", "Dev-only text, made up.\n")
+write(registry / "buildonly-1.0.0/LICENSE", "Build-only text, made up.\n")
+write(registry / "beta-2.0.0/src/lib.rs", "pub fn beta() {}\n")
+
+
+def package(name, version, license_field, folder):
+    package_id = f"{name} {version} (path+fake)"
+    return package_id, {
+        "id": package_id,
+        "name": name,
+        "version": version,
+        "license": license_field,
+        "manifest_path": str(registry / folder / "Cargo.toml"),
+    }
+
+
+def build_metadata(crates):
+    """crates: list of (package, normal, dev_only, build_only)."""
+    app_id = "app-cli 0.1.0 (path+fake)"
+    packages = [{
+        "id": app_id, "name": "app-cli", "version": "0.1.0",
+        "license": "Apache-2.0", "manifest_path": str(project / "Cargo.toml"),
+    }]
+    nodes = [{"id": app_id, "deps": []}]
+    for package_id, meta, kind in crates:
+        packages.append(meta)
+        if kind == "normal":
+            kinds = [{"kind": None, "target": None}]
+        elif kind == "dev":
+            kinds = [{"kind": "dev", "target": None}]
+        else:
+            kinds = [{"kind": "build", "target": None}]
+        nodes[0]["deps"].append({"name": meta["name"], "pkg": package_id, "dep_kinds": kinds})
+        nodes.append({"id": package_id, "deps": []})
+    return {
+        "packages": packages,
+        "workspace_members": [app_id],
+        "resolve": {"root": app_id, "nodes": nodes},
+    }
+
+
+alpha = package("alpha", "1.0.0", "MIT OR Apache-2.0", "alpha-1.0.0")
+devonly = package("devonly", "1.0.0", "MIT", "devonly-1.0.0")
+buildonly = package("buildonly", "1.0.0", "MIT", "buildonly-1.0.0")
+beta = package("beta", "2.0.0", "MIT", "beta-2.0.0")
+
+good_metadata = work / "good-metadata.json"
+good_metadata.write_text(json.dumps(build_metadata([
+    (alpha[0], alpha[1], "normal"),
+    (devonly[0], devonly[1], "dev"),
+    (buildonly[0], buildonly[1], "build"),
+])), encoding="utf-8")
+
+# 1. A good run writes the file, and the file names the normal crate only.
+first = work / "first.txt"
+result = run_notices(project, good_metadata, first)
+if result.returncode != 0:
+    fail(f"good inputs were rejected:\n{result.stderr}")
+text = first.read_text(encoding="utf-8")
+for expected in ("Name: gmat-rebuild", "Name: NASA GMAT", "Name: Apache Xerces-C++",
+                 "Name: NAIF CSPICE Toolkit", "Name: alpha", "Alpha MIT text",
+                 "Alpha Apache text", "Xerces notice text", "NAIF rules text"):
+    if expected not in text:
+        fail(f"output is missing {expected!r}")
+for unexpected in ("devonly", "buildonly", "Dev-only text", "Build-only text"):
+    if unexpected in text:
+        fail(f"output includes {unexpected!r}, a dev or build-only crate")
+if str(work) in text or str(project) in text:
+    fail("output contains a local path")
+print("good run: sections written, dev and build-only crates left out")
+
+# 2. The same inputs give the same bytes on a second run.
+second = work / "second.txt"
+result = run_notices(project, good_metadata, second)
+if result.returncode != 0:
+    fail(f"second run failed:\n{result.stderr}")
+if first.read_bytes() != second.read_bytes():
+    fail("two runs on the same inputs gave different output")
+print("repeat run: output is identical")
+
+# 3. A crate with no licence file fails, names the crate, and writes nothing.
+bad_metadata = work / "bad-metadata.json"
+beta_entry = beta[1]
+bad_metadata.write_text(json.dumps(build_metadata([
+    (alpha[0], alpha[1], "normal"),
+    (beta[0], beta_entry, "normal"),
+])), encoding="utf-8")
+no_licence = work / "no-licence.txt"
+result = run_notices(project, bad_metadata, no_licence)
+if result.returncode == 0:
+    fail("a crate with no licence file was accepted")
+if "beta 2.0.0" not in result.stderr:
+    fail(f"error did not name beta 2.0.0:\n{result.stderr}")
+if no_licence.exists():
+    fail("a failed run wrote an output file")
+print("missing crate licence: rejected and named")
+
+# 4. A component with no text fails and names the component.
+missing_component = work / "missing-component"
+subprocess.run(["cp", "-R", str(project), str(missing_component)], check=True)
+(missing_component / "third_party/cspice/NAIF-RULES.txt").unlink()
+no_component = work / "no-component.txt"
+result = run_notices(missing_component, good_metadata, no_component)
+if result.returncode == 0:
+    fail("a missing component text was accepted")
+if "NAIF CSPICE Toolkit" not in result.stderr:
+    fail(f"error did not name the CSPICE component:\n{result.stderr}")
+if no_component.exists():
+    fail("a failed run wrote an output file")
+print("missing component text: rejected and named")
+
+# 5. A crate with no licence field fails and names the crate.
+nolicence_entry = dict(alpha[1])
+nolicence_entry["license"] = None
+nolicence_metadata = work / "nolicence-metadata.json"
+nolicence_metadata.write_text(json.dumps(build_metadata([
+    (alpha[0], nolicence_entry, "normal"),
+])), encoding="utf-8")
+result = run_notices(project, nolicence_metadata, work / "nolicence.txt")
+if result.returncode == 0 or "alpha 1.0.0" not in result.stderr:
+    fail(f"a crate with no licence field was not rejected by name:\n{result.stderr}")
+print("missing licence field: rejected and named")
+
+# 6. A crate with no licence file is taken under Apache-2.0 only when the
+#    licence expression can be met with Apache-2.0 alone.
+def no_file_crate(name, licence):
+    folder = f"{name}-1.0.0"
+    write(registry / folder / "src/lib.rs", "pub fn crate_code() {}\n")
+    return package(name, "1.0.0", licence, folder)
+
+
+cases = (
+    ("gamma", "MIT OR Apache-2.0", True),
+    ("zeta", "MIT/Apache-2.0", True),
+    ("kappa", "Apache-2.0", True),
+    ("iota", "Apache-2.0 OR MIT AND BSD-3-Clause", True),
+    ("delta", "Apache-2.0 AND ISC", False),
+    ("eps", "(Apache-2.0 OR MIT) AND BSD-3-Clause", False),
+    ("theta", "Apache-2.0 WITH LLVM-exception", False),
+    ("lambda", "MIT", False),
+)
+for name, licence, accepted in cases:
+    crate = no_file_crate(name, licence)
+    case_metadata = work / f"case-{name}.json"
+    case_metadata.write_text(json.dumps(build_metadata([
+        (alpha[0], alpha[1], "normal"),
+        (crate[0], crate[1], "normal"),
+    ])), encoding="utf-8")
+    case_output = work / f"case-{name}.txt"
+    result = run_notices(project, case_metadata, case_output)
+    if accepted:
+        if result.returncode != 0:
+            fail(f"{name} ({licence}) was rejected:\n{result.stderr}")
+        case_text = case_output.read_text(encoding="utf-8")
+        if f"Name: {name}" not in case_text or "Apache-2.0 is taken" not in case_text:
+            fail(f"{name} section does not carry the Apache-2.0 note")
+        if "Project licence text, made up." not in case_text:
+            fail(f"{name} section does not carry the project Apache-2.0 text")
+    else:
+        if result.returncode == 0 or f"{name} 1.0.0" not in result.stderr:
+            fail(f"{name} ({licence}) was accepted or not named:\n{result.stderr}")
+        if case_output.exists():
+            fail(f"{name} failed but wrote an output file")
+print("no-licence-file crates: Apache-2.0 expressions taken, others rejected")
+
+print("notices checks passed")
+PY

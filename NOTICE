@@ -5,4 +5,8 @@ This project uses the General Mission Analysis Tool (GMAT), developed by NASA
 and licensed under the Apache License, Version 2.0. GMAT source code is not
 stored in this repository; a build script downloads it.
 
+The licence and notice texts of GMAT, the native libraries and the Rust crates
+in each release are in THIRD-PARTY-NOTICES.txt, which is packaged beside this
+file.
+
 This is an independent project. It is not affiliated with or endorsed by NASA.

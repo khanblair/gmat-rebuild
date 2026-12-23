@@ -1,0 +1,316 @@
+#!/bin/sh
+
+# Writes THIRD-PARTY-NOTICES.txt-style output: one section per component with
+# its name, version, licence name and licence text. The output has no dates and
+# no local paths, so the same inputs always give the same file.
+#
+# Usage: sh scripts/notices [--project-root <dir>] [--metadata <json file>] <output file>
+#
+# --metadata reads a saved `cargo metadata` JSON instead of running cargo.
+# --project-root is the folder the component paths are relative to. Both exist
+# so scripts/test-notices can run the script on made-up inputs.
+
+set -eu
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+
+exec python3 -I - "$repo_root" "$@" <<'PY'
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+TARGET = "aarch64-apple-darwin"
+
+# File names that hold a licence or notice text in a crate's package folder.
+TEXT_FILE = re.compile(
+    r"^(licen[cs]e|copying|unlicense|notice)([-._][A-Za-z0-9._-]*)?$",
+    re.IGNORECASE,
+)
+
+PROJECT = {
+    "name": "gmat-rebuild",
+    "licence": "Apache-2.0",
+    "texts": ("LICENSE",),
+}
+
+# Components that are not Rust crates. Each text path is relative to the
+# project root. A missing file is an error: the script never writes a text it
+# did not find, and never guesses a licence.
+COMPONENTS = (
+    {
+        "name": "NASA GMAT (engine and data files)",
+        "version": "R2026a",
+        "licence": "Apache-2.0",
+        "texts": ("third_party/gmat/License.txt",),
+    },
+    {
+        "name": "Apache Xerces-C++",
+        "version": "3.2.2",
+        "licence": "Apache-2.0",
+        "texts": (
+            "third_party/xerces-c-3.2.2/LICENSE",
+            "third_party/xerces-c-3.2.2/NOTICE",
+        ),
+    },
+    {
+        # The NAIF terms are published on the NAIF rules web page and are not in
+        # the third_party tree. The owner must save that text to this path.
+        "name": "NAIF CSPICE Toolkit",
+        "version": "N0067",
+        "licence": "NAIF SPICE Toolkit terms (text not yet in the tree)",
+        "texts": ("third_party/cspice/NAIF-RULES.txt",),
+    },
+)
+
+
+def read_licence_text(path, label, errors):
+    try:
+        text = path.read_bytes().decode("utf-8").strip()
+    except FileNotFoundError:
+        errors.append(f"{label}: licence text not found at {path.name}")
+        return None
+    except UnicodeDecodeError:
+        errors.append(f"{label}: licence text in {path.name} is not UTF-8")
+        return None
+    if not text:
+        errors.append(f"{label}: licence text in {path.name} is empty")
+        return None
+    return text
+
+
+SPDX_TOKEN = re.compile(r"\(|\)|/|[^\s()/]+")
+
+
+def apache_alone_allows(expression):
+    """True when the licence expression can be met with Apache-2.0 alone.
+
+    OR (and "/") lets one branch be chosen, AND needs both sides. Any other
+    licence counts as not available, and a WITH exception does too.
+    """
+    tokens = SPDX_TOKEN.findall(expression)
+    position = 0
+
+    def peek():
+        return tokens[position] if position < len(tokens) else None
+
+    def take():
+        nonlocal position
+        token = tokens[position]
+        position += 1
+        return token
+
+    def parse_or():
+        value = parse_and()
+        while peek() in ("OR", "/"):
+            take()
+            value = parse_and() or value
+        return value
+
+    def parse_and():
+        value = parse_factor()
+        while peek() == "AND":
+            take()
+            value = parse_factor() and value
+        return value
+
+    def parse_factor():
+        token = take() if peek() is not None else None
+        if token == "(":
+            value = parse_or()
+            if peek() != ")":
+                raise ValueError("missing )")
+            take()
+            return value
+        if token is None or token in (")", "OR", "AND", "/", "WITH"):
+            raise ValueError("unexpected token")
+        if peek() == "WITH":
+            take()
+            take()
+            return False
+        return token == "Apache-2.0"
+
+    try:
+        value = parse_or()
+    except (ValueError, IndexError):
+        return False
+    return value and position == len(tokens)
+
+
+def section(name, version, licence, files, note=None):
+    lines = [
+        "=" * 72,
+        f"Name: {name}",
+        f"Version: {version}",
+        f"Licence: {licence}",
+        "=" * 72,
+        "",
+    ]
+    if note:
+        lines += [note, ""]
+    for file_name, text in files:
+        lines += [f"--- {file_name} ---", text, ""]
+    return "\n".join(lines)
+
+
+def cargo_metadata(project_root):
+    result = subprocess.run(
+        [
+            "cargo", "metadata", "--offline", "--locked", "--format-version", "1",
+            "--filter-platform", TARGET,
+        ],
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f"notices: cargo metadata failed:\n{result.stderr}")
+    return json.loads(result.stdout)
+
+
+def normal_closure(metadata):
+    """Return (workspace member ids, ids reached by normal dependencies only)."""
+    nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
+    members = set(metadata["workspace_members"])
+    reached = set()
+    stack = list(members)
+    while stack:
+        package_id = stack.pop()
+        if package_id in reached:
+            continue
+        reached.add(package_id)
+        for dep in nodes[package_id]["deps"]:
+            kinds = dep.get("dep_kinds") or []
+            # A kind of None means a normal dependency. Dev and build-only
+            # edges are left out.
+            if not kinds or any(kind.get("kind") in (None, "normal") for kind in kinds):
+                stack.append(dep["pkg"])
+    return members, reached
+
+
+def main():
+    default_root = Path(sys.argv[1])
+    parser = argparse.ArgumentParser(prog="scripts/notices")
+    parser.add_argument("--project-root", type=Path, default=None)
+    parser.add_argument("--metadata", type=Path, default=None)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args(sys.argv[2:])
+    root = args.project_root or default_root
+
+    if args.metadata:
+        metadata = json.loads(args.metadata.read_text(encoding="utf-8"))
+    else:
+        metadata = cargo_metadata(root)
+
+    errors = []
+    sections = []
+
+    packages = {package["id"]: package for package in metadata["packages"]}
+    members, reached = normal_closure(metadata)
+
+    app_versions = [
+        packages[pid]["version"]
+        for pid in members
+        if packages[pid]["name"] == "app-cli"
+    ]
+    if len(app_versions) != 1:
+        sys.exit("notices: app-cli is not a single workspace member in cargo metadata")
+    project_files = []
+    for file_name in PROJECT["texts"]:
+        text = read_licence_text(root / file_name, PROJECT["name"], errors)
+        if text is not None:
+            project_files.append((file_name, text))
+    # The Apache-2.0 text used for crates that have no licence file of their own.
+    apache_text = project_files[0][1] if project_files else None
+    sections.append((
+        0, PROJECT["name"], app_versions[0],
+        section(PROJECT["name"], app_versions[0], PROJECT["licence"], project_files),
+    ))
+
+    for component in COMPONENTS:
+        label = f"{component['name']} {component['version']}"
+        files = []
+        for relative in component["texts"]:
+            text = read_licence_text(root / relative, label, errors)
+            if text is not None:
+                files.append((Path(relative).name, text))
+        sections.append((
+            1, component["name"], component["version"],
+            section(component["name"], component["version"], component["licence"], files),
+        ))
+
+    crates = sorted(
+        (packages[pid] for pid in reached if pid not in members),
+        key=lambda package: (package["name"], package["version"]),
+    )
+    for package in crates:
+        label = f"{package['name']} {package['version']}"
+        licence = package.get("license")
+        if not licence:
+            errors.append(f"{label}: cargo metadata gives no licence field")
+            continue
+        package_dir = Path(package["manifest_path"]).parent
+        files = []
+        for candidate in sorted(package_dir.iterdir()):
+            if candidate.is_file() and TEXT_FILE.match(candidate.name):
+                text = read_licence_text(candidate, label, errors)
+                if text is not None:
+                    files.append((candidate.name, text))
+        if not files:
+            if apache_text is not None and apache_alone_allows(licence):
+                # Apache-2.0 is offered and the crate has no file to show, so
+                # the project's Apache-2.0 text is the licence text used.
+                note = (
+                    "The crate package has no licence file. Apache-2.0 is taken "
+                    "from the licence field, and the text below is the Apache-2.0 "
+                    "licence from this project's LICENSE file."
+                )
+                sections.append((
+                    2, package["name"], package["version"],
+                    section(
+                        package["name"], package["version"], licence,
+                        [("LICENSE (Apache-2.0)", apache_text)], note=note,
+                    ),
+                ))
+                continue
+            errors.append(
+                f"{label}: no licence or notice file in the crate package "
+                f"(licence field says {licence})"
+            )
+            continue
+        sections.append((
+            2, package["name"], package["version"],
+            section(package["name"], package["version"], licence, files),
+        ))
+
+    if errors:
+        for error in errors:
+            print(f"notices: {error}", file=sys.stderr)
+        print(f"notices: {len(errors)} problem(s); no file written", file=sys.stderr)
+        sys.exit(1)
+
+    sections.sort(key=lambda item: item[:3])
+    header = "\n".join([
+        "Third-party notices for gmat-rebuild",
+        "",
+        "This file lists the licences and notices of the components in the",
+        "release: this project, NASA GMAT, the native libraries built into the",
+        "engine, and every Rust crate the app uses. Each section gives the name,",
+        "version, licence name and licence text.",
+        "",
+        f"Sections: {len(sections)}",
+        "",
+    ])
+    body = "\n".join(text for _, _, _, text in sections)
+    args.output.write_text(header + "\n" + body, encoding="utf-8")
+
+
+main()
+PY

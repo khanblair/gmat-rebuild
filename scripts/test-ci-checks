@@ -431,4 +431,6 @@ if ! grep -Fq "gitleaks" "$missing_gitleaks_output"; then
 fi
 echo "Reported missing gitleaks clearly."
 
+sh "$project_root/scripts/test-notices"
+
 echo "CI failure checks passed."
