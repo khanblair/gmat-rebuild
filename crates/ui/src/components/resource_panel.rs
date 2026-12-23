@@ -8,13 +8,11 @@ use std::{
 };
 
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
-    InteractiveElement, IntoElement, ParentElement, Pixels, Render, Size,
+    AnyElement, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
+    Focusable as _, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Size,
     StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _, Theme, VirtualListScrollHandle,
-        button::{Button, ButtonVariants as _},
-        h_flex,
+        ActiveTheme as _, Theme, VirtualListScrollHandle,
         input::{Input, InputEvent, InputState},
         v_flex, v_virtual_list,
     },
@@ -24,14 +22,12 @@ use gpui_kit::{
 use crate::{
     components::{
         field_row::{FieldRowProps, field_row, group_header},
-        resource_form_model::{Control, FieldChange, FormRow, FormStatus, ResourceForm},
+        resource_form_model::{Control, FieldChange, FormRow, ResourceForm},
     },
-    tokens::{
-        CONTROL_HEIGHT, SPACE_1, SPACE_2, SPACE_3, SPACE_4, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
-        TYPE_TITLE_SIZE,
-    },
+    tokens::{CONTROL_HEIGHT, SPACE_1, SPACE_2, TYPE_DENSE_SIZE},
 };
 
+mod chrome;
 mod controls;
 mod load_state;
 mod sections;
@@ -70,7 +66,8 @@ pub struct ResourcePanel {
     revert_focus: FocusHandle,
     script_focus: FocusHandle,
     scroll: VirtualListScrollHandle,
-    built_rows: usize,
+    /// Indices of the fields whose rows have been built. A row built again in a later frame counts once.
+    built_fields: HashSet<usize>,
     cut_values: HashSet<String>,
     fields_truncated: bool,
     /// The engine's message when the last read failed. The page shows it and no fields.
@@ -97,7 +94,7 @@ impl ResourcePanel {
             revert_focus: cx.focus_handle().tab_stop(true),
             script_focus: cx.focus_handle().tab_stop(true),
             scroll: VirtualListScrollHandle::new(),
-            built_rows: 0,
+            built_fields: HashSet::new(),
             cut_values: HashSet::new(),
             fields_truncated: false,
             load_error: None,
@@ -114,6 +111,7 @@ impl ResourcePanel {
     /// Replaces the page with a new state, such as the loaded fields or a reloaded resource.
     pub fn set_form(&mut self, form: ResourceForm, window: &mut Window, cx: &mut Context<Self>) {
         self.form = form;
+        self.built_fields.clear();
         self.inputs.clear();
         self.option_focus.clear();
         self.cut_values.clear();
@@ -175,10 +173,10 @@ impl ResourcePanel {
         });
     }
 
-    /// Number of field rows built so far. Only rows on screen are built.
+    /// Number of distinct field rows built since the page was set. Only rows on screen are built.
     #[must_use]
-    pub const fn built_rows(&self) -> usize {
-        self.built_rows
+    pub fn built_rows(&self) -> usize {
+        self.built_fields.len()
     }
 
     /// Focus handle of the search box.
@@ -275,7 +273,7 @@ impl ResourcePanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.built_rows += 1;
+        self.built_fields.insert(index);
         let Some(field) = self.form.field(index).cloned() else {
             return div().into_any_element();
         };
@@ -286,7 +284,7 @@ impl ResourcePanel {
             Control::Text => self.text_control(index, &field, window, cx),
         };
         let spec = field.spec();
-        field_row(
+        let row = field_row(
             FieldRowProps {
                 label: field.label(),
                 name: field.name().to_owned(),
@@ -297,57 +295,13 @@ impl ResourcePanel {
                 control,
             },
             theme,
-        )
-        .into_any_element()
-    }
-
-    fn render_header(&self, theme: &Theme) -> impl IntoElement + use<> {
-        let status = self.form.status();
-        let status_color = match status {
-            FormStatus::Invalid => theme.danger,
-            FormStatus::Modified => theme.warning,
-            FormStatus::Loading | FormStatus::Clean => theme.muted_foreground,
-        };
-        let title = if self.form.resource().is_empty() {
-            "No resource".to_owned()
-        } else {
-            format!("{} ({})", self.form.resource(), self.form.type_name())
-        };
-        h_flex()
+        );
+        div()
+            .id(ElementId::Name(format!("resource-row-{index}").into()))
+            .test_support()
             .w_full()
-            .min_w_0()
-            .flex_shrink_0()
-            .items_center()
-            .justify_between()
-            .gap(px(SPACE_3))
-            .px(px(SPACE_4))
-            .py(px(SPACE_3))
-            .bg(theme.muted)
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(TYPE_TITLE_SIZE))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(theme.foreground)
-                    .child(title),
-            )
-            .child(
-                h_flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap(px(SPACE_2))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(TYPE_LABEL_SIZE))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(status_color)
-                            .child(status.label()),
-                    ),
-            )
+            .child(row)
+            .into_any_element()
     }
 
     fn render_search(&self) -> impl IntoElement + use<> {
@@ -404,60 +358,12 @@ impl ResourcePanel {
             .child(list)
             .into_any_element()
     }
-
-    fn render_footer(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let loading = self.form.is_loading();
-        let can_change = !loading && self.form.modified_count() > 0;
-        let name = self.form.resource().to_owned();
-        let apply = Button::new("resource-apply")
-            .small()
-            .primary()
-            .label("Apply")
-            .accessibility_label(format!("Apply changes to {name}"))
-            .track_focus(&self.apply_focus)
-            .tab_stop(true)
-            .disabled(!can_change)
-            .on_click(cx.listener(|this, _, _, cx| this.apply(cx)));
-        let revert = Button::new("resource-revert")
-            .small()
-            .outline()
-            .label("Revert")
-            .accessibility_label(format!("Revert changes to {name}"))
-            .track_focus(&self.revert_focus)
-            .tab_stop(true)
-            .disabled(!can_change)
-            .on_click(cx.listener(|this, _, window, cx| this.revert(window, cx)));
-        let script = Button::new("resource-show-script")
-            .small()
-            .ghost()
-            .label("Show script")
-            .accessibility_label(format!("Show the script for {name}"))
-            .track_focus(&self.script_focus)
-            .tab_stop(true)
-            .disabled(loading)
-            .on_click(cx.listener(|this, _, _, cx| this.show_script(cx)));
-
-        h_flex()
-            .w_full()
-            .min_w_0()
-            .flex_shrink_0()
-            .flex_wrap()
-            .items_center()
-            .justify_between()
-            .gap(px(SPACE_2))
-            .px(px(SPACE_4))
-            .py(px(SPACE_2))
-            .border_t_1()
-            .border_color(theme.border)
-            .child(h_flex().gap(px(SPACE_2)).child(apply).child(revert))
-            .child(script)
-    }
 }
 
 impl Render for ResourcePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let header = self.render_header(&theme);
+        let header = self.render_header(&theme, cx);
         let footer = self.render_footer(&theme, cx);
         let body = self.render_body(&theme, cx);
 
@@ -472,6 +378,6 @@ impl Render for ResourcePanel {
             .bg(theme.background)
             .child(header)
             .child(div().flex_1().min_h_0().min_w_0().w_full().child(body))
-            .child(footer)
+            .children(footer)
     }
 }

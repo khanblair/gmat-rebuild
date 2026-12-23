@@ -3,13 +3,15 @@
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    ParentElement, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
+    ParentElement, StatefulInteractiveElement as _, Styled, TestSupportExt as _, WeakEntity,
+    Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Sizable as _, Theme,
         button::Button,
         h_flex,
         input::{Input, InputEvent, InputState},
+        menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
         switch::Switch,
     },
     div, px,
@@ -18,8 +20,16 @@ use gpui_kit::{
 use super::{FieldInput, READ_ONLY_SLOT, ResourcePanel};
 use crate::{
     components::resource_form_model::FormField,
+    components::safe_text::escape_str,
     tokens::{CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2, TYPE_DENSE_SIZE},
 };
+
+/// A choice field with more than this many allowed values is one pop-up button, not one button
+/// per value.
+const MAX_CHOICE_BUTTONS: usize = 3;
+
+/// Option slot of the pop-up button's focus handle. Button fields use their option index instead.
+const POPUP_SLOT: usize = 0;
 
 impl ResourcePanel {
     /// Editable text field for text, number, reference and list kinds, and for unknown kinds.
@@ -61,9 +71,30 @@ impl ResourcePanel {
             .into_any_element()
     }
 
+    /// Three or fewer allowed values are one button each. More than three give one pop-up button
+    /// that lists them. A value outside the list keeps its note.
+    pub(super) fn choice_control(
+        &mut self,
+        index: usize,
+        field: &FormField,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let current = field.value().to_owned();
+        let row = if field.spec().allowed.len() > MAX_CHOICE_BUTTONS {
+            self.choice_popup(index, field, cx)
+        } else {
+            self.choice_buttons(index, field, cx)
+        };
+        if current.is_empty() || field.spec().allowed.contains(&current) {
+            return row;
+        }
+        let theme = cx.theme().clone();
+        with_off_list_note(row, &current, &theme)
+    }
+
     /// One button per allowed value. The selected value has a check icon and is marked in words
     /// for screen readers.
-    pub(super) fn choice_control(
+    fn choice_buttons(
         &mut self,
         index: usize,
         field: &FormField,
@@ -102,17 +133,42 @@ impl ResourcePanel {
                 button.outline()
             });
         }
-        let row = h_flex()
+        h_flex()
             .w_full()
             .min_w_0()
             .flex_wrap()
             .gap(px(SPACE_2))
-            .children(buttons);
-        if current.is_empty() || field.spec().allowed.contains(&current) {
-            return row.into_any_element();
-        }
-        let theme = cx.theme().clone();
-        with_off_list_note(row.into_any_element(), &current, &theme)
+            .children(buttons)
+            .into_any_element()
+    }
+
+    /// One pop-up button that shows the current value. Its menu lists every allowed value, and the
+    /// current one is checked. The button's focus handle uses option slot 0.
+    fn choice_popup(
+        &mut self,
+        index: usize,
+        field: &FormField,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let current = field.value().to_owned();
+        let shown = choice_label(&current);
+        let focus = self
+            .option_focus
+            .entry((index, POPUP_SLOT))
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone();
+        let weak = cx.entity().downgrade();
+        let allowed = field.spec().allowed.clone();
+        let id = ElementId::Name(format!("resource-field-{index}-choice").into());
+        Button::new(id)
+            .small()
+            .outline()
+            .label(shown.clone())
+            .accessibility_label(format!("{} ({}): {shown}", field.label(), field.name()))
+            .track_focus(&focus)
+            .tab_stop(true)
+            .dropdown_menu(move |menu, _, _| choice_menu(menu, &weak, index, &allowed, &current))
+            .into_any_element()
     }
 
     /// The value of a read-only field as text. It takes focus so a keyboard user can reach it.
@@ -216,19 +272,79 @@ impl ResourcePanel {
     }
 }
 
+/// The text of a choice pop-up button: the value with control and direction characters shown,
+/// since a value from a script can hold them.
+fn choice_label(current: &str) -> String {
+    if current.is_empty() {
+        "Choose".to_owned()
+    } else {
+        escape_str(current)
+    }
+}
+
+/// The pop-up menu of a choice field: one item per allowed value, the current one checked. Picking
+/// an item writes that value to the field.
+fn choice_menu(
+    menu: PopupMenu,
+    weak: &WeakEntity<ResourcePanel>,
+    index: usize,
+    allowed: &[String],
+    current: &str,
+) -> PopupMenu {
+    allowed.iter().fold(menu, |menu, value| {
+        let weak = weak.clone();
+        let chosen = value.clone();
+        menu.item(
+            PopupMenuItem::new(value.clone())
+                .checked(value == current)
+                .on_click(move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| this.set_field_text(index, &chosen, cx));
+                }),
+        )
+    })
+}
+
 /// The choices, with a note that the script's value is not one of them. The value stays shown,
 /// and it is written only when the user picks a choice.
 fn with_off_list_note(row: AnyElement, current: &str, theme: &Theme) -> AnyElement {
+    let note = format!(
+        "Script value {} is not one of the choices.",
+        escape_str(current)
+    );
     gpui_kit::component::v_flex()
         .w_full()
         .min_w_0()
         .gap(px(SPACE_1))
         .child(row)
         .child(
+            // One line, so the row height holds in a narrow page. The value comes early in the
+            // text, and screen readers get all of it.
             div()
+                .id("resource-off-list-note")
+                .test_support()
+                .aria_label(note.clone())
+                .w_full()
+                .min_w_0()
+                .truncate()
                 .text_size(px(TYPE_DENSE_SIZE))
                 .text_color(theme.muted_foreground)
-                .child(format!("Script value {current} is not one of the choices.")),
+                .child(note),
         )
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choice_label;
+
+    #[test]
+    fn a_choice_button_shows_hidden_characters_and_asks_when_empty() {
+        assert_eq!(choice_label(""), "Choose");
+        assert_eq!(choice_label("UTCGregorian"), "UTCGregorian");
+        let shown = choice_label("UTC\u{202e}ddd");
+        assert!(
+            !shown.contains('\u{202e}'),
+            "a direction override got through"
+        );
+    }
 }

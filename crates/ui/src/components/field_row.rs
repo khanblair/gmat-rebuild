@@ -5,18 +5,22 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled, TestSupportExt as _,
     assets::IconName as LucideIcon,
     component::{Icon, Sizable as _, Theme, h_flex, v_flex},
-    div, px,
+    div, px, relative,
 };
 
 use crate::tokens::{
-    ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
+    ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
 };
 
 /// Height of a group heading row in the field list.
 pub const GROUP_ROW_PX: f32 = 28.0;
 
-/// Height of a field row without an engine message.
-pub const FIELD_ROW_PX: f32 = 88.0;
+/// Width of the label column. The value column starts after it, so the values line up.
+pub const LABEL_COLUMN_PX: f32 = 180.0;
+
+/// Height of a field row without an engine message: the label column (label and exact name),
+/// 4 px of padding above and below, and the one-pixel divider.
+pub const FIELD_ROW_PX: f32 = 50.0;
 
 /// Height of one line of an engine message.
 pub const ERROR_LINE_PX: f32 = 18.0;
@@ -43,7 +47,7 @@ pub fn field_row_height(error: Option<&str>) -> f32 {
         Some(text) => {
             let chars = text.chars().count().max(1);
             let lines = chars.div_ceil(ERROR_LINE_CHARS);
-            FIELD_ROW_PX + SPACE_2 + ERROR_LINE_PX * lines as f32
+            FIELD_ROW_PX + SPACE_1 + ERROR_LINE_PX * lines as f32
         }
     }
 }
@@ -62,9 +66,19 @@ pub fn group_header(title: &str, theme: &Theme) -> impl IntoElement + use<> {
         .child(title.to_owned())
 }
 
-/// A field row: heading with label and exact name, then the control with its unit, then any
-/// engine message in words beside an icon.
+/// A field row for a wide place: a label column of fixed width (label, tags and exact name),
+/// then the value column with the control and its unit after it. Any engine message sits under
+/// the row, in words beside an icon.
 pub fn field_row(props: FieldRowProps, theme: &Theme) -> impl IntoElement + use<> {
+    row(props, true, theme)
+}
+
+/// A field row for a narrow place, such as the sidebar: the control sits under its label.
+pub(crate) fn field_row_stacked(props: FieldRowProps, theme: &Theme) -> impl IntoElement + use<> {
+    row(props, false, theme)
+}
+
+fn row(props: FieldRowProps, columns: bool, theme: &Theme) -> impl IntoElement + use<> {
     let FieldRowProps {
         label,
         name,
@@ -84,13 +98,35 @@ pub fn field_row(props: FieldRowProps, theme: &Theme) -> impl IntoElement + use<
             .text_color(theme.muted_foreground)
             .child(text)
     });
-    let control_row = h_flex()
-        .w_full()
+    let value = h_flex()
         .min_w_0()
         .items_center()
         .gap(px(SPACE_2))
         .child(div().flex_1().min_w_0().child(control))
         .children(unit_text);
+    let field = if columns {
+        // In a narrow work area the labels give way before the values do.
+        let label_column = div()
+            .w(px(LABEL_COLUMN_PX))
+            .max_w(relative(0.45))
+            .flex_shrink_0()
+            .min_w_0()
+            .child(heading);
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .gap(px(SPACE_3))
+            .child(label_column)
+            .child(value.flex_1())
+    } else {
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(SPACE_1))
+            .child(heading)
+            .child(value.w_full())
+    };
 
     v_flex()
         .w_full()
@@ -99,12 +135,11 @@ pub fn field_row(props: FieldRowProps, theme: &Theme) -> impl IntoElement + use<
         .py(px(SPACE_2))
         .border_b_1()
         .border_color(theme.border)
-        .child(heading)
-        .child(control_row)
+        .child(field)
         .children(error.map(|text| render_field_error(&name, &text, theme)))
 }
 
-/// Label, exact engine name, and tags for the edited and read-only states.
+/// Label with its tags on one line, and the exact engine name under it.
 fn render_heading(
     label: &str,
     name: &str,
@@ -112,11 +147,11 @@ fn render_heading(
     read_only: bool,
     theme: &Theme,
 ) -> impl IntoElement + use<> {
-    let mut heading = h_flex()
+    let mut title = h_flex()
         .w_full()
         .min_w_0()
         .items_center()
-        .gap(px(SPACE_2))
+        .gap(px(SPACE_1))
         .child(
             div()
                 .min_w_0()
@@ -125,22 +160,22 @@ fn render_heading(
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.foreground)
                 .child(label.to_owned()),
-        )
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(name.to_owned()),
         );
     if edited {
-        heading = heading.child(render_tag("Edited", theme.warning, theme));
+        title = title.child(render_tag("Edited", theme.warning, theme));
     }
     if read_only {
-        heading = heading.child(render_tag("Read only", theme.muted_foreground, theme));
+        title = title.child(render_tag("Read only", theme.muted_foreground, theme));
     }
-    heading
+    v_flex().w_full().min_w_0().child(title).child(
+        div()
+            .w_full()
+            .min_w_0()
+            .truncate()
+            .text_size(px(TYPE_LABEL_SIZE))
+            .text_color(theme.muted_foreground)
+            .child(name.to_owned()),
+    )
 }
 
 fn render_tag(

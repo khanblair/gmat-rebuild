@@ -3,12 +3,16 @@
 
 mod common;
 
+use std::{cell::RefCell, rc::Rc};
+
 use common::*;
 use gpui_kit::{
     Entity, FocusHandle, TestAppContext, VisualTestContext,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
-use ui::components::{FieldKind, FieldSpec, FormStatus, ResourceForm, ResourcePanel};
+use ui::components::{
+    FIELD_ROW_PX, FieldKind, FieldSpec, FormStatus, ResourceForm, ResourcePanel, ResourcePanelEvent,
+};
 
 fn spec(name: &str, kind: FieldKind, value: &str) -> FieldSpec {
     FieldSpec {
@@ -67,6 +71,20 @@ fn focus_of(
     pick: impl FnOnce(&ResourcePanel, &gpui_kit::App) -> Option<FocusHandle>,
 ) -> FocusHandle {
     with_panel(cx, panel, pick).expect("the control is built and has a focus handle")
+}
+
+/// Left-clicks the element whose accessible label is `label`, then lets the frame settle.
+fn click_labeled(cx: &mut VisualTestContext, label: &str) {
+    cx.update(|window, app| {
+        let id = window
+            .find_by_label(label)
+            .path()
+            .last()
+            .cloned()
+            .expect("a labelled element has a path");
+        window.click(id, app);
+    });
+    settle(cx);
 }
 
 #[gpui_kit::test]
@@ -313,5 +331,147 @@ fn failed_write_messages_are_listed_under_the_read_error(cx: &mut TestAppContext
         shown.as_deref(),
         Some(note.as_str()),
         "the write message is kept"
+    );
+}
+
+fn time_system_form(values: &[&str]) -> ResourceForm {
+    let mut time = spec("TimeSystem", FieldKind::Text, "UTC");
+    time.allowed = values.iter().map(|v| (*v).to_owned()).collect();
+    ResourceForm::ready("Sat", "Spacecraft", vec![time])
+}
+
+#[gpui_kit::test]
+fn choice_with_more_than_three_values_is_one_popup_button(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, time_system_form(&["UTC", "TAI", "TT", "TDB"]));
+    let (pop_up, options) = cx.update(|window, _| {
+        (
+            window
+                .try_find_by_label("Time system (TimeSystem): UTC")
+                .is_some(),
+            window.try_find_by_label("TAI").is_some(),
+        )
+    });
+    assert!(pop_up, "one pop-up button names the field and its value");
+    assert!(!options, "the values are not drawn as buttons");
+
+    click_labeled(cx, "Time system (TimeSystem): UTC");
+    click_labeled(cx, "TDB");
+    let value = with_panel(cx, &panel, |p, _| {
+        p.form().field(0).map(|f| f.value().to_owned())
+    });
+    assert_eq!(value.as_deref(), Some("TDB"), "the pick sets the field");
+}
+
+#[gpui_kit::test]
+fn choice_with_two_values_still_shows_two_buttons(cx: &mut TestAppContext) {
+    let (_panel, cx) = open_panel(cx, time_system_form(&["UTC", "TAI"]));
+    let (both, pop_up) = cx.update(|window, _| {
+        (
+            window.try_find_by_label("TAI").is_some()
+                && window.try_find_by_label("UTC, selected").is_some(),
+            window
+                .try_find_by_label("Time system (TimeSystem): UTC")
+                .is_some(),
+        )
+    });
+    assert!(both, "both values are drawn as buttons");
+    assert!(!pop_up, "two values do not use a pop-up button");
+}
+
+#[gpui_kit::test]
+fn clean_form_draws_no_apply_or_revert(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let (apply, revert) = cx.update(|window, _| {
+        (
+            window.try_find_by_label("Apply changes to Sat").is_some(),
+            window.try_find_by_label("Revert changes to Sat").is_some(),
+        )
+    });
+    assert!(!apply && !revert, "a clean page has no footer");
+
+    cx.update(|_, app| panel.update(app, |p, cx| p.set_field_text(0, "7100", cx)));
+    settle(cx);
+    let (apply, revert) = cx.update(|window, _| {
+        (
+            window.try_find_by_label("Apply changes to Sat").is_some(),
+            window.try_find_by_label("Revert changes to Sat").is_some(),
+        )
+    });
+    assert!(apply && revert, "a change shows Apply and Revert");
+}
+
+#[gpui_kit::test]
+fn show_script_is_reached_through_the_header_menu(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let shown_inline = cx.update(|window, _| {
+        window
+            .try_find_by_label("Show the script for Sat")
+            .is_some()
+    });
+    assert!(!shown_inline, "Show script is not a footer button");
+
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&events);
+    let _subscription = cx.update(|_, app| {
+        app.subscribe(&panel, move |_, event: &ResourcePanelEvent, _| {
+            sink.borrow_mut().push(event.clone());
+        })
+    });
+    click_labeled(cx, "More actions for Sat");
+    click_labeled(cx, "Show script");
+    assert_eq!(
+        events.borrow().as_slice(),
+        &[ResourcePanelEvent::ShowScript {
+            resource: "Sat".to_owned()
+        }],
+        "the menu item sends the same event as the old button"
+    );
+}
+
+#[gpui_kit::test]
+fn a_row_holds_its_off_list_note_in_a_narrow_page(cx: &mut TestAppContext) {
+    let mut format = spec("DateFormat", FieldKind::Text, "Zed");
+    format.allowed = vec!["UTCGregorian".to_owned(), "TAIModJulian".to_owned()];
+    let form = ResourceForm::ready("Sat", "Spacecraft", vec![format]);
+    let (_panel, cx) = open_panel(cx, form);
+
+    for width in [900.0, 420.0] {
+        cx.simulate_resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(600.0)));
+        settle(cx);
+        let (row, note) = cx.update(|window, _| {
+            let row = gpui_kit::ElementId::Name("resource-row-0".into());
+            (
+                window.find(row).bounds(),
+                window.find("resource-off-list-note").bounds(),
+            )
+        });
+        assert!(
+            row.size.height <= gpui_kit::px(FIELD_ROW_PX),
+            "at {width} px the row is taller than its slot: {row:?}"
+        );
+        assert!(
+            note.bottom() <= row.bottom(),
+            "at {width} px the note leaves its row: {note:?} {row:?}"
+        );
+    }
+}
+
+#[gpui_kit::test]
+fn a_popup_choice_is_picked_with_the_keyboard(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, time_system_form(&["UTC", "TAI", "TT", "TDB"]));
+    let pop_up = focus_of(cx, &panel, |p, _| p.option_focus(0, Some(0)).cloned());
+    cx.update(|window, cx| pop_up.focus(window, cx));
+    settle(cx);
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    cx.simulate_keystrokes("down down enter");
+    settle(cx);
+    let value = with_panel(cx, &panel, |p, _| {
+        p.form().field(0).map(|f| f.value().to_owned())
+    });
+    assert_eq!(
+        value.as_deref(),
+        Some("TAI"),
+        "the keys did not pick a value"
     );
 }

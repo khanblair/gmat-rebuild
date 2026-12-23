@@ -9,9 +9,9 @@ use crate::components::{
 };
 use crate::tokens::{SPACE_2, SPACE_4, TYPE_BODY_SIZE, TYPE_LABEL_SIZE};
 
-/// Extra height of the one-line "Cut value" note under a cut field. No spacing or type token gives
-/// this height, so it is set here. Changing it moves the row of every cut field.
-const CUT_NOTE_ROW_PX: f32 = 22.0;
+/// Extra height of the one-line "Cut value" note under a cut value.
+/// Changing it moves the row of every cut field.
+const CUT_NOTE_ROW_PX: f32 = 20.0;
 
 impl ResourcePanel {
     /// Height of one row, including a notice for a cut value.

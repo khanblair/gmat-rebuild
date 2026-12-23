@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
-    InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement as _,
-    Styled, Subscription, TestSupportExt as _, Window,
+    AnyElement, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
+    Focusable as _, InteractiveElement, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Sizable as _, Theme,
         button::{Button, ButtonVariants as _},
@@ -19,7 +19,7 @@ use gpui_kit::{
 use crate::{
     components::{
         command_form_model::CommandForm,
-        field_row::{FieldRowProps, field_row},
+        field_row::{FieldRowProps, field_row_stacked},
         resource_form_model::{FormField, ResourceForm},
         safe_text::escape_str,
     },
@@ -223,12 +223,19 @@ impl CommandPanel {
             );
             state
         };
-        Input::new(&state)
-            .aria_label(format!("{} ({})", field.label(), field.name()))
+        div()
+            .id(ElementId::Name(format!("command-field-{index}").into()))
+            .test_support()
             .w_full()
             .min_w_0()
-            .h(px(CONTROL_HEIGHT))
-            .text_size(px(TYPE_DENSE_SIZE))
+            .child(
+                Input::new(&state)
+                    .aria_label(format!("{} ({})", field.label(), field.name()))
+                    .w_full()
+                    .min_w_0()
+                    .h(px(CONTROL_HEIGHT))
+                    .text_size(px(TYPE_DENSE_SIZE)),
+            )
             .into_any_element()
     }
 
@@ -333,7 +340,7 @@ impl CommandPanel {
         let mut rows = v_flex().w_full().min_w_0().gap(px(SPACE_2));
         for (index, field) in fields.iter().enumerate() {
             let control = self.text_control(index, field, window, cx);
-            rows = rows.child(field_row(
+            rows = rows.child(field_row_stacked(
                 FieldRowProps {
                     label: field.label(),
                     name: field.name().to_owned(),
