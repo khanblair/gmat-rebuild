@@ -43,6 +43,9 @@ fn init(cx: &mut TestAppContext) {
 
 fn orbit_frame() -> PlotOpenFrame {
     PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Orbit".to_owned(),
         kind: PlotKind::OrbitView,
         curves: Vec::new(),

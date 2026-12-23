@@ -8,6 +8,9 @@ use super::{XyPlotModel, format_value};
 
 fn model(curves: usize) -> XyPlotModel {
     XyPlotModel::from_open(&PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Plot1".to_owned(),
         kind: PlotKind::Xy,
         curves: (0..curves).map(|i| format!("c{i}")).collect(),
@@ -167,6 +170,9 @@ fn infinite_values_are_shown_as_inf_not_as_missing() {
 #[test]
 fn column_names_fall_back_when_missing() {
     let mut plot = XyPlotModel::from_open(&PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "P".to_owned(),
         kind: PlotKind::Xy,
         curves: vec![String::new()],

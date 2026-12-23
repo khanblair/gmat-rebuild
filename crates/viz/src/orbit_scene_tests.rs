@@ -20,6 +20,9 @@ fn level() -> OrbitCamera {
 
 fn model_with(points: Vec<OrbitPoint>) -> OrbitPlotModel {
     let frame = PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Orbit".to_owned(),
         kind: PlotKind::OrbitView,
         curves: Vec::new(),
@@ -157,6 +160,9 @@ fn orbit_points(total: usize, orbits: usize) -> Vec<OrbitPoint> {
 
 fn big_model(total: usize) -> OrbitPlotModel {
     let frame = PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Orbit".to_owned(),
         kind: PlotKind::OrbitView,
         curves: Vec::new(),

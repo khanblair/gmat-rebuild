@@ -11,6 +11,9 @@ use viz::XyPlotView;
 
 fn open_frame() -> PlotOpenFrame {
     PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Edge plot".to_owned(),
         kind: PlotKind::Xy,
         curves: vec!["A".to_owned(), "B".to_owned()],
@@ -65,6 +68,8 @@ fn plot_with(
     cx.update(|_, app| view.update(app, |v, cx| v.append(frame(points), cx)));
     settle(cx);
     let end = PlotEndFrame {
+        dropped_satellites: 0,
+        dropped_cells: 0,
         name: "Edge plot".to_owned(),
         kind: PlotKind::Xy,
         dropped_points: 0,

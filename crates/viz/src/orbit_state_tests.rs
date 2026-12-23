@@ -6,6 +6,9 @@ use super::*;
 
 fn open_frame(kind: PlotKind) -> PlotOpenFrame {
     PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Orbit".to_owned(),
         kind,
         curves: Vec::new(),
@@ -33,6 +36,8 @@ fn orbit_points(from: usize, to: usize) -> PlotPointsFrame {
 
 fn end(dropped_points: u64) -> PlotEndFrame {
     PlotEndFrame {
+        dropped_satellites: 0,
+        dropped_cells: 0,
         name: "Orbit".to_owned(),
         kind: PlotKind::OrbitView,
         dropped_points,

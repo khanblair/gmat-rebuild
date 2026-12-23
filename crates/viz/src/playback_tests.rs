@@ -223,6 +223,9 @@ fn position_keys_step_jump_and_go_to_the_ends() {
 /// Orbit rows: object A has five epochs, object B has three (1.5 is not on A's grid).
 fn orbit_model() -> OrbitPlotModel {
     let frame = PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Orbit".to_owned(),
         kind: PlotKind::OrbitView,
         curves: Vec::new(),

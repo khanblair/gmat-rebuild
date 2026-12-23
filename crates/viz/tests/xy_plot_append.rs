@@ -8,6 +8,9 @@ use viz::decimate::decimate;
 
 fn model(curves: usize) -> XyPlotModel {
     XyPlotModel::from_open(&PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Append plot".to_owned(),
         kind: PlotKind::Xy,
         curves: (0..curves).map(|i| format!("c{i}")).collect(),

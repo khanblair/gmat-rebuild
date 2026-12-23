@@ -13,6 +13,9 @@ use viz::{EARTH_RADIUS_KM, OrbitMode, OrbitPlotView};
 
 fn open_frame() -> PlotOpenFrame {
     PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Orbit".to_owned(),
         kind: PlotKind::OrbitView,
         curves: Vec::new(),
@@ -41,6 +44,8 @@ fn points(from: usize, to: usize) -> PlotPointsFrame {
 
 fn end_frame(dropped_points: u64) -> PlotEndFrame {
     PlotEndFrame {
+        dropped_satellites: 0,
+        dropped_cells: 0,
         name: "Orbit".to_owned(),
         kind: PlotKind::OrbitView,
         dropped_points,

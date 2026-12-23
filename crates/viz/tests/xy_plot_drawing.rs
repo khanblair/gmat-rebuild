@@ -13,6 +13,9 @@ const POINTS: usize = 100_000;
 
 fn model(curves: usize) -> XyPlotModel {
     XyPlotModel::from_open(&PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: "Big plot".to_owned(),
         kind: PlotKind::Xy,
         curves: (0..curves).map(|i| format!("c{i}")).collect(),

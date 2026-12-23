@@ -68,7 +68,9 @@ impl OrbitPlotState {
     pub fn points(&mut self, frame: PlotPointsFrame) {
         let points = match frame {
             PlotPointsFrame::OrbitView { points, .. } => points,
-            PlotPointsFrame::Xy { name, .. } => {
+            PlotPointsFrame::Xy { name, .. }
+            | PlotPointsFrame::GroundTrack { name, .. }
+            | PlotPointsFrame::DataDisplay { name, .. } => {
                 self.fail(format!("{name} is not an orbit view."));
                 return;
             }

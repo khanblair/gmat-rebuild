@@ -81,7 +81,9 @@ impl XyPlotState {
     pub fn points(&mut self, frame: PlotPointsFrame) {
         let points = match frame {
             PlotPointsFrame::Xy { points, .. } => points,
-            PlotPointsFrame::OrbitView { name, .. } => {
+            PlotPointsFrame::OrbitView { name, .. }
+            | PlotPointsFrame::GroundTrack { name, .. }
+            | PlotPointsFrame::DataDisplay { name, .. } => {
                 self.fail(format!("{name} is not an XY plot."));
                 return;
             }
@@ -134,6 +136,9 @@ mod tests {
 
     fn open_frame(kind: PlotKind) -> PlotOpenFrame {
         PlotOpenFrame {
+            satellites: 0,
+            max_rows: 0,
+            max_cols: 0,
             name: "Plot1".to_owned(),
             kind,
             curves: vec!["a".to_owned()],
@@ -152,6 +157,8 @@ mod tests {
 
     fn end(dropped_points: u64) -> PlotEndFrame {
         PlotEndFrame {
+            dropped_satellites: 0,
+            dropped_cells: 0,
             name: "Plot1".to_owned(),
             kind: PlotKind::Xy,
             dropped_points,
