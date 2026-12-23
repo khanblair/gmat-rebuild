@@ -26,6 +26,8 @@ pub(crate) struct MissionBook {
     pub(crate) listing: Listing,
     /// Why the tree is empty, such as no mission or a mission that does not parse.
     pub(crate) notice: Option<String>,
+    /// Why the selected command is read only, such as a shared line. `None` when it can be edited.
+    pub(crate) read_only_notice: Option<String>,
     /// The message of the last failed write for a command, by its tree path. Cleared by a good write.
     pub(crate) errors: PathErrors,
     /// The message of the last failed write that has no command row, such as an append. Cleared by
@@ -66,6 +68,7 @@ impl MissionBook {
             panel,
             listing: Listing::default(),
             notice: Some(NO_MISSION.to_string()),
+            read_only_notice: None,
             errors: BTreeMap::new(),
             action_error: None,
             generation: 0,
@@ -95,6 +98,14 @@ pub(crate) fn render_mission_section(view: &MainWindow, cx: &App) -> impl IntoEl
                 .text_color(muted)
                 .child(message)
         })
+        .chain(book.read_only_notice.clone().into_iter().map(|message| {
+            div()
+                .px_2()
+                .py_1()
+                .text_sm()
+                .text_color(muted)
+                .child(message)
+        }))
         .chain(book.action_error.clone().into_iter().map(|message| {
             div()
                 .px_2()

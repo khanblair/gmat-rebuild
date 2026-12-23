@@ -112,6 +112,7 @@ impl MainWindow {
         self.run_status = runner.idle_status();
         self.refresh_output(cx);
         self.mcp_sync(cx);
+        self.agent_refresh_rows(cx);
         self.script_mission_changed(cx);
         self.resource_mission_changed(cx);
         cx.notify();
@@ -268,6 +269,7 @@ impl MainWindow {
         self.refresh_messages(false, cx);
         self.reset_output(cx);
         self.mcp_sync(cx);
+        self.agent_refresh_rows(cx);
         self.script_mission_changed(cx);
         self.resource_mission_changed(cx);
         cx.notify();

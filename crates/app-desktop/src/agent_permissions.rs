@@ -1,8 +1,9 @@
 //! Desktop side of the session allowance list and the saved permission rules. The decisions
 //! are all in `app-core`; this file only maps them to chat rows and finds the settings file.
 //!
-//! The functions lock the session, so call them on the session thread, as `approve_on_session`
-//! is called, never on the interface thread.
+//! The functions lock the session, so never call them on the interface thread. The window reads
+//! the lists with `read_permission_rows` on the background executor and keeps the result; the
+//! drawing code only reads that kept copy.
 //!
 use std::env;
 use std::path::PathBuf;
@@ -13,6 +14,33 @@ use app_core::permission_rules::PermissionRule;
 use app_core::permissions::RiskClass;
 use ui::components::{PermissionRuleRow, SessionAllowanceRow, session_allowance_rows};
 
+/// The rows of the permission lists, as the window keeps them between redraws.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PermissionRows {
+    pub allowances: Vec<SessionAllowanceRow>,
+    pub problem: Option<String>,
+    pub rules: Vec<PermissionRuleRow>,
+}
+
+/// The permission rows the window keeps between redraws, and the count of reads that produced
+/// them. The rows are read off the interface thread; drawing uses only this kept copy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PermissionRowState {
+    pub rows: PermissionRows,
+    /// Counts the reads. A read that is no longer the newest is dropped.
+    pub seq: u64,
+}
+
+/// Reads all three lists from the session. A read that fails leaves its list empty.
+/// Blocking: it locks the session, so call it off the interface thread.
+pub fn read_permission_rows(session: &ActionSession) -> PermissionRows {
+    PermissionRows {
+        allowances: allowance_rows(session).unwrap_or_default(),
+        problem: rules_problem(session).ok().flatten(),
+        rules: rule_rows(session).unwrap_or_default(),
+    }
+}
+
 /// The holder key the list uses for an actor that can hold a session allowance.
 pub fn allowance_key(actor: Actor) -> Option<&'static str> {
     match actor {
@@ -20,6 +48,12 @@ pub fn allowance_key(actor: Actor) -> Option<&'static str> {
         Actor::Mcp => Some("mcp"),
         Actor::User | Actor::System => None,
     }
+}
+
+/// True when a read started with sequence number `read` is still the newest one, so its rows
+/// may replace the kept copy. An older read that finishes late must not overwrite newer rows.
+pub fn is_newest_read(newest: u64, read: u64) -> bool {
+    newest == read
 }
 
 /// The rows for the chat list, in the order the session allowed them.
@@ -96,6 +130,12 @@ pub fn default_permission_rules_path() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_read_that_is_not_the_newest_is_dropped() {
+        assert!(is_newest_read(3, 3));
+        assert!(!is_newest_read(4, 3));
+    }
 
     #[test]
     fn only_the_agent_and_mcp_keys_have_a_list_row() {

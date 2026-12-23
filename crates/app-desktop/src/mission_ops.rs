@@ -21,6 +21,10 @@ const NOT_IN_SEQUENCE: &str = "The command is no longer in the mission. Reload a
 pub(crate) const CUT_REFUSAL: &str =
     "This command is too long to edit here. Edit it in the script.";
 
+/// Notice for a command that shares its line with another. `sequence.set` refuses such a command,
+/// so the tree and the panel show it read only and say why.
+pub(crate) const SHARED_LINE_NOTICE: &str = "This command shares its line with another command, so it is read only here. Edit the script directly.";
+
 /// Message for a block command, whose body the tree and panel do not edit.
 pub(crate) const BLOCK_EDIT_REFUSAL: &str =
     "A block command cannot be changed here. Edit it in the script.";
@@ -344,6 +348,15 @@ pub(crate) fn shared_start_lines(commands: &[ListedCommand]) -> BTreeSet<usize> 
     let mut shared = BTreeSet::new();
     collect_lines(commands, &mut lines, &mut shared);
     shared
+}
+
+/// The notice for the command at `path` when it is read only because its line is shared, or
+/// `None` when the command can be edited (or the path names nothing).
+pub(crate) fn read_only_reason(commands: &[ListedCommand], path: &[usize]) -> Option<&'static str> {
+    let command = listed_at(commands, path)?;
+    shared_start_lines(commands)
+        .contains(&command.line)
+        .then_some(SHARED_LINE_NOTICE)
 }
 
 fn tree_command(

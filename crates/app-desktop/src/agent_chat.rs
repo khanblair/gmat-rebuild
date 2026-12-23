@@ -9,7 +9,7 @@ use app_core::actions::PendingRequest;
 use app_core::permissions::{PermissionMode as AppMode, RiskClass as AppRisk};
 use app_core::run_check::RunFinding;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use providers::Message;
 use ui::components::{
@@ -32,6 +32,7 @@ pub struct PendingApproval {
 #[derive(Debug, Clone, Default)]
 pub struct AgentChat {
     pub mode: PermissionMode,
+    pub permissions: crate::agent_permissions::PermissionRowState,
     pub turn: AgentTurnState,
     pub items: Vec<ConversationItem>,
     /// History sent with the next message. Every tool call in it has a result.
@@ -46,13 +47,6 @@ pub struct AgentChat {
 impl AgentChat {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// True while a session thread is still running, stopped or not.
-    pub fn session_thread_running(&self) -> bool {
-        self.worker
-            .as_ref()
-            .is_some_and(|running| running.load(Ordering::SeqCst))
     }
 
     /// Ends the approval on screen as refused, because it can no longer be answered. Its

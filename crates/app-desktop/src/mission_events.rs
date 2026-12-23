@@ -8,8 +8,8 @@ use ui::components::{CommandPanelEvent, MissionTreeEvent};
 
 use crate::mission_ops::{
     Listing, Place, SeqWrite, addable_command_types, after_place, append_place, before_place,
-    command_template, edit_write, fetch_listing, listed_at, move_place, rename_write, run_write,
-    shared_start_lines, tree_commands,
+    command_template, edit_write, fetch_listing, listed_at, move_place, read_only_reason,
+    rename_write, run_write, shared_start_lines, tree_commands,
 };
 use crate::resource_book::NO_MISSION;
 use crate::resource_events::UNSAVED_TEXT;
@@ -130,10 +130,16 @@ impl MainWindow {
             .read(cx)
             .selected()
             .map(|path| path.to_vec());
+        // A command that shares its line is read only: the panel stays empty and the notice says why.
+        let read_only = selected
+            .as_deref()
+            .and_then(|path| read_only_reason(&self.mission_book.listing.commands, path));
         let shown = selected.and_then(|path| {
             listed_at(&self.mission_book.listing.commands, &path)
+                .filter(|_| read_only.is_none())
                 .map(|command| (command.kind.clone(), command.text.clone()))
         });
+        self.mission_book.read_only_notice = read_only.map(str::to_string);
         let panel = self.mission_book.panel.clone();
         panel.update(cx, |panel, cx| match shown {
             Some((kind, text)) => panel.set_command(kind, text, cx),

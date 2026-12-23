@@ -355,6 +355,7 @@ impl MainWindow {
     fn agent_answer(&mut self, id: &str, decision: ApprovalDecision, cx: &mut Context<Self>) {
         if self.mcp_card_is(id) {
             self.mcp_answer(id, decision, cx);
+            self.agent_refresh_rows(cx);
             return;
         }
         if !self.agent.answer(id, decision) {
@@ -384,14 +385,22 @@ impl MainWindow {
                 // The approval runs on the session thread, never on the interface thread.
                 let reject_session = Arc::clone(&session);
                 let reject_id = request_id.clone();
+                let rows_session = Arc::clone(&session);
+                let (done_tx, done_rx) = futures::channel::oneshot::channel();
                 let accepted = desk.approve(
                     id,
-                    Box::pin(async move { approve_on_session(&session, &request_id, grant) }),
+                    Box::pin(async move {
+                        let outcome = approve_on_session(&session, &request_id, grant);
+                        // Tells the window that the approval ran, so it can read the lists again.
+                        let _ = done_tx.send(());
+                        outcome
+                    }),
                 );
                 if !accepted {
                     // The desk no longer holds this request: the session must not wait for it.
                     reject_in_session(cx, reject_session, reject_id);
                 }
+                self.agent_refresh_rows_after(done_rx, rows_session, cx);
             }
             ApprovalDecision::Refuse => {
                 desk.reject(id);

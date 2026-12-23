@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::mission_ops::{
     BLOCK_START_REFUSAL, ListedCommand, Place, SeqWrite, addable_command_types, after_place,
     append_place, before_place, command_template, edit_write, listed_at, move_place, parse_listing,
-    rename_write, renamed_text, shared_start_lines, tree_commands,
+    read_only_reason, rename_write, renamed_text, shared_start_lines, tree_commands,
 };
 use crate::resource_ops::ResourceRecord;
 
@@ -144,6 +144,19 @@ fn shared_line_commands_cannot_be_renamed_in_the_tree() {
             .iter()
             .all(|row| !row.can_rename)
     );
+}
+
+#[test]
+fn a_command_that_shares_its_line_is_read_only_with_a_reason() {
+    let commands = vec![
+        plain("Propagate", 2, Some("P1"), "Propagate P1(Sat);"),
+        plain("Propagate", 2, Some("P2"), "Propagate P2(Sat);"),
+        plain("Report", 3, Some("R1"), "Report R1 Sat.X;"),
+    ];
+    assert!(read_only_reason(&commands, &[0]).is_some_and(|notice| notice.contains("read only")));
+    assert!(read_only_reason(&commands, &[1]).is_some());
+    assert_eq!(read_only_reason(&commands, &[2]), None);
+    assert_eq!(read_only_reason(&commands, &[9]), None);
 }
 
 #[test]

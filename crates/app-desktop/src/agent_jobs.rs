@@ -11,6 +11,7 @@ use app_core::actions::{ActionError, ActionOutput, ActionSession};
 use providers::{Message, Provider};
 use ui::components::{ApprovalRequest, PermissionMode};
 
+use crate::agent_chat::AgentChat;
 use crate::{
     agent_chat::{approval_card, panel_risk},
     agent_wiring::permissions::apply_desired_mode,
@@ -210,4 +211,13 @@ fn mission_still_open(
 ) -> bool {
     this.update(cx, |this, _| this.agent_generation == generation)
         .unwrap_or(false)
+}
+
+impl AgentChat {
+    /// True while a session thread is still running, stopped or not.
+    pub fn session_thread_running(&self) -> bool {
+        self.worker
+            .as_ref()
+            .is_some_and(|running| running.load(Ordering::SeqCst))
+    }
 }
