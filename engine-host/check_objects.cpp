@@ -49,7 +49,8 @@ void collect(GmatBase* object, std::vector<CheckFileField>& fields,
 {
    if (object == nullptr || !visited.insert(object).second) return;
    if (depth > kCheckMaxDepth) {
-      fields.push_back({object->GetName() + ".owned", {}, true, false});
+      fields.push_back({object->GetName() + ".owned", {}, true, false, false, false,
+                        object});
       return;
    }
    const std::string type = object->GetTypeName();
@@ -57,7 +58,8 @@ void collect(GmatBase* object, std::vector<CheckFileField>& fields,
                             object->IsOfType("EventLocator");
    const bool python_type = type == "ExternalModel" || type == "ExternalForceModel";
    if (python_type)
-      fields.push_back({object->GetName() + ".External", {}, false, true, true});
+      fields.push_back({object->GetName() + ".External", {}, false, true, true, false,
+                        object});
    for (Integer id = 0; id < object->GetParameterCount(); ++id) {
       std::string name;
       try {
@@ -85,7 +87,8 @@ void collect(GmatBase* object, std::vector<CheckFileField>& fields,
             // the file that search found. An empty result stays unknown.
             path = object_parameter(object, "PotentialFileFullPath");
             if (path.empty()) {
-               fields.push_back({object->GetName() + "." + name, {}, false, python_type});
+               fields.push_back({object->GetName() + "." + name, {}, false, python_type,
+                                 false, false, object});
                continue;
             }
          }
@@ -102,14 +105,16 @@ void collect(GmatBase* object, std::vector<CheckFileField>& fields,
             if (name == "Filename")
                path = report->GetFullPathFileName();
          }
-         fields.push_back({object->GetName() + "." + name, path, written, python_type});
+         fields.push_back({object->GetName() + "." + name, path, written, python_type,
+                           false, false, object});
       } catch (const BaseException&) {
          fields.push_back({object->GetName() + "." + name, {}, written, python_type,
-                           false, true});
+                           false, true, object});
       }
    }
    if (output_type && fields.empty())
-      fields.push_back({object->GetName() + ".Filename", {}, true, false});
+      fields.push_back({object->GetName() + ".Filename", {}, true, false, false, false,
+                        object});
    for (Integer index = 0; index < object->GetOwnedObjectCount(); ++index)
       collect(object->GetOwnedObject(index), fields, visited, depth + 1);
 }

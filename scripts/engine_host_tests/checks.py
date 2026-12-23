@@ -149,6 +149,10 @@ def check_cases(start, wait_ready, send, frame, finish):
         if not any(item.get("name") == "GetDerivatives"
                    for item in (external_check or {}).get("python_calls", [])):
             raise RuntimeError("external force model call was not listed: " + repr(external_check))
+        if any(item.get("reason") == "ExternalForceModel requires Python plugin"
+               for item in (external_check or {}).get("unknown", [])):
+            raise RuntimeError("loaded external force model was reported unknown: " +
+                               repr(external_check))
     elif external_end.get("status") != "load-error" or external_error is None:
         raise RuntimeError("external force model fixture ended badly: " + repr(external_end))
 

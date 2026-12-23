@@ -5,11 +5,13 @@
 #include <cstddef>
 #include <exception>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "BaseException.hpp"
 #include "GmatBase.hpp"
+#include "GmatGlobal.hpp"
 #include "Spacecraft.hpp"
 #include "gmatdefs.hpp"
 #include "host.hpp"
@@ -22,6 +24,8 @@ namespace {
 constexpr std::size_t kDescribeLimit = 1000;
 // Command names per frame, so every frame stays far below the frame limit.
 constexpr std::size_t kCommandsPerFrame = 500;
+// Longest default text sent for one field. A longer value is left out, not cut.
+constexpr std::size_t kDefaultLimit = 256;
 
 struct DescribeTotals {
    std::size_t resource_types = 0;
@@ -85,6 +89,58 @@ std::vector<Integer> parameter_ids(GmatBase* probe)
    return ids;
 }
 
+// The default of one field, written as GMAT writes it in a script: numbers at the
+// data precision, strings and names without quotes. Returns false when the engine
+// gives no such value, so the field is sent without a default.
+bool default_text(GmatBase* probe, Integer id, std::string& text)
+{
+   std::ostringstream out;
+   out.precision(GmatGlobal::Instance()->GetDataPrecision());
+   switch (probe->GetParameterType(id)) {
+   case Gmat::REAL_TYPE:
+   case Gmat::TIME_TYPE:
+      out << probe->GetRealParameter(id);
+      break;
+   case Gmat::INTEGER_TYPE:
+      out << probe->GetIntegerParameter(id);
+      break;
+   case Gmat::UNSIGNED_INT_TYPE:
+      out << probe->GetUnsignedIntParameter(id);
+      break;
+   case Gmat::BOOLEAN_TYPE:
+      out << (probe->GetBooleanParameter(id) ? "true" : "false");
+      break;
+   case Gmat::ON_OFF_TYPE:
+      out << probe->GetOnOffParameter(id);
+      break;
+   case Gmat::STRING_TYPE:
+   case Gmat::FILENAME_TYPE:
+   case Gmat::OBJECT_TYPE:
+   case Gmat::ENUMERATION_TYPE:
+   case Gmat::COLOR_TYPE:
+      out << probe->GetStringParameter(id);
+      break;
+   default:
+      return false;
+   }
+   text = out.str();
+   return !text.empty() && text.size() <= kDefaultLimit;
+}
+
+// The ,"default":"..." part for one field, or nothing when the engine gives no default.
+// Only settable fields are read: a computed output (for example PowerSystem's
+// TotalPowerAvailable) can fault on a fresh object, and it has no value to set.
+std::string default_part(GmatBase* probe, Integer id, bool settable)
+{
+   std::string text;
+   try {
+      if (settable && default_text(probe, id, text))
+         return "," + json_string("default", text);
+   } catch (const BaseException&) {
+   }
+   return "";
+}
+
 // Reads every parameter. A parameter whose name or type the engine will not
 // report is counted as skipped, never invented. A name listed twice is sent once.
 FieldScan scan_fields(GmatBase* probe)
@@ -106,8 +162,11 @@ FieldScan scan_fields(GmatBase* probe)
       // The engine does not answer read-only for some element ids (Spacecraft
       // SMA and similar). Those send null, not a guessed value.
       std::string read_only = "null";
+      bool settable = false;
       try {
-         read_only = bool_json(probe->IsParameterReadOnly(id));
+         const bool locked = probe->IsParameterReadOnly(id);
+         read_only = bool_json(locked);
+         settable = !locked;
       } catch (const BaseException&) {
       }
       if (name.empty() || type.empty()) {
@@ -123,7 +182,7 @@ FieldScan scan_fields(GmatBase* probe)
       if (count != 0)
          fields += ",";
       fields += "{" + json_string("name", name) + "," + json_string("type", type) +
-                ",\"read_only\":" + read_only + "}";
+                ",\"read_only\":" + read_only + default_part(probe, id, settable) + "}";
       ++count;
    }
    scan.json = "[" + fields + "]";

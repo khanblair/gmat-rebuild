@@ -18,6 +18,9 @@ struct CheckFileField {
    // True when GMAT refused to read the value. The caller decides whether the
    // script could have set it.
    bool unexposed = false;
+   // Object that exposed this field. Owned objects are flattened into the
+   // parent's field list, so callers must use this object for parameters.
+   GmatBase* owner = nullptr;
 };
 
 std::vector<CheckFileField> inspect_file_fields(GmatBase* object, std::size_t depth);

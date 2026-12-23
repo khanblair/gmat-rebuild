@@ -381,8 +381,8 @@ private:
          const std::string object_where = where + " (" + object->GetName() + ")";
          for (const auto& field : inspect_file_fields(object, depth)) {
             if (field.external_python) {
-               add_python(object_parameter(object, "DerivativesFunction"), object_where);
-               add_unknown("plugin", "ExternalForceModel requires Python plugin", object_where);
+               GmatBase* source = field.owner == nullptr ? object : field.owner;
+               add_python(object_parameter(source, "DerivativesFunction"), object_where);
             }
             if (field.marker)
                continue;

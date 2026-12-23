@@ -34,4 +34,18 @@ def describe_case(start, wait_ready, send, frame, finish):
         raise RuntimeError("Spacecraft has no SMA field: " + repr(spacecraft))
     if "Propagate" not in commands:
         raise RuntimeError("describe did not list the Propagate command")
+    expect_default(spacecraft, "DryMass", "850")
+    expect_default(spacecraft, "DateFormat", "TAIModJulian")
+    expect_default(resources["ReportFile"], "LeftJustify", "On")
+    expect_default(resources["ConicalFOV"], "Alpha", "255")
     finish(sock, process)
+
+
+def expect_default(resource, name, value):
+    resource_name = resource["name"]
+    field = next((f for f in resource.get("fields", []) if f.get("name") == name), None)
+    if field is None:
+        raise RuntimeError(resource_name + " has no " + name + " field")
+    if field.get("default") != value:
+        raise RuntimeError(resource_name + "." + name + " default is " + repr(field.get("default")) +
+                           ", expected " + repr(value))

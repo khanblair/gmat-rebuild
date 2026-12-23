@@ -226,7 +226,9 @@ mission output. The host sends each answer part in its own `describe` frame:
   once per creatable resource type. `read_only` is `null` when the engine
   does not answer it (Spacecraft element names such as `SMA` are one case).
   A field whose name or type the engine will not report is counted in
-  `skipped_fields`, never invented.
+  `skipped_fields`, never invented. A settable field may also carry `default`:
+  the value a new object holds, as text, at most 256 bytes. The key is absent
+  when the engine gives no value (lists and arrays included) or a longer one.
 * `{"kind":"commands","names":["Propagate"]}`, in blocks of at most 500 names.
 * `{"kind":"summary","resource_types_truncated":false,"commands_truncated":false,"skipped_types":0}`
   once, after every other part. A resource type the engine lists but cannot
