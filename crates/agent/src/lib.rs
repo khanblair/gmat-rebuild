@@ -8,6 +8,7 @@ mod approval_desk;
 mod evaluation;
 mod evaluation_checks;
 mod evaluation_run;
+mod plan;
 mod question;
 mod session;
 
@@ -28,6 +29,7 @@ pub use evaluation::{
     EvaluationWorkspace, StartingFile, TaskDefinition, TaskReport, evaluate_task,
     prepare_workspace,
 };
+pub use plan::PROPOSE_PLAN_TOOL;
 pub use question::{
     ASK_USER_TOOL, AskAnswer, AskOption, AskRequest, QuestionDesk, ask_user_definition,
 };
@@ -64,6 +66,11 @@ pub trait Tools: Send + Sync {
     /// blocking action moved to a thread) finishes and is recorded.
     fn start_call<'a>(&'a self, call: &'a ToolCall) -> BoxFuture<'a, CallStart<'a>> {
         Box::pin(async move { CallStart::Run(self.call(call)) })
+    }
+    /// True once a plan was stored in this turn. The session ends the turn after the calls of
+    /// the reply that proposed it. The default is no plan.
+    fn plan_proposed(&self) -> bool {
+        false
     }
 }
 

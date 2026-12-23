@@ -330,8 +330,9 @@ fn definitions_come_from_the_action_table() {
         .into_iter()
         .map(|spec| spec.tool_name.to_string())
         .collect();
-    // The ask tool is not an action. ActionTools adds it after the action table.
+    // The ask tool and the plan tool are not actions. ActionTools adds them after the action table.
     expected.push(agent::ASK_USER_TOOL.to_string());
+    expected.push(agent::PROPOSE_PLAN_TOOL.to_string());
     assert_eq!(names, expected);
     assert!(names.iter().any(|name| name == "run_start"));
 }

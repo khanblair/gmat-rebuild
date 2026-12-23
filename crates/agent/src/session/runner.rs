@@ -191,6 +191,10 @@ impl Session<'_> {
             return Some(EndReason::Done);
         }
         self.run_tool_calls(&calls).await;
+        // A stored plan ends the turn: the user answers it before the agent goes on.
+        if self.tools.plan_proposed() {
+            return Some(EndReason::Done);
+        }
         None
     }
 

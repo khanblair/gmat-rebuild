@@ -112,12 +112,14 @@ impl TaskDefinition {
     fn validate_limits(&self) -> Result<(), EvaluationError> {
         // Ask requests every edit; read-only requests nothing that writes. Auto
         // would run edits without a request, so the report's list would be partial.
+        // Plan waits for a user's approval that no evaluation can give.
         if !matches!(
             self.permission_mode,
             PermissionMode::Ask | PermissionMode::ReadOnly
         ) {
             return Err(invalid(
-                "permission mode must be ask or read-only; auto runs edits without a request",
+                "permission mode must be ask or read-only; auto runs edits without a request, \
+                 and plan waits for a user's approval",
             ));
         }
         if self.max_turns == 0 || self.max_turns > MAX_TURNS {

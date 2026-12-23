@@ -7,6 +7,7 @@
 mod format;
 mod run_wait;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -17,6 +18,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use crate::approval_desk::{Answer, ApprovedAction};
+use crate::plan::{PLAN_SENT_TEXT, PROPOSE_PLAN_TOOL, parse_plan, plan_definition};
 use crate::question::{
     ASK_USER_TOOL, NO_USER_MESSAGE, answer_content, ask_user_definition, parse_ask,
 };
@@ -45,6 +47,8 @@ pub struct ActionTools {
     started: Mutex<Vec<String>>,
     /// Where `ask_user` waits for the answer. Without one, no user can answer.
     questions: Option<QuestionDesk>,
+    /// Set once `propose_plan` stored a plan in this value's turn.
+    plan_sent: AtomicBool,
 }
 
 impl ActionTools {
@@ -57,6 +61,7 @@ impl ActionTools {
             run_poll: DEFAULT_RUN_POLL,
             started: Mutex::new(Vec::new()),
             questions: None,
+            plan_sent: AtomicBool::new(false),
         }
     }
 
@@ -106,6 +111,9 @@ impl ActionTools {
         if call.name == ASK_USER_TOOL {
             return self.start_question(call);
         }
+        if call.name == PROPOSE_PLAN_TOOL {
+            return self.start_plan(call).await;
+        }
         match self.invoke(&call.name, call.arguments.clone()).await {
             Err(err) => CallStart::Run(Box::pin(async move { Err(err) })),
             Ok(CallOutcome::Completed { output }) => CallStart::Run(Box::pin(self.finish(output))),
@@ -118,6 +126,31 @@ impl ActionTools {
                     decision: Box::pin(self.decide(answer)),
                 })
             }
+        }
+    }
+
+    /// Stores the plan through the action handle, which checks the mode and the text. The
+    /// result tells the model to stop. The session ends the turn after this reply.
+    async fn start_plan<'a>(&'a self, call: &'a ToolCall) -> CallStart<'a> {
+        let stored = match parse_plan(&call.arguments) {
+            Ok(text) => {
+                let handle = Arc::clone(&self.handle);
+                match tokio::task::spawn_blocking(move || handle.propose_plan(&text)).await {
+                    Ok(Ok(())) => Ok(()),
+                    Ok(Err(err)) => Err(error_text(err)),
+                    Err(_) => Err(ToolError::new("the action thread stopped early")),
+                }
+            }
+            Err(err) => Err(err),
+        };
+        match stored {
+            Ok(()) => {
+                self.plan_sent.store(true, Ordering::SeqCst);
+                CallStart::Run(Box::pin(async {
+                    Ok::<String, ToolError>(PLAN_SENT_TEXT.to_string())
+                }))
+            }
+            Err(err) => CallStart::Run(Box::pin(async move { Err(err) })),
         }
     }
 
@@ -183,7 +216,12 @@ impl Tools for ActionTools {
             })
             .collect();
         defs.push(ask_user_definition());
+        defs.push(plan_definition());
         defs
+    }
+
+    fn plan_proposed(&self) -> bool {
+        self.plan_sent.load(Ordering::SeqCst)
     }
 
     /// Runs a call to the end, waiting for an answer if it needs approval.
