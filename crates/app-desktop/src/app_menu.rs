@@ -8,6 +8,12 @@ use gpui_kit::{
     component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
 };
 
+use ui::components::{
+    CommandAppend, CommandDelete, CommandInsertAfter, CommandInsertBefore, CommandMoveDown,
+    CommandMoveUp, CommandRename, CommandSummary, ResourceAdd, ResourceClone, ResourceDelete,
+    ResourceRename,
+};
+
 use crate::actions::{
     CloseOverlay, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, MinimizeWindow, NewMission,
     NextTab, OpenHelp, OpenMission, OpenRecent, OpenSettings, PauseRun, PrevTab, Quit, RunMission,
@@ -29,16 +35,7 @@ pub fn menus(recent: &[String]) -> Vec<Menu> {
             MenuItem::separator(),
             MenuItem::action("Save", SaveScript),
         ]),
-        Menu::new("Edit").items([
-            MenuItem::os_action("Undo", Undo, OsAction::Undo),
-            MenuItem::os_action("Redo", Redo, OsAction::Redo),
-            MenuItem::separator(),
-            MenuItem::os_action("Cut", Cut, OsAction::Cut),
-            MenuItem::os_action("Copy", Copy, OsAction::Copy),
-            MenuItem::os_action("Paste", Paste, OsAction::Paste),
-            MenuItem::separator(),
-            MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
-        ]),
+        Menu::new("Edit").items(edit_items()),
         Menu::new("View").items([
             MenuItem::action("Show or Hide Left Panel", ToggleLeftPanel),
             MenuItem::action("Show or Hide Agent Panel", ToggleAgentPanel),
@@ -92,4 +89,32 @@ fn recent_label(path: &str) -> String {
         Some(folder) => format!("{name} ({folder})"),
         None => name.to_owned(),
     }
+}
+
+/// The Edit menu: text editing first, then the tree actions after a separator.
+fn edit_items() -> Vec<MenuItem> {
+    vec![
+        MenuItem::os_action("Undo", Undo, OsAction::Undo),
+        MenuItem::os_action("Redo", Redo, OsAction::Redo),
+        MenuItem::separator(),
+        MenuItem::os_action("Cut", Cut, OsAction::Cut),
+        MenuItem::os_action("Copy", Copy, OsAction::Copy),
+        MenuItem::os_action("Paste", Paste, OsAction::Paste),
+        MenuItem::separator(),
+        MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+        MenuItem::separator(),
+        MenuItem::action("Add Resource", ResourceAdd),
+        MenuItem::action("Clone Resource", ResourceClone),
+        MenuItem::action("Rename Resource", ResourceRename),
+        MenuItem::action("Delete Resource", ResourceDelete),
+        MenuItem::separator(),
+        MenuItem::action("Append Command", CommandAppend),
+        MenuItem::action("Insert Command Before", CommandInsertBefore),
+        MenuItem::action("Insert Command After", CommandInsertAfter),
+        MenuItem::action("Rename Command", CommandRename),
+        MenuItem::action("Delete Command", CommandDelete),
+        MenuItem::action("Move Command Up", CommandMoveUp),
+        MenuItem::action("Move Command Down", CommandMoveDown),
+        MenuItem::action("Show Command Summary", CommandSummary),
+    ]
 }

@@ -113,6 +113,49 @@ fn menu_bar_names_every_toolbar_action() {
 }
 
 #[test]
+fn edit_menu_lists_the_tree_actions_after_a_separator() {
+    let bar = menus(&[]);
+    let edit = bar
+        .iter()
+        .find(|menu| menu.name == "Edit")
+        .expect("Edit menu");
+    let names: Vec<String> = edit
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            MenuItem::Action { name, .. } => Some(name.to_string()),
+            _ => None,
+        })
+        .collect();
+    let wanted = [
+        "Add Resource",
+        "Clone Resource",
+        "Rename Resource",
+        "Delete Resource",
+        "Append Command",
+        "Insert Command Before",
+        "Insert Command After",
+        "Rename Command",
+        "Delete Command",
+        "Move Command Up",
+        "Move Command Down",
+        "Show Command Summary",
+    ];
+    for name in wanted {
+        assert!(names.iter().any(|item| item == name), "missing {name}");
+    }
+    let first = edit
+        .items
+        .iter()
+        .position(|item| matches!(item, MenuItem::Action { name, .. } if name == "Add Resource"))
+        .expect("Add Resource item");
+    assert!(
+        matches!(edit.items[first - 1], MenuItem::Separator),
+        "the tree actions follow a separator"
+    );
+}
+
+#[test]
 fn open_recent_lists_each_recent_mission_with_its_folder() {
     let bar = menus(&["/Users/me/Missions/Sat.script".to_owned()]);
     let file = bar
