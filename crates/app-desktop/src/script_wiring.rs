@@ -4,12 +4,14 @@
 
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::script_pane::{
     SaveIntent, ScriptPane, ScriptPaneEvent, SessionHold, Source, recovery_path,
 };
 use crate::shell::MainWindow;
+use crate::workspace_files::PYTHON_NO_MISSION_NOTICE;
 
 impl MainWindow {
     /// Creates the script pane and the subscription that routes its events to the window.
@@ -38,13 +40,51 @@ impl MainWindow {
     }
 
     fn save_script(&mut self, intent: SaveIntent, window: &mut Window, cx: &mut Context<Self>) {
+        // A run from a `.py` file runs the mission from disk. It does not save the `.py` file.
+        if intent == SaveIntent::SyncAndRun && self.script_shows_python(cx) {
+            self.start_run(cx);
+            return;
+        }
         let pane = self.script_pane.clone();
         pane.update(cx, |pane, cx| pane.save(intent, window, cx));
+    }
+
+    /// The folder the open mission works in: its file path without the mission's relative path.
+    pub(crate) fn mission_workspace(&self) -> Option<PathBuf> {
+        let runner = self.runner.as_ref()?;
+        let file = runner.mission_file_path()?;
+        let depth = Path::new(runner.mission_relative_path()?)
+            .components()
+            .count();
+        file.ancestors().nth(depth).map(Path::to_path_buf)
+    }
+
+    /// Shows a `.py` file of the open mission's workspace in the Script tab. The mission and its
+    /// run do not change. The caller has already asked about unsaved text.
+    pub(crate) fn show_python_file(&mut self, rel: String, cx: &mut Context<Self>) {
+        let (Some(workspace), Some(session)) =
+            (self.mission_workspace(), self.open_mission_session())
+        else {
+            self.set_notice(PYTHON_NO_MISSION_NOTICE, cx);
+            return;
+        };
+        let source = Source {
+            file: workspace.join(&rel),
+            path: rel,
+            recovery_file: None,
+            session: Arc::new(SessionHold::new(session)),
+        };
+        let pane = self.script_pane.clone();
+        pane.update(cx, |pane, cx| pane.request_open(Some(source), cx));
     }
 
     /// Asks the pane to show the open mission's script. The pane reads it on its next
     /// render, which has a window. Called when a mission opens or starts.
     pub(crate) fn script_mission_changed(&mut self, cx: &mut Context<Self>) {
+        // A `.py` file with unsaved text stays up. A mission write does not replace it.
+        if self.script_pane.read(cx).holds_python_edits(cx) {
+            return;
+        }
         let source = self.runner.as_ref().and_then(|runner| {
             let file = runner.mission_file_path()?;
             let path = runner.mission_relative_path()?.to_owned();

@@ -10,8 +10,8 @@ use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, open_window, 
 use crate::shell::MainWindow;
 use crate::workspace_actions::{WorkspaceBook, checked_folder};
 use crate::workspace_files::{
-    MAX_DEPTH, MAX_FILES, OpenTarget, PYTHON_NOTICE, check_workspace_folder, is_listed_name,
-    list_workspace_files, non_runnable_reason, opens_in_script_tab, relative_to_root,
+    MAX_DEPTH, MAX_FILES, OpenTarget, check_workspace_folder, is_listed_name, list_workspace_files,
+    non_runnable_reason, opens_in_script_tab, python_relative_path, relative_to_root,
     resolve_open_target,
 };
 
@@ -228,11 +228,25 @@ fn choosing_a_listed_file_asks_about_unsaved_text_first(cx: &mut TestAppContext)
     assert_eq!(name.as_deref(), Some("Alpha.script"), "mission kept");
 }
 
+#[test]
+fn a_python_file_is_relative_to_the_workspace_only_inside_it() {
+    let root = scratch("py-rel");
+    let inside = root.join("sub/helper.py");
+    let outside = root.parent().expect("parent").join("outside-helper.py");
+    write(&inside);
+    assert_eq!(
+        python_relative_path(&root, &inside).as_deref(),
+        Some("sub/helper.py")
+    );
+    assert_eq!(python_relative_path(&root, &outside), None);
+    assert_eq!(python_relative_path(&root, &root.join("a.script")), None);
+}
+
 #[gpui_kit::test]
-fn choosing_a_python_file_says_why_it_cannot_open(cx: &mut TestAppContext) {
+fn choosing_a_python_file_shows_its_text_and_saving_writes_it(cx: &mut TestAppContext) {
     let env = LiveEnv::new("ws-list-py");
     let dir_a = env.mission_a.parent().expect("alpha folder").to_path_buf();
-    write(&dir_a.join("helper.py"));
+    fs::write(dir_a.join("helper.py"), "print('one')\n").expect("write python file");
     let launcher = ScriptedLauncher::new(FakePlan::Complete);
     let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), launcher));
 
@@ -243,9 +257,41 @@ fn choosing_a_python_file_says_why_it_cannot_open(cx: &mut TestAppContext) {
     });
     settle(cx);
 
-    let notice = cx.update(|_, cx| shell.read(cx).notice());
-    assert_eq!(notice, Some(PYTHON_NOTICE));
+    let path = cx.update(|_, cx| shell.read(cx).script_pane.read(cx).source().map(|s| s.path));
+    assert_eq!(
+        path.as_deref(),
+        Some("helper.py"),
+        "the python file is shown"
+    );
+    let shown = cx.update(|_, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.read(cx).text(cx).to_string()
+    });
+    assert_eq!(shown, "print('one')\n");
     assert!(!cx.has_pending_prompt());
+    let name = cx.update(|_, cx| shell.read(cx).mission_name().map(str::to_owned));
+    assert_eq!(
+        name.as_deref(),
+        Some("Alpha.script"),
+        "the mission does not change"
+    );
+
+    cx.update(|window, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| {
+            editor.set_text("print('two')\n", window, cx)
+        });
+    });
+    settle(cx);
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| this.save_from_toolbar(window, cx));
+    });
+    settle(cx);
+
+    let on_disk = fs::read_to_string(dir_a.join("helper.py")).expect("read python file");
+    assert_eq!(on_disk, "print('two')\n", "saving writes the python file");
     let name = cx.update(|_, cx| shell.read(cx).mission_name().map(str::to_owned));
     assert_eq!(name.as_deref(), Some("Alpha.script"));
 }

@@ -13,6 +13,8 @@ use crate::shell::MainWindow;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AfterConfirm {
     OpenMission(PathBuf),
+    /// Shows a `.py` file of the workspace, by its path under the workspace folder.
+    OpenPython(String),
     /// Shows the new mission save panel. It runs only after the script's text is saved or
     /// discarded, so a cancel leaves no file behind.
     NewMission,
@@ -161,6 +163,7 @@ impl MainWindow {
     fn resume_after(&mut self, after: AfterConfirm, window: &mut Window, cx: &mut Context<Self>) {
         match after {
             AfterConfirm::OpenMission(path) => self.open_mission(path, cx),
+            AfterConfirm::OpenPython(rel) => self.show_python_file(rel, cx),
             AfterConfirm::NewMission => self.show_new_mission_panel(window, cx),
             AfterConfirm::CloseWindow => {
                 if self.handle_window_should_close(window, cx) {
@@ -204,10 +207,16 @@ impl MainWindow {
         }
     }
 
-    /// Run from the window (Cmd+R, the Run control). Unsaved text, or a save in flight, is
-    /// saved first; the run starts only when that save succeeds.
+    /// True when the editor holds a `.py` file. Run does not save it: the mission runs from disk.
+    pub(crate) fn script_shows_python(&self, cx: &Context<Self>) -> bool {
+        self.script_pane.read(cx).shows_python()
+    }
+
+    /// Run from the window (Cmd+R, the Run control). Unsaved mission text, or a save in flight,
+    /// is saved first; the run starts only when that save succeeds. A `.py` file is never saved
+    /// by a run.
     pub(crate) fn run_from_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.script_blocks_change(cx) {
+        if self.script_blocks_change(cx) && !self.script_shows_python(cx) {
             let pane = self.script_pane.clone();
             pane.update(cx, |pane, cx| pane.save(SaveIntent::SyncAndRun, window, cx));
         } else {
@@ -218,7 +227,7 @@ impl MainWindow {
     /// Run from a control that has no window handle (the toolbar). It defers to the window
     /// when the script has unsaved text, so the save and the run share one path.
     pub(crate) fn run_from_toolbar(&mut self, cx: &mut Context<Self>) {
-        if !self.script_blocks_change(cx) {
+        if !self.script_blocks_change(cx) || self.script_shows_python(cx) {
             self.start_run(cx);
             return;
         }

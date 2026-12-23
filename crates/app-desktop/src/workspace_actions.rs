@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{Context, PathPromptOptions, Task, Window};
 
 use crate::new_mission::current_home;
+use crate::script_gate::AfterConfirm;
 use crate::shell::MainWindow;
 use crate::workspace_files::{
-    FileListing, LINK_NOTICE, MAX_DEPTH, PYTHON_NOTICE, check_workspace_folder,
-    list_workspace_files, opens_in_script_tab,
+    FileListing, LINK_NOTICE, MAX_DEPTH, PYTHON_NO_MISSION_NOTICE, PYTHON_OUTSIDE_NOTICE,
+    check_workspace_folder, is_python_name, list_workspace_files, opens_in_script_tab,
+    python_relative_path,
 };
 
 /// The workspace folder the user opened, and the Files list read from it.
@@ -47,6 +49,17 @@ impl WorkspaceBook {
 /// a link here: opening it reports the error.
 pub(crate) fn is_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
+/// The `/`-separated path of a `.py` file inside the workspace folder. A link is refused, and so
+/// is a file outside the folder or one that cannot be found. Runs off the interface thread.
+fn python_target(workspace: &Path, path: &Path) -> Result<String, &'static str> {
+    if is_link(path) {
+        return Err(LINK_NOTICE);
+    }
+    let file = std::fs::canonicalize(path).map_err(|_| PYTHON_OUTSIDE_NOTICE)?;
+    let root = std::fs::canonicalize(workspace).map_err(|_| PYTHON_OUTSIDE_NOTICE)?;
+    python_relative_path(&root, &file).ok_or(PYTHON_OUTSIDE_NOTICE)
 }
 
 /// Checks a chosen folder off the interface thread: it must exist, and the workspace rule must
@@ -201,7 +214,7 @@ impl MainWindow {
     }
 
     /// A file chosen in the Files list. `.script` and `.gmf` files open through the same gate
-    /// as Open. A `.py` file cannot open yet, so the window says why.
+    /// as Open. A `.py` file shows in the Script tab beside the open mission.
     pub(crate) fn open_listed_file(
         &mut self,
         rel: String,
@@ -214,8 +227,11 @@ impl MainWindow {
         let Some(folder) = self.files_folder() else {
             return;
         };
+        if is_python_name(&rel) {
+            self.open_listed_python(folder.join(rel), window, cx);
+            return;
+        }
         if !opens_in_script_tab(&rel) {
-            self.set_notice(PYTHON_NOTICE, cx);
             return;
         }
         let path = folder.join(rel);
@@ -227,6 +243,42 @@ impl MainWindow {
             });
         })
         .detach();
+    }
+
+    /// A `.py` file chosen in the Files list. It must sit inside the open mission's workspace
+    /// folder, which is checked off the interface thread. With no mission open, the window says so.
+    fn open_listed_python(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(workspace) = self.mission_workspace() else {
+            self.set_notice(PYTHON_NO_MISSION_NOTICE, cx);
+            return;
+        };
+        let bg = cx.background_executor().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let checked = bg
+                .spawn(async move { python_target(&workspace, &path) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.finish_python_check(checked, window, cx)
+            });
+        })
+        .detach();
+    }
+
+    /// Asks about unsaved text, then shows the checked `.py` file.
+    fn finish_python_check(
+        &mut self,
+        checked: Result<String, &'static str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match checked {
+            Ok(rel) => {
+                if self.confirm_script_change(AfterConfirm::OpenPython(rel.clone()), window, cx) {
+                    self.show_python_file(rel, cx);
+                }
+            }
+            Err(message) => self.set_notice(message, cx),
+        }
     }
 
     fn open_checked_file(

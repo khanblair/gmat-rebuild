@@ -16,12 +16,13 @@ use gpui_kit::{
     component::{ActiveTheme as _, v_flex},
     div,
 };
-use ui::components::{ScriptEditor, ScriptEditorEvent, ScriptSyncState};
+use ui::components::{CompletionSource, ScriptEditor, ScriptEditorEvent, ScriptSyncState};
 
 mod actions;
 mod diff;
 mod feed;
 mod io;
+mod python;
 mod recovery;
 mod recovery_ui;
 mod session;
@@ -103,6 +104,8 @@ pub(crate) struct ScriptPane {
     /// A mission to show, taken on the next render (which has a window to load into).
     pending_open: Option<Option<Source>>,
     marks: LoadMarks,
+    /// The open mission's completion names, kept so they return when a `.py` file closes.
+    completion: CompletionSource,
     /// The "Show changes" panel.
     diff: DiffPanel,
     _subs: Vec<Subscription>,
@@ -149,6 +152,7 @@ impl ScriptPane {
             watch_task: None,
             pending_open: None,
             marks: LoadMarks::default(),
+            completion: CompletionSource::default(),
             diff: DiffPanel::default(),
             _subs: subs,
         }
@@ -235,6 +239,9 @@ impl ScriptPane {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         self.watch_task = None;
+        // The previous file's text and digest must not stay while this one loads.
+        self.disk_text.clear();
+        self.digest = None;
         self.changed_disk_text = None;
         self.changed_disk_digest = None;
         self.save_error = None;
@@ -243,6 +250,7 @@ impl ScriptPane {
         let recovery_file = source.recovery_file.clone();
         let mission_file = source.file.clone();
         self.source = Some(source);
+        self.apply_completion(cx);
         self.state = PaneState::Loading;
         self.refresh_sync(window, cx);
         let bg = cx.background_executor().clone();

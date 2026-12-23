@@ -17,14 +17,17 @@ impl ScriptPane {
         self.saving
     }
 
-    /// A run may start only after the displayed text belongs to this mission.
+    /// A run may start only after the displayed text belongs to this mission. A ready `.py` file
+    /// shown in its place also lets the mission run: the run reads the mission from disk, and
+    /// the mission has no unsaved text, because opening the `.py` file asked about it first.
     pub(crate) fn shows_mission(&self, path: &str, file: &Path) -> bool {
         self.pending_open.is_none()
             && self.state == PaneState::Ready
-            && self
-                .source
-                .as_ref()
-                .is_some_and(|source| source.path == path && source.file == file)
+            && (self.shows_python()
+                || self
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.path == path && source.file == file))
     }
 
     /// True when the file changed on disk while the editor had unsaved text.

@@ -47,10 +47,15 @@ impl ScriptPane {
         self.refresh_marks(cx);
     }
 
-    /// Hands the completion names to the editor.
-    pub(crate) fn set_completion_source(&self, source: CompletionSource, cx: &mut Context<Self>) {
-        self.editor
-            .update(cx, |editor, _| editor.set_completion_source(source));
+    /// Keeps the open mission's completion names and hands them to the editor. A `.py` file
+    /// shown in the editor gets none (see `apply_completion`).
+    pub(crate) fn set_completion_source(
+        &mut self,
+        source: CompletionSource,
+        cx: &mut Context<Self>,
+    ) {
+        self.completion = source;
+        self.apply_completion(cx);
     }
 
     /// Shows the marks while the editor holds the text that ran. Any other text, or another

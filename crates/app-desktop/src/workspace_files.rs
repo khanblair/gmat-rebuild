@@ -17,9 +17,13 @@ pub const MAX_FILES: usize = 500;
 /// Most directory entries the listing reads before it stops and says so.
 pub const MAX_ENTRIES: usize = 20_000;
 
-/// Message for a `.py` file. The script actions accept only `.script` and `.gmf`, so the Script
-/// tab cannot open or save Python files yet.
-pub const PYTHON_NOTICE: &str = "Python files cannot open in the Script tab yet. The script actions accept only .script and .gmf files.";
+/// Message for a `.py` file chosen when no mission is open.
+pub const PYTHON_NO_MISSION_NOTICE: &str =
+    "Open a mission first. A Python file opens in the Script tab beside it.";
+
+/// Message for a `.py` file outside the open mission's workspace folder, or one that cannot be found.
+pub const PYTHON_OUTSIDE_NOTICE: &str =
+    "This Python file is not inside the open mission's workspace folder, so it cannot open.";
 
 /// Message for a listed file that is a link. Links are not opened from the Files list.
 pub const LINK_NOTICE: &str = "This file is a link. Links cannot open from the Files list.";
@@ -32,6 +36,17 @@ pub fn is_listed_name(name: &str) -> bool {
 /// True for a `.script` or `.gmf` file, which the script actions can open.
 pub fn opens_in_script_tab(name: &str) -> bool {
     has_extension(name, &["script", "gmf"])
+}
+
+/// True for a `.py` file. It opens only in the Script tab, never as a mission.
+pub fn is_python_name(name: &str) -> bool {
+    has_extension(name, &["py"])
+}
+
+/// The `/`-separated path of a `.py` file under `workspace`, or `None` when the file is outside
+/// it or is not a `.py` file. Both paths must be canonical.
+pub fn python_relative_path(workspace: &Path, file: &Path) -> Option<String> {
+    relative_to_root(workspace, file).filter(|rel| is_python_name(rel))
 }
 
 /// True for a `.gmf` file. Such a mission opens, but Run is off for it.
