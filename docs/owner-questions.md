@@ -4,7 +4,9 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 
 ## Decisions
 
-None open.
+| # | Question | Until answered |
+| --- | --- | --- |
+| Q18 | All nine optimal control samples take their engine thrust from NASA's `EMTGSpacecraft`, whose code is not in the GMAT source. Write our own model that reads the same spacecraft files, or fetch NASA's EMTG source (NASA Open Source Agreement) and build from it? | P6 builds the optimizer and the parts that do not need it. |
 
 ## Things only you can do
 
