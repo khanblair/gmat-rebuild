@@ -27,6 +27,9 @@ jobs:
         run: rustup toolchain install "$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)" --profile minimal
       - name: Select Rust toolchain
         run: rustup default "$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)"
+      # The notices script reads every locked crate offline, so fetch them all first.
+      - name: Download locked crates
+        run: cargo fetch --locked
       - name: Package release
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
