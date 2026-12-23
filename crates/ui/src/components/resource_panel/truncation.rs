@@ -9,6 +9,10 @@ use crate::components::{
 };
 use crate::tokens::{SPACE_2, SPACE_4, TYPE_BODY_SIZE, TYPE_LABEL_SIZE};
 
+/// Extra height of the one-line "Cut value" note under a cut field. No spacing or type token gives
+/// this height, so it is set here. Changing it moves the row of every cut field.
+const CUT_NOTE_ROW_PX: f32 = 22.0;
+
 impl ResourcePanel {
     /// Height of one row, including a notice for a cut value.
     pub(super) fn row_height(&self, row: FormRow) -> f32 {
@@ -40,7 +44,11 @@ impl ResourcePanel {
     }
 
     pub(super) fn cut_row_height(&self, index: usize) -> f32 {
-        if self.is_cut(index) { 22.0 } else { 0.0 }
+        if self.is_cut(index) {
+            CUT_NOTE_ROW_PX
+        } else {
+            0.0
+        }
     }
 
     pub(super) fn render_message(&self, text: String, theme: &Theme) -> impl IntoElement + use<> {

@@ -151,6 +151,25 @@ fn selecting_a_resource_shows_its_fields_in_the_panel(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn reselecting_a_loaded_resource_keeps_its_fields_on_screen(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("resource-reselect");
+    let (shell, cx) = open_mission(cx, &env, MISSION);
+    wait_for_tree(cx, &shell, 1);
+    select_in_tree(cx, &shell, "Sat");
+    wait_until(cx, |cx| panel_resource(cx, &shell) == "Sat");
+
+    // The select event starts a refresh. The page must not switch to its loading state.
+    select_in_tree(cx, &shell, "Sat");
+    let loading = cx.update(|_, cx| {
+        let panel = shell.read(cx).resource_book.panel.clone();
+        panel.read(cx).form().is_loading()
+    });
+    assert!(!loading, "refreshing the shown resource keeps its fields");
+    let (value, _) = panel_field(cx, &shell, "SMA").expect("the SMA field");
+    assert_eq!(value, "7000");
+}
+
+#[gpui_kit::test]
 fn adding_a_spacecraft_writes_it_to_the_script(cx: &mut TestAppContext) {
     let env = LiveEnv::new("resource-add");
     let (shell, cx) = open_mission(cx, &env, MISSION);

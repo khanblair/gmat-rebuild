@@ -4,7 +4,10 @@
 mod common;
 
 use common::*;
-use gpui_kit::{Entity, FocusHandle, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    Entity, FocusHandle, TestAppContext, VisualTestContext,
+    test::{TestQueryExt as _, TestWindowExt as _},
+};
 use ui::components::{FieldKind, FieldSpec, FormStatus, ResourceForm, ResourcePanel};
 
 fn spec(name: &str, kind: FieldKind, value: &str) -> FieldSpec {
@@ -230,4 +233,59 @@ fn loading_page_builds_no_rows(cx: &mut TestAppContext) {
     let (status, built) = with_panel(cx, &panel, |p, _| (p.form().status(), p.built_rows()));
     assert_eq!(status, FormStatus::Loading);
     assert_eq!(built, 0);
+}
+
+#[gpui_kit::test]
+fn selected_choice_is_named_as_selected(cx: &mut TestAppContext) {
+    // DateFormat holds UTCGregorian, so that choice is named as selected for screen readers.
+    let (_panel, cx) = open_panel(cx, sample_form());
+    let (selected, other) = cx.update(|window, _| {
+        (
+            window.try_find_by_label("UTCGregorian, selected").is_some(),
+            window.try_find_by_label("TAIModJulian").is_some(),
+        )
+    });
+    assert!(selected, "the selected choice is named as selected");
+    assert!(other, "the other choice keeps its plain name");
+}
+
+#[gpui_kit::test]
+fn loading_state_replaces_the_previous_fields(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    cx.update(|window, app| {
+        panel.update(app, |p, cx| {
+            p.set_form(ResourceForm::loading("Other", "Spacecraft"), window, cx);
+        });
+    });
+    settle(cx);
+    let (status, fields) = with_panel(cx, &panel, |p, _| {
+        (p.form().status(), p.form().fields().len())
+    });
+    assert_eq!(status, FormStatus::Loading);
+    assert_eq!(fields, 0, "the previous resource's fields are gone");
+}
+
+const LOAD_FAILURE: &str = "Sat could not be read. The engine reported an unknown type.";
+
+#[gpui_kit::test]
+fn failed_read_shows_its_message_and_no_fields(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    cx.update(|window, app| {
+        panel.update(app, |p, cx| {
+            p.set_load_error(LOAD_FAILURE.to_owned(), window, cx);
+        });
+    });
+    settle(cx);
+    let (fields, message) = with_panel(cx, &panel, |p, _| {
+        (p.form().fields().len(), p.load_error().map(str::to_owned))
+    });
+    assert_eq!(fields, 0, "the previous resource's fields are dropped");
+    assert_eq!(message.as_deref(), Some(LOAD_FAILURE));
+    let shown = cx.update(|window, _| {
+        window
+            .find("resource-load-error")
+            .label()
+            .map(str::to_owned)
+    });
+    assert_eq!(shown.as_deref(), Some(LOAD_FAILURE), "the message is shown");
 }

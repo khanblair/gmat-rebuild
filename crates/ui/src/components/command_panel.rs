@@ -282,7 +282,7 @@ impl CommandPanel {
                 Button::new("command-help")
                     .small()
                     .ghost()
-                    .label("Help")
+                    .label("Open help")
                     .accessibility_label("Open the help page for this command")
                     .tab_stop(true)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -294,7 +294,7 @@ impl CommandPanel {
                 Button::new("command-summary")
                     .small()
                     .ghost()
-                    .label("Summary")
+                    .label("Show summary")
                     .accessibility_label("Show the summary of this command")
                     .tab_stop(true)
                     .on_click(cx.listener(|_, _, _, cx| {

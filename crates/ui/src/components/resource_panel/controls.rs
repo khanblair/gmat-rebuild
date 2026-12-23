@@ -4,9 +4,10 @@
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement, IntoElement,
     ParentElement, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
+    assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Sizable as _, Theme,
-        button::{Button, ButtonVariants as _},
+        button::Button,
         h_flex,
         input::{Input, InputEvent, InputState},
         switch::Switch,
@@ -60,7 +61,8 @@ impl ResourcePanel {
             .into_any_element()
     }
 
-    /// One button per allowed value. The selected value is marked in words for screen readers.
+    /// One button per allowed value. The selected value has a check icon and is marked in words
+    /// for screen readers.
     pub(super) fn choice_control(
         &mut self,
         index: usize,
@@ -95,7 +97,7 @@ impl ResourcePanel {
                     let _ = weak.update(cx, |this, cx| this.set_field_text(index, &chosen, cx));
                 });
             buttons.push(if selected {
-                button.primary()
+                button.outline().icon(LucideIcon::CircleCheck)
             } else {
                 button.outline()
             });
@@ -109,21 +111,8 @@ impl ResourcePanel {
         if current.is_empty() || field.spec().allowed.contains(&current) {
             return row.into_any_element();
         }
-        // The script's value is not one of the choices. It stays shown, and it is written only
-        // when the user picks a choice.
         let theme = cx.theme().clone();
-        gpui_kit::component::v_flex()
-            .w_full()
-            .min_w_0()
-            .gap(px(SPACE_1))
-            .child(row)
-            .child(
-                div()
-                    .text_size(px(TYPE_DENSE_SIZE))
-                    .text_color(theme.muted_foreground)
-                    .child(format!("Script value {current} is not one of the choices.")),
-            )
-            .into_any_element()
+        with_off_list_note(row.into_any_element(), &current, &theme)
     }
 
     /// The value of a read-only field as text. It takes focus so a keyboard user can reach it.
@@ -225,4 +214,21 @@ impl ResourcePanel {
         );
         state
     }
+}
+
+/// The choices, with a note that the script's value is not one of them. The value stays shown,
+/// and it is written only when the user picks a choice.
+fn with_off_list_note(row: AnyElement, current: &str, theme: &Theme) -> AnyElement {
+    gpui_kit::component::v_flex()
+        .w_full()
+        .min_w_0()
+        .gap(px(SPACE_1))
+        .child(row)
+        .child(
+            div()
+                .text_size(px(TYPE_DENSE_SIZE))
+                .text_color(theme.muted_foreground)
+                .child(format!("Script value {current} is not one of the choices.")),
+        )
+        .into_any_element()
 }

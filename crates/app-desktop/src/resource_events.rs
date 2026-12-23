@@ -11,12 +11,13 @@ use gpui_kit::{Context, Window};
 use ui::components::{ResourceForm, ResourcePanelEvent, ResourceTreeEvent};
 
 use crate::panels::work_area::WorkTab;
-use crate::resource_catalog::{CatalogState, field_specs_for};
+use crate::resource_catalog::CatalogState;
 use crate::resource_ops::{
-    ResourceDetail, ResourceRecord, WriteFailure, WriteOp, fetch_detail, fetch_list, run_writes,
-    unique_name,
+    ResourceDetail, ResourceRecord, WriteFailure, WriteOp, fetch_list, run_writes, unique_name,
 };
 use crate::shell::MainWindow;
+
+mod detail;
 
 /// The message for a form edit or a tree action that the script's unsaved text blocks.
 pub(crate) const UNSAVED_TEXT: &str = "The script has unsaved text. Save it or discard it first.";
@@ -395,83 +396,6 @@ impl MainWindow {
                     .to_string(),
             ),
             CatalogState::NotLoaded | CatalogState::Failed(_) => None,
-        }
-    }
-
-    /// Reads the selected resource's fields and shows them in the panel.
-    fn resource_load_detail(
-        &mut self,
-        errors: Vec<(String, String)>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let selected = self
-            .resource_book
-            .tree
-            .read(cx)
-            .selected()
-            .map(str::to_owned);
-        let Some(name) = selected else {
-            self.resource_blank_panel(window, cx);
-            return;
-        };
-        let Some((session, path)) = self.resource_target() else {
-            self.resource_show_none(window, cx);
-            return;
-        };
-        let generation = self.resource_book.generation;
-        let epoch = self.resource_book.mission_epoch;
-        let bg = cx.background_executor().clone();
-        let task = cx.spawn_in(window, async move |this, cx| {
-            let detail = bg
-                .spawn(async move { fetch_detail(&session, &path, &name) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.apply_detail(
-                    DetailLoad {
-                        generation,
-                        epoch,
-                        detail,
-                        errors,
-                    },
-                    window,
-                    cx,
-                );
-            });
-        });
-        self.resource_book.detail_task = Some(task);
-    }
-
-    fn apply_detail(&mut self, load: DetailLoad, window: &mut Window, cx: &mut Context<Self>) {
-        if load.generation != self.resource_book.generation
-            || load.epoch != self.resource_book.mission_epoch
-        {
-            return;
-        }
-        let errors = load.errors;
-        let panel = self.resource_book.panel.clone();
-        match load.detail {
-            Ok(detail) => {
-                let form = ResourceForm::ready(
-                    detail.record.name.clone(),
-                    detail.record.type_name.clone(),
-                    field_specs_for(&self.resource_book.catalog, &detail),
-                );
-                self.resource_book.form_epoch = load.epoch;
-                panel.update(cx, |panel, cx| {
-                    panel.set_form(form, window, cx);
-                    panel.set_truncation(
-                        crate::resource_ops::cut_value_names(&detail),
-                        detail.fields_truncated,
-                        cx,
-                    );
-                    panel.set_errors(&errors, cx);
-                });
-            }
-            Err(message) => {
-                self.resource_book.notice = Some(message);
-                cx.notify();
-            }
         }
     }
 }

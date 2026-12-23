@@ -16,7 +16,6 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Input, InputEvent, InputState},
-        spinner::Spinner,
         v_flex, v_virtual_list,
     },
     div, px, size,
@@ -28,12 +27,13 @@ use crate::{
         resource_form_model::{Control, FieldChange, FormRow, FormStatus, ResourceForm},
     },
     tokens::{
-        CONTROL_HEIGHT, SPACE_1, SPACE_2, SPACE_3, SPACE_4, TYPE_BODY_SIZE, TYPE_DENSE_SIZE,
-        TYPE_LABEL_SIZE, TYPE_TITLE_SIZE,
+        CONTROL_HEIGHT, SPACE_1, SPACE_2, SPACE_3, SPACE_4, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
+        TYPE_TITLE_SIZE,
     },
 };
 
 mod controls;
+mod load_state;
 mod sections;
 mod truncation;
 
@@ -75,6 +75,8 @@ pub struct ResourcePanel {
     built_rows: usize,
     cut_values: HashSet<String>,
     fields_truncated: bool,
+    /// The engine's message when the last read failed. The page shows it and no fields.
+    load_error: Option<String>,
 }
 
 impl EventEmitter<ResourcePanelEvent> for ResourcePanel {}
@@ -98,6 +100,7 @@ impl ResourcePanel {
             built_rows: 0,
             cut_values: HashSet::new(),
             fields_truncated: false,
+            load_error: None,
         }
     }
 
@@ -114,6 +117,7 @@ impl ResourcePanel {
         self.option_focus.clear();
         self.cut_values.clear();
         self.fields_truncated = false;
+        self.load_error = None;
         self.search
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
@@ -345,7 +349,7 @@ impl ResourcePanel {
                         Button::new("resource-help")
                             .small()
                             .ghost()
-                            .label("Help")
+                            .label("Open help")
                             .accessibility_label("Open the help page for this resource type")
                             .tab_stop(true)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -388,17 +392,10 @@ impl ResourcePanel {
 
     fn render_body(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         if self.form.is_loading() {
-            let text = format!("Loading {}", self.form.resource());
-            return h_flex()
-                .w_full()
-                .p(px(SPACE_4))
-                .gap(px(SPACE_2))
-                .items_center()
-                .text_size(px(TYPE_BODY_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(Spinner::new().xsmall())
-                .child(text)
-                .into_any_element();
+            return self.render_loading(theme);
+        }
+        if let Some(message) = &self.load_error {
+            return self.render_load_error(message, theme);
         }
         if self.form.fields().is_empty() {
             let text = "This type has no fields the engine can show.".to_owned();

@@ -174,7 +174,7 @@ fn render_field_error(name: &str, text: &str, theme: &Theme) -> impl IntoElement
         .items_start()
         .gap(px(SPACE_1))
         .child(
-            div().pt(px(2.0)).flex_shrink_0().child(
+            div().pt(px(SPACE_1)).flex_shrink_0().child(
                 Icon::new(LucideIcon::CircleX)
                     .with_size(px(ICON_SMALL))
                     .text_color(theme.danger),

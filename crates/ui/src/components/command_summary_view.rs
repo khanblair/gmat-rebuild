@@ -11,7 +11,7 @@ use gpui_kit::{
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Sizable as _,
-        button::{Button, ButtonVariants as _},
+        button::Button,
         h_flex,
         input::{Editor, EditorState},
         v_flex,
@@ -21,7 +21,7 @@ use gpui_kit::{
 
 use crate::{
     components::panel_placeholder,
-    tokens::{SPACE_2, TYPE_CODE_SIZE},
+    tokens::{SPACE_1, SPACE_2, TYPE_CODE_SIZE, TYPE_LABEL_SIZE},
 };
 
 /// What the summary view shows.
@@ -148,7 +148,7 @@ impl CommandSummaryView {
             .clone()
     }
 
-    /// One button per coordinate system. The chosen one is primary. Each is a Tab stop.
+    /// One button per coordinate system. The chosen one has a check icon. Each is a Tab stop.
     fn render_systems(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let systems = self.coordinate_systems.clone();
         let chosen = self.coordinate_system.clone();
@@ -172,13 +172,33 @@ impl CommandSummaryView {
                 let _ = weak.update(cx, |this, cx| this.choose_coordinate_system(&target, cx));
             });
             let button = if is_chosen {
-                button.primary()
+                button.outline().icon(LucideIcon::CircleCheck)
             } else {
                 button.outline()
             };
             line = line.child(button);
         }
         line.into_any_element()
+    }
+
+    /// The visible label "Coordinate system" above the buttons, one per system.
+    fn render_picker(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let label = div()
+            .id("command-summary-system-label")
+            .test_support()
+            .aria_label("Coordinate system")
+            .text_size(px(TYPE_LABEL_SIZE))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.muted_foreground)
+            .child("Coordinate system");
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(SPACE_1))
+            .child(label)
+            .child(self.render_systems(cx))
+            .into_any_element()
     }
 
     /// The body for the current state. Filled text gets the read-only text area.
@@ -240,7 +260,7 @@ impl Render for CommandSummaryView {
         let picker = if self.coordinate_systems.is_empty() {
             None
         } else {
-            Some(self.render_systems(cx))
+            Some(self.render_picker(cx))
         };
         let body = self.render_body(cx);
         v_flex()

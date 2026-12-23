@@ -8,7 +8,7 @@ use std::{cell::RefCell, rc::Rc};
 use common::*;
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, Render, Subscription, TestAppContext,
-    VisualTestContext, Window, base::Root, px, size,
+    VisualTestContext, Window, base::Root, px, size, test::TestQueryExt as _,
 };
 use ui::components::{CommandSummaryEvent, CommandSummaryState, CommandSummaryView};
 
@@ -182,4 +182,27 @@ fn picking_another_coordinate_system_emits_one_event_and_ignores_repeats(cx: &mu
         "a name outside the list is ignored"
     );
     cx.update(|_, app| assert_eq!(view.read(app).coordinate_system(), Some("EarthFixed")));
+}
+
+#[gpui_kit::test]
+fn coordinate_system_picker_has_a_visible_label(cx: &mut TestAppContext) {
+    let (view, _events, cx) = open(cx);
+    cx.update(|window, _| {
+        assert!(
+            window.try_find_by_label("Coordinate system").is_none(),
+            "no label is shown without coordinate systems"
+        );
+    });
+    cx.update(|_, app| {
+        view.update(app, |view, cx| {
+            view.set_coordinate_systems(systems(&["EarthMJ2000Eq", "EarthFixed"]), None, cx);
+        });
+    });
+    settle(cx);
+    cx.update(|window, _| {
+        assert!(
+            window.find_by_label("Coordinate system").visible(),
+            "the label is shown above the systems"
+        );
+    });
 }
