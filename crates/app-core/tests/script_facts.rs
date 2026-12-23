@@ -3,20 +3,26 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app_core::script_facts::ScriptFacts;
+
+/// Gives each temp folder of this file its own name, even when two tests start in the same
+/// clock step.
+static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(tag: &str) -> Self {
+        let id = TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let path = env::temp_dir().join(format!(
-            "app-core-facts-{tag}-{}-{nanos}",
+            "app-core-facts-{tag}-{}-{nanos}-{id}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create temp dir");

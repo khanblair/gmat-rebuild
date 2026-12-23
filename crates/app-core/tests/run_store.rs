@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -20,16 +21,21 @@ use futures::executor::block_on;
 const SCRIPT: &str =
     "Create Spacecraft Sat;\nBeginMissionSequence;\nPropagate Prop(Sat) {Sat.ElapsedDays = 1};\n";
 
+/// Gives each temp folder of this file its own name, even when two tests start in the same
+/// clock step.
+static TEMP_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
+
 struct TempDir(PathBuf);
 
 impl TempDir {
     fn new(tag: &str) -> Self {
+        let id = TEMP_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
         let path = env::temp_dir().join(format!(
-            "app-core-store-{tag}-{}-{nanos}",
+            "app-core-store-{tag}-{}-{nanos}-{id}",
             std::process::id()
         ));
         fs::create_dir_all(&path).expect("create temp dir");

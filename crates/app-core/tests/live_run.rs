@@ -5,12 +5,16 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use app_core::run_store::{RunStore, follow};
 use app_core::runs::{RunOutcome, RunTracker};
 use engine_client::{LaunchConfig, RunHost};
 use engine_protocol::PlotKind;
+
+/// Gives each workspace of this file its own folder name.
+static WORKSPACE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 const FIXTURES: &[(&str, RunOutcome)] = &[
     ("target-converges.script", RunOutcome::Completed),
@@ -126,11 +130,14 @@ fn plot_points_after_run(fixture_name: &str) -> Vec<(PlotKind, usize)> {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures")
         .join(fixture_name);
+    // A counter makes the name unique: the plot tests run in parallel and can start in
+    // the same clock step.
+    let id = WORKSPACE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("clock is after 1970")
         .as_nanos();
-    let workspace = env::temp_dir().join(format!("gmat-live-plots-{nanos}"));
+    let workspace = env::temp_dir().join(format!("gmat-live-plots-{nanos}-{id}"));
     fs::create_dir_all(&workspace).expect("create workspace");
     let workspace = fs::canonicalize(&workspace).expect("canonical workspace");
     fs::copy(&fixture, workspace.join(fixture_name)).expect("copy fixture");
