@@ -36,6 +36,7 @@ from solver_progress import solver_progress_cases
 from simulation import simulation_cases
 from ground_display import ground_display_cases
 from ground_values import ground_values_cases
+from plot_values import plot_value_cases
 
 HOST, ENGINE, FIXTURES, TEST_ROOT = sys.argv[1:]
 
@@ -449,6 +450,7 @@ if process.returncode != 0:
 
 xy_points, _ = plot_case("plot-xy.script", "plot-xy", "xy", "xy-report.txt", 2)
 orbit_points, _ = plot_case("plot-orbit.script", "plot-orbit", "orbit-view", "orbit-report.txt", 3)
+plot_value_cases((start, wait_ready, send, frame, finish), FIXTURES)
 pause_case(start, wait_ready, send, frame, finish)
 pause_case(start, wait_ready, send, frame, finish, True)
 early_pause_case(start, wait_ready, send, frame, finish)

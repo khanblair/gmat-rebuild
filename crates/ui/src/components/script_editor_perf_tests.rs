@@ -40,6 +40,11 @@ fn report(label: &str, mut samples: Vec<Duration>) -> Duration {
 #[ignore = "timing run: release build only, see the module comment"]
 fn editor_model_keystroke_budget() {
     let original = script();
+    assert_eq!(
+        original.lines().count(),
+        LINES,
+        "the timed script must have {LINES} lines"
+    );
     let mut text = original.clone();
     let cursor = line_offset(&text, LINES / 2).expect("line present");
     let mut insert = Vec::with_capacity(SAMPLES);

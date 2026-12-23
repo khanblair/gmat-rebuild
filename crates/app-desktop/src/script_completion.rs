@@ -4,11 +4,21 @@
 
 use ui::components::CompletionSource;
 
-use crate::resource_catalog::CatalogState;
+use crate::resource_catalog::{CatalogState, RESOURCE_TYPES, addable_types_for};
 use crate::resource_ops::ResourceRecord;
 use crate::shell::MainWindow;
 
+/// The engine's type name for a script resource name. Propagator is PropSetup in the engine.
+pub(crate) fn engine_type_name(script_name: &str) -> &str {
+    RESOURCE_TYPES
+        .iter()
+        .find(|(script, _)| *script == script_name)
+        .map_or(script_name, |(_, engine)| *engine)
+}
+
 /// The completion names for the open mission's resources. Empty unless the catalog is ready.
+/// Types after `Create` are the add menu's script names, so the engine's internal names
+/// (PropSetup) are never offered.
 pub(crate) fn completion_names(
     state: &CatalogState,
     records: &[ResourceRecord],
@@ -16,24 +26,27 @@ pub(crate) fn completion_names(
     let CatalogState::Ready(catalog) = state else {
         return CompletionSource::default();
     };
-    let types = catalog
-        .resource_types()
-        .iter()
-        .map(|frame| frame.name.clone())
+    let types = addable_types_for(state)
+        .into_iter()
+        .flat_map(|(_, names)| names)
         .collect();
     records
         .iter()
-        .fold(
-            CompletionSource::new(types),
-            |source, record| match catalog.fields(&record.type_name) {
+        .fold(CompletionSource::new(types), |source, record| {
+            let engine = engine_type_name(&record.type_name);
+            match catalog.fields(engine) {
                 Some(fields) => {
                     let names = fields.iter().map(|field| field.name.clone()).collect();
                     source.with_fields(record.name.clone(), names)
                 }
                 None => source,
-            },
-        )
+            }
+        })
 }
+
+#[cfg(test)]
+#[path = "script_completion_tests.rs"]
+mod tests;
 
 impl MainWindow {
     /// Gives the script editor the names for the current catalog and resources. Called when

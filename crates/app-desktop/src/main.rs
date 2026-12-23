@@ -37,6 +37,8 @@ mod agent_wiring;
 mod agent_wiring_tests;
 mod command_templates;
 #[cfg(test)]
+mod completion_live_tests;
+#[cfg(test)]
 mod help_window_tests;
 mod help_wiring;
 mod mcp_approval;
@@ -52,6 +54,8 @@ mod mcp_wiring;
 mod messages_tests;
 mod mission_book;
 mod mission_events;
+#[cfg(test)]
+mod mission_nested_tests;
 mod mission_ops;
 #[cfg(test)]
 mod mission_ops_tests;
@@ -94,6 +98,8 @@ mod run_fix2_state_tests;
 #[cfg(test)]
 mod run_fix2_tests;
 #[cfg(test)]
+mod run_kill_live_tests;
+#[cfg(test)]
 mod run_live_tests;
 mod run_log_store;
 #[cfg(test)]
@@ -122,6 +128,8 @@ mod script_pane;
 mod script_pane_tests;
 #[cfg(test)]
 mod script_safety_tests;
+#[cfg(test)]
+mod script_state_table_tests;
 mod script_wiring;
 mod shell;
 mod shell_agent_panel;
