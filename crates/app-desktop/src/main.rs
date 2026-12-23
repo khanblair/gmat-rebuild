@@ -77,6 +77,8 @@ mod mission_ops_tests;
 mod mission_template_live_tests;
 #[cfg(test)]
 mod mission_window_tests;
+#[cfg(test)]
+mod model_choice_tests;
 mod new_mission;
 #[cfg(test)]
 mod new_mission_tests;
