@@ -10,11 +10,11 @@ use std::time::{Duration, Instant};
 use app_core::actions::MINIMAL_MISSION_SCRIPT;
 use app_core::audit::{Actor, AuditLog, RotationConfig};
 use app_core::run_registry::{LaunchedRun, RunControl, RunLaunchError, RunLauncher};
-use engine_client::{LaunchConfig, RunEnd, RunEvent};
+use engine_client::{CommandSummaries, LaunchConfig, RunEnd, RunEvent, SummaryError};
 use engine_protocol::{
-    EndStatus, LoadErrorFrame, ReadyFrame, RunState as HostRunState, RunStateFrame,
-    SolverProgressFrame, SolverProgressGoal, SolverProgressState, SolverProgressVariable,
-    SolverResultFrame, SolverSource, SolverStatus,
+    CommandSummaryFrame, CommandSummaryRequest, EndStatus, LoadErrorFrame, ReadyFrame,
+    RunState as HostRunState, RunStateFrame, SolverProgressFrame, SolverProgressGoal,
+    SolverProgressState, SolverProgressVariable, SolverResultFrame, SolverSource, SolverStatus,
 };
 use futures::SinkExt;
 use futures::channel::mpsc::{self, Sender};
@@ -119,6 +119,24 @@ pub(crate) enum FakePlan {
     ManySolvers(usize),
     /// Three solver progress frames of "DC" ending in a converged final frame.
     SolverFrames,
+    /// A completed run whose host keeps its command summaries (see `summary_frames`).
+    Summarized,
+}
+
+/// The command summaries a `Summarized` host answers: the start entry the mission does not list,
+/// then the two propagations of the mission in `summary_window_tests`.
+pub(crate) fn summary_frames() -> Vec<CommandSummaryFrame> {
+    let frame = |index, command_type: &str, summary: &str| CommandSummaryFrame {
+        index,
+        command_type: command_type.to_owned(),
+        summary: summary.to_owned(),
+        summary_truncated: false,
+    };
+    vec![
+        frame(0, "BeginMissionSequence", "Mission start"),
+        frame(1, "Propagate", "Sat.EarthMJ2000Eq.X = 6000 km"),
+        frame(2, "Propagate", "Sat.EarthMJ2000Eq.X = 6100 km"),
+    ]
 }
 
 pub(crate) struct ScriptedLauncher {
@@ -160,6 +178,8 @@ struct ScriptedControl {
     stops: Arc<AtomicUsize>,
     sender: Mutex<Option<Sender<RunEvent>>>,
     events: Option<Vec<RunEvent>>,
+    /// The summaries the host answers with, or `None` when it keeps none.
+    summary: Option<Vec<CommandSummaryFrame>>,
 }
 
 impl RunControl for ScriptedControl {
@@ -186,6 +206,23 @@ impl RunControl for ScriptedControl {
         Ok(())
     }
 
+    fn command_summaries(
+        &self,
+        _request: &CommandSummaryRequest,
+        _timeout: Duration,
+    ) -> Result<CommandSummaries, SummaryError> {
+        let Some(commands) = self.summary.clone() else {
+            return Err(SummaryError::HostFailed {
+                reason: "this fake run host keeps no summaries".to_owned(),
+            });
+        };
+        Ok(CommandSummaries {
+            command_count: commands.len(),
+            commands,
+            commands_truncated: false,
+        })
+    }
+
     fn stop(&self) -> Result<(), RunLaunchError> {
         self.stops.fetch_add(1, Ordering::SeqCst);
         let Some(mut sender) = self.sender.lock().expect("lock sender").take() else {
@@ -203,7 +240,7 @@ impl RunControl for ScriptedControl {
 
 fn events_for_plan(plan: FakePlan) -> Option<Vec<RunEvent>> {
     match plan {
-        FakePlan::Complete => Some(vec![
+        FakePlan::Complete | FakePlan::Summarized => Some(vec![
             RunEvent::Ready(ReadyFrame {
                 version: "R2026a-fake".to_owned(),
             }),
@@ -360,6 +397,7 @@ impl RunLauncher for ScriptedLauncher {
                 stops: Arc::clone(&self.stops),
                 sender: Mutex::new(Some(sender)),
                 events: events_for_plan(plan),
+                summary: matches!(plan, FakePlan::Summarized).then(summary_frames),
             }),
             events: receiver,
         })

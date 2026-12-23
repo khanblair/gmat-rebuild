@@ -40,6 +40,8 @@ pub enum CommandPanelEvent {
     },
     /// The user asked for the help page of this command's type.
     OpenHelp { command_type: String },
+    /// The user asked for the summary of this command.
+    ShowSummary,
 }
 
 struct FieldInput {
@@ -280,6 +282,17 @@ impl CommandPanel {
                     .on_click(cx.listener(|this, _, _, cx| {
                         let command_type = this.command.command_type().to_owned();
                         cx.emit(CommandPanelEvent::OpenHelp { command_type });
+                    })),
+            )
+            .child(
+                Button::new("command-summary")
+                    .small()
+                    .ghost()
+                    .label("Summary")
+                    .accessibility_label("Show the summary of this command")
+                    .tab_stop(true)
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(CommandPanelEvent::ShowSummary);
                     })),
             )
     }

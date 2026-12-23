@@ -157,6 +157,13 @@ impl MissionTree {
         cx.emit(MissionTreeEvent::Move { path, up });
     }
 
+    /// Asks the caller for the summary of the selected command. Does nothing with no selection.
+    pub fn request_summary(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.selected.clone() {
+            cx.emit(MissionTreeEvent::Summary { path });
+        }
+    }
+
     pub fn request_delete(&mut self, cx: &mut Context<Self>) {
         if self.rename.is_some() {
             return;

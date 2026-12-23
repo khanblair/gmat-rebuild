@@ -137,6 +137,8 @@ pub enum MissionTreeEvent {
     Delete { path: Vec<usize> },
     /// The user asked to move the command at `path` one place up (`up`) or down among its siblings.
     Move { path: Vec<usize>, up: bool },
+    /// The user asked for the summary of the command at `path`.
+    Summary { path: Vec<usize> },
 }
 
 /// Why a command name is refused. The message is shown next to the edit.

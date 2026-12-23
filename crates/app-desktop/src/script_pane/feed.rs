@@ -2,7 +2,7 @@
 //! names completion may offer. The marks show only while the editor holds the text that ran.
 
 use app_core::runs::RunRecord;
-use gpui_kit::Context;
+use gpui_kit::{App, Context};
 use ui::components::{CompletionSource, ScriptDiagnostic};
 
 use super::{PaneState, ScriptPane};
@@ -79,6 +79,14 @@ impl ScriptPane {
 
     /// True when the editor shows the file with this digest, with no unsaved text.
     fn shows_digest(&self, digest: &str, cx: &Context<Self>) -> bool {
+        self.state == PaneState::Ready
+            && self.digest.as_deref() == Some(digest)
+            && !self.is_dirty(cx)
+    }
+
+    /// True when the editor shows the file with this digest and has no unsaved text. The command
+    /// summary uses it to tell whether the script still matches the run.
+    pub(crate) fn shows_saved_digest(&self, digest: &str, cx: &App) -> bool {
         self.state == PaneState::Ready
             && self.digest.as_deref() == Some(digest)
             && !self.is_dirty(cx)

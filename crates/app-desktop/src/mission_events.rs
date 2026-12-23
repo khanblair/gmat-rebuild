@@ -50,6 +50,7 @@ impl MainWindow {
         book.errors.clear();
         book.action_error = None;
         book.list_task = None;
+        self.summary_mission_changed();
         self.mission_push(cx);
         self.mission_show_selected(cx);
     }
@@ -163,7 +164,11 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         match event {
-            MissionTreeEvent::Select { .. } => self.mission_show_selected(cx),
+            MissionTreeEvent::Select { path } => {
+                self.mission_show_selected(cx);
+                self.summary_select(Some(path), window, cx);
+            }
+            MissionTreeEvent::Summary { path } => self.summary_toggle(Some(path), window, cx),
             MissionTreeEvent::Append { type_name } => {
                 let place = Ok(append_place(&self.mission_book.listing.commands));
                 self.mission_insert(
@@ -214,6 +219,16 @@ impl MainWindow {
             CommandPanelEvent::StatementChanged { new_statement, .. } => new_statement,
             CommandPanelEvent::OpenHelp { command_type } => {
                 self.open_help_for(&command_type, window, cx);
+                return;
+            }
+            CommandPanelEvent::ShowSummary => {
+                let path = self
+                    .mission_book
+                    .tree
+                    .read(cx)
+                    .selected()
+                    .map(|path| path.to_vec());
+                self.summary_toggle(path, window, cx);
                 return;
             }
         };

@@ -170,6 +170,7 @@ impl MissionTree {
         });
 
         let (rename, delete) = self.rename_delete_buttons(has_target, cx);
+        let summary = self.summary_button(has_target, cx);
 
         h_flex()
             .w_full()
@@ -181,7 +182,21 @@ impl MissionTree {
             .child(after)
             .child(rename)
             .child(delete)
+            .child(summary)
             .into_any_element()
+    }
+
+    /// Shows the summary of the selected command. It needs a selected command.
+    fn summary_button(&mut self, has_target: bool, cx: &mut gpui_kit::Context<Self>) -> Button {
+        let mut summary = spec(
+            "summary",
+            "Summary",
+            "Show the summary of the selected command",
+            Look::Ghost,
+            has_target,
+        );
+        summary.icon = Some(LucideIcon::FileText);
+        self.control(summary, cx, |this, _, cx| this.request_summary(cx))
     }
 
     /// Rename and Delete. Both need a selected command and no open rename.

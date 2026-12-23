@@ -128,6 +128,13 @@ mod shell_provider_settings;
 mod shell_test_api;
 #[cfg(test)]
 mod shell_tests;
+mod summary_book;
+mod summary_ops;
+#[cfg(test)]
+mod summary_tests;
+#[cfg(test)]
+mod summary_window_tests;
+mod summary_wiring;
 mod view_actions;
 mod view_arrange;
 mod view_facts;

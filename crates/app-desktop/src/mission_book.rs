@@ -17,6 +17,7 @@ use ui::components::{
 use crate::mission_ops::{Listing, PathErrors};
 use crate::resource_book::NO_MISSION;
 use crate::shell::MainWindow;
+use crate::summary_book::{SummaryBook, render_summary_panel};
 
 /// State of the Mission tree and the command panel.
 pub(crate) struct MissionBook {
@@ -41,6 +42,8 @@ pub(crate) struct MissionBook {
     pub(crate) busy: bool,
     pub(crate) write_task: Option<Task<()>>,
     pub(crate) list_task: Option<Task<()>>,
+    /// The command summary panel, shown under the tree and the panel while it is open.
+    pub(crate) summary: SummaryBook,
     _subs: Vec<Subscription>,
 }
 
@@ -76,6 +79,7 @@ impl MissionBook {
             busy: false,
             write_task: None,
             list_task: None,
+            summary: SummaryBook::new(window, cx),
             _subs: vec![tree_sub, panel_sub],
         }
     }
@@ -126,16 +130,18 @@ pub(crate) fn render_mission_section(view: &MainWindow, cx: &App) -> impl IntoEl
         .overflow_hidden()
         .child(book.panel.clone())
         .into_any_element();
+    let split = v_resizable("mission-split")
+        .child(resizable_panel().child(tree))
+        .child(resizable_panel().child(panel));
+    let split = if book.summary.open {
+        split.child(resizable_panel().child(render_summary_panel(&book.summary)))
+    } else {
+        split
+    };
     v_flex()
         .size_full()
         .min_h_0()
         .child(panel_header("Mission", None, cx))
         .children(notices)
-        .child(
-            div().flex_1().min_h_0().overflow_hidden().child(
-                v_resizable("mission-split")
-                    .child(resizable_panel().child(tree))
-                    .child(resizable_panel().child(panel)),
-            ),
-        )
+        .child(div().flex_1().min_h_0().overflow_hidden().child(split))
 }

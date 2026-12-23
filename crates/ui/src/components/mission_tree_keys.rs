@@ -1,6 +1,7 @@
 //! Keyboard handling for `MissionTree`. Arrows, Home and End move; Right and Left expand, collapse
-//! and step out of a branch; Enter or Space activates; F2 renames; Delete asks to delete; A appends,
-//! I inserts before and O inserts after the selected command; Escape closes what is open. While a
+//! and step out of a branch; Enter or Space activates; F2 renames; Delete asks to delete; S asks
+//! for the summary; A appends, I inserts before and O inserts after the selected command; Escape
+//! closes what is open. While a
 //! rename is open, only Escape reaches the tree.
 
 use gpui_kit::{Context, KeyDownEvent, Window};
@@ -56,6 +57,7 @@ impl MissionTree {
             }
             "f2" => self.start_rename(window, cx),
             "delete" | "backspace" => self.request_delete(cx),
+            "s" => self.request_summary(cx),
             "a" => self.open_add(AddPlace::Append, cx),
             "i" => self.open_add_beside(AddPlace::InsertBefore, cx),
             "o" => self.open_add_beside(AddPlace::InsertAfter, cx),
