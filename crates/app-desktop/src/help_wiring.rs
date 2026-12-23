@@ -1,14 +1,23 @@
 //! Help panel wiring: opens the help overlay, reads pages and searches off the interface thread,
 //! and drops an answer that arrives after the user has moved on.
 
-#[cfg(test)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use app_core::{HelpBlock, HelpError, HelpLibrary, HelpPage, help_page_for};
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use ui::components::{HelpBlockView, HelpHitView, HelpPanel, HelpPanelEvent, HelpView};
 
 use crate::shell::MainWindow;
+
+// The sample missions live in their own file, next to this one. They are declared here so that
+// this change does not touch `main.rs`; the lead may move these lines there.
+#[path = "sample_missions.rs"]
+pub(crate) mod sample_missions;
+#[cfg(test)]
+#[path = "sample_missions_tests.rs"]
+mod sample_missions_tests;
+
+use sample_missions::{SampleEntry, list_samples, samples_dir, search_samples};
 
 /// Most hits one search returns.
 const HELP_SEARCH_LIMIT: usize = 20;
@@ -26,6 +35,9 @@ pub(crate) struct HelpWiring {
     /// Help folder for window tests, used in place of the engine's.
     #[cfg(test)]
     pub(crate) test_dir: Option<PathBuf>,
+    /// Samples folder for window tests, used in place of the engine's.
+    #[cfg(test)]
+    pub(crate) test_samples_dir: Option<PathBuf>,
 }
 
 impl HelpWiring {
@@ -47,6 +59,8 @@ impl HelpWiring {
             _subs: vec![sub],
             #[cfg(test)]
             test_dir: None,
+            #[cfg(test)]
+            test_samples_dir: None,
         }
     }
 }
@@ -115,7 +129,54 @@ impl MainWindow {
             HelpPanelEvent::OpenPage(name) => {
                 self.help_request(false, move |library| page_view(&library, &name), window, cx);
             }
+            HelpPanelEvent::OpenSamples => self.samples_request(String::new(), window, cx),
+            HelpPanelEvent::SearchSamples(query) => self.samples_request(query, window, cx),
+            HelpPanelEvent::OpenSample(file_name) => {
+                self.sample_copy_dialog(file_name, window, cx);
+            }
         }
+    }
+
+    /// Shows the sample missions that match `query`. The list is read off the interface thread,
+    /// and the current view is kept for Back.
+    fn samples_request(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.help.generation = self.help.generation.wrapping_add(1);
+        self.help
+            .panel
+            .update(cx, |panel, cx| panel.navigate(HelpView::Loading, cx));
+        let generation = self.help.generation;
+        let Some(dir) = self.samples_folder() else {
+            self.help_apply(generation, HelpView::NotInstalled, cx);
+            return;
+        };
+        let bg = cx.background_executor().clone();
+        let task = cx.spawn_in(window, async move |this, cx| {
+            let view = bg.spawn(async move { samples_view(&dir, &query) }).await;
+            let _ = this.update_in(cx, |this, _window, cx| {
+                this.help_apply(generation, view, cx);
+            });
+        });
+        self.help.task = Some(task);
+    }
+
+    /// The samples folder of the engine. None when the engine is not set up.
+    fn samples_folder(&self) -> Option<PathBuf> {
+        self.test_samples_folder().or_else(|| {
+            self.runner
+                .as_ref()
+                .and_then(|runner| runner.engine.as_ref())
+                .map(|config| samples_dir(&config.engine))
+        })
+    }
+
+    #[cfg(test)]
+    fn test_samples_folder(&self) -> Option<PathBuf> {
+        self.help.test_samples_dir.clone()
+    }
+
+    #[cfg(not(test))]
+    fn test_samples_folder(&self) -> Option<PathBuf> {
+        None
     }
 
     /// Goes back one view. A read still running is dropped, so it cannot overwrite the result.
@@ -224,6 +285,34 @@ fn search_view(library: &HelpLibrary, query: &str) -> HelpView {
                 .collect(),
         },
         Err(err) => error_view(err, query),
+    }
+}
+
+/// The sample list for `query`, or the reason the folder could not be read.
+fn samples_view(dir: &Path, query: &str) -> HelpView {
+    match list_samples(dir) {
+        Ok(samples) => HelpView::Samples {
+            query: query.to_owned(),
+            hits: search_samples(&samples, query)
+                .into_iter()
+                .map(sample_hit)
+                .collect(),
+        },
+        Err(message) => HelpView::Failed(message),
+    }
+}
+
+/// A sample as a hit: the file name is the name and the title, and the excerpt says what it is.
+fn sample_hit(sample: SampleEntry) -> HelpHitView {
+    let kind = if sample.tutorial {
+        "Tutorial"
+    } else {
+        "Sample mission"
+    };
+    HelpHitView {
+        name: sample.file_name.clone(),
+        title: sample.file_name,
+        excerpt: kind.to_owned(),
     }
 }
 

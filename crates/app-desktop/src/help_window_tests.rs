@@ -71,14 +71,55 @@ fn help_state(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) -> (bool, 
     })
 }
 
-/// Writes a help folder with an index page and an Achieve page, and returns its path.
+/// Writes a help folder with an index page, an Achieve page and the two panel pages, and returns
+/// its path.
 fn help_folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("gmat-help-window-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp help folder");
     fs::write(dir.join("index.html"), INDEX_HTML).expect("write index page");
     fs::write(dir.join("Achieve.html"), ACHIEVE_HTML).expect("write Achieve page");
+    fs::write(dir.join("MissionTree.html"), page_html("MissionTree")).expect("write page");
+    fs::write(dir.join("ResourceTree.html"), page_html("ResourceTree")).expect("write page");
     dir
+}
+
+/// A small help page with the given title.
+fn page_html(title: &str) -> String {
+    format!(
+        "<html><head><title>{title}</title></head><body><h1>{title}</h1><p>Panel help.</p></body></html>"
+    )
+}
+
+/// The name of the page a help view shows, or None for any other view.
+fn shown_page(view: &HelpView) -> Option<&str> {
+    match view {
+        HelpView::Page { name, .. } => Some(name.as_str()),
+        _ => None,
+    }
+}
+
+#[gpui_kit::test]
+fn mission_and_resource_help_buttons_open_their_pages(cx: &mut TestAppContext) {
+    let dir = help_folder("panel-buttons");
+    let (shell, cx) = open_main_window(cx);
+    let folder = dir.clone();
+    cx.update(|_, cx| {
+        shell.update(cx, |this, _| this.help.test_dir = Some(folder));
+    });
+
+    click(cx, "mission-help");
+    let (open, view) = help_state(cx, &shell);
+    assert!(open);
+    assert_eq!(shown_page(&view), Some("MissionTree"));
+
+    click(cx, "help-close");
+    click(cx, "resources-help");
+    let (open, view) = help_state(cx, &shell);
+    assert!(open);
+    assert_eq!(shown_page(&view), Some("ResourceTree"));
+
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[gpui_kit::test]

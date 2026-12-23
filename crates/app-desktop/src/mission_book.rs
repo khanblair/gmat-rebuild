@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Styled,
-    Subscription, Task, Window,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement, Styled, Subscription,
+    Task, Window,
     component::{ActiveTheme as _, resizable_panel, v_flex, v_resizable},
     div,
 };
@@ -15,6 +15,7 @@ use ui::components::{
 };
 
 use crate::mission_ops::{Listing, PathErrors};
+use crate::panels::help_button::help_button;
 use crate::resource_book::NO_MISSION;
 use crate::shell::MainWindow;
 use crate::summary_book::{SummaryBook, render_summary_panel};
@@ -87,8 +88,12 @@ impl MissionBook {
 
 /// Renders the Mission section: its header, the notice lines, the command tree and the command
 /// panel. The tree and the panel share the section with a splitter.
-pub(crate) fn render_mission_section(view: &MainWindow, cx: &App) -> impl IntoElement {
+pub(crate) fn render_mission_section(
+    view: &MainWindow,
+    cx: &Context<MainWindow>,
+) -> impl IntoElement {
     let book = &view.mission_book;
+    let help = help_button("mission-help", "MissionTree", cx);
     let muted = cx.theme().muted_foreground;
     let notices = book
         .notice
@@ -141,7 +146,7 @@ pub(crate) fn render_mission_section(view: &MainWindow, cx: &App) -> impl IntoEl
     v_flex()
         .size_full()
         .min_h_0()
-        .child(panel_header("Mission", None, cx))
+        .child(panel_header("Mission", Some(help), cx))
         .children(notices)
         .child(div().flex_1().min_h_0().overflow_hidden().child(split))
 }

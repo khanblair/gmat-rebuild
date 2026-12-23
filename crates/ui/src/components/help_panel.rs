@@ -105,15 +105,25 @@ impl HelpPanel {
             }
             InputEvent::PressEnter { .. } => {
                 self.query = search.read(cx).value().to_string();
-                cx.emit(HelpPanelEvent::Search(self.query.clone()));
+                cx.emit(self.search_event());
             }
             _ => {}
+        }
+    }
+
+    /// The event for a search with the current text. While the sample list shows, the search
+    /// looks through the samples; otherwise it looks through the help pages.
+    fn search_event(&self) -> HelpPanelEvent {
+        match self.view {
+            HelpView::Samples { .. } => HelpPanelEvent::SearchSamples(self.query.clone()),
+            _ => HelpPanelEvent::Search(self.query.clone()),
         }
     }
 
     fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let title = match &self.view {
             HelpView::Page { title, .. } => title.clone(),
+            HelpView::Samples { .. } => "Sample missions".to_owned(),
             _ => "Help".to_owned(),
         };
         let can_back = self.history.can_go_back();
@@ -170,15 +180,20 @@ impl HelpPanel {
             .min_w_0()
             .h(px(CONTROL_HEIGHT))
             .text_size(px(TYPE_DENSE_SIZE));
+        let samples = Button::new("help-samples")
+            .small()
+            .ghost()
+            .label("Samples")
+            .accessibility_label("Open the sample missions")
+            .tab_stop(true)
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(HelpPanelEvent::OpenSamples)));
         let go = Button::new("help-search")
             .small()
             .outline()
             .label("Search")
             .accessibility_label("Search help")
             .tab_stop(true)
-            .on_click(cx.listener(|this, _, _, cx| {
-                cx.emit(HelpPanelEvent::Search(this.query.clone()));
-            }));
+            .on_click(cx.listener(|this, _, _, cx| cx.emit(this.search_event())));
         h_flex()
             .w_full()
             .min_w_0()
@@ -187,6 +202,7 @@ impl HelpPanel {
             .gap(px(SPACE_2))
             .p(px(SPACE_2))
             .child(search)
+            .child(samples)
             .child(go)
             .into_any_element()
     }
@@ -215,22 +231,45 @@ fn render_results(
     if hits.is_empty() {
         return message(&format!("No help page matches \"{query}\"."), theme);
     }
+    render_hit_rows(hits, theme, cx, HelpPanelEvent::OpenPage)
+}
+
+fn render_samples(
+    query: &str,
+    hits: &[HelpHitView],
+    theme: &Theme,
+    cx: &mut Context<HelpPanel>,
+) -> AnyElement {
+    if hits.is_empty() && query.trim().is_empty() {
+        return message("There are no sample missions in the engine folder.", theme);
+    }
+    if hits.is_empty() {
+        return message(&format!("No sample mission matches \"{query}\"."), theme);
+    }
+    render_hit_rows(hits, theme, cx, HelpPanelEvent::OpenSample)
+}
+
+/// One button per hit, with its excerpt below. A click emits `open` with the hit's name.
+fn render_hit_rows(
+    hits: &[HelpHitView],
+    theme: &Theme,
+    cx: &mut Context<HelpPanel>,
+    open: fn(String) -> HelpPanelEvent,
+) -> AnyElement {
     let rows = hits.iter().enumerate().map(|(index, hit)| {
         let name = hit.name.clone();
-        let open = Button::new(format!("help-hit-{index}"))
+        let button = Button::new(format!("help-hit-{index}"))
             .small()
             .ghost()
             .label(escape_str(&hit.title))
-            .accessibility_label(format!("Open help page {}", hit.title))
+            .accessibility_label(format!("Open {}", hit.title))
             .tab_stop(true)
-            .on_click(cx.listener(move |_, _, _, cx| {
-                cx.emit(HelpPanelEvent::OpenPage(name.clone()));
-            }));
+            .on_click(cx.listener(move |_, _, _, cx| cx.emit(open(name.clone()))));
         v_flex()
             .w_full()
             .min_w_0()
             .gap(px(SPACE_2))
-            .child(open)
+            .child(button)
             .child(
                 div()
                     .w_full()
@@ -316,6 +355,7 @@ fn render_body(view: &HelpView, theme: &Theme, cx: &mut Context<HelpPanel>) -> A
         }
         HelpView::Failed(text) => message(&format!("Help could not be read: {text}"), theme),
         HelpView::Results { query, hits } => render_results(query, hits, theme, cx),
+        HelpView::Samples { query, hits } => render_samples(query, hits, theme, cx),
         HelpView::Page { blocks, cut, .. } => v_flex()
             .w_full()
             .min_w_0()

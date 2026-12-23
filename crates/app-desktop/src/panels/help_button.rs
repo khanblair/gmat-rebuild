@@ -19,7 +19,7 @@ pub(crate) fn help_button(
     Button::new(id)
         .xsmall()
         .ghost()
-        .label("Help")
+        .label("Open help")
         .accessibility_label("Open the help page for this panel")
         .tab_stop(true)
         .on_click(cx.listener(move |this, _, window, cx| this.open_help_page(page, window, cx)))

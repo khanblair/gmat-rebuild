@@ -46,6 +46,12 @@ pub enum HelpView {
         query: String,
         hits: Vec<HelpHitView>,
     },
+    /// The sample missions that match `query`. Each hit's `name` is the sample's file name, and
+    /// its `excerpt` says whether it is a tutorial.
+    Samples {
+        query: String,
+        hits: Vec<HelpHitView>,
+    },
 }
 
 /// What the help panel tells its caller.
@@ -59,6 +65,12 @@ pub enum HelpPanelEvent {
     Search(String),
     /// The user chose a page by its name (the file stem).
     OpenPage(String),
+    /// The user asked for the list of sample missions.
+    OpenSamples,
+    /// The user searched the sample list for this text.
+    SearchSamples(String),
+    /// The user chose a sample by its file name. The desktop app saves a copy of it.
+    OpenSample(String),
 }
 
 /// Views the Back button returns to, newest last.

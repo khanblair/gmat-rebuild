@@ -6,7 +6,7 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        resizable_panel, v_flex, v_resizable,
+        h_flex, resizable_panel, v_flex, v_resizable,
     },
     div,
 };
@@ -57,7 +57,14 @@ pub fn render_left_panel(
             .into_any_element()
     });
 
-    let resources = render_resources_section(view, close_button, cx);
+    let help = help_button("resources-help", "ResourceTree", cx);
+    let resources_trailing = h_flex()
+        .items_center()
+        .gap_1()
+        .child(help)
+        .children(close_button)
+        .into_any_element();
+    let resources = render_resources_section(view, Some(resources_trailing), cx);
     let mission = render_mission_section(view, cx);
     let output = render_output_section(view, cx);
 
