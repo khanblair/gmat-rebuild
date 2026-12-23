@@ -23,6 +23,7 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | A8 | May we install NumPy for the Homebrew Python (`python3.13 -m pip install numpy`, or `brew install numpy`)? The `Ex_IOD` sample needs it (it ends in a run error in the stock record too). | That sample stays failing; the other Python samples do not need it. |
 | A9 | How should the add menu offer a GMAT function call (`[out] = name(args);`)? The app cannot know a function's arguments from the mission. Options: ask you to type them, read them from the function file, or leave it to the script editor (proposed). | It is added in the script editor only. |
 | A10 | Should a resource field show its script name only on hover, as `ui-rules.md` says, or always beside the label, as the panel does now? | The name stays visible. |
+| A11 | Typed but unapplied values are dropped when you select another resource. Should the panel ask to apply or discard them first? | It drops them, as before. |
 
 ## Things only you can do
 
