@@ -2,11 +2,16 @@
 
 use crate::components::resource_form_model::{FieldKind, FieldSpec};
 
+#[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
+mod listed_tests;
 mod parser;
+mod scan;
 #[cfg(test)]
 mod spacecraft_tests;
 
-const DESIGNED_COMMANDS: [&str; 16] = [
+const DESIGNED_COMMANDS: [&str; 34] = [
     "Propagate",
     "Maneuver",
     "BeginFiniteBurn",
@@ -23,6 +28,24 @@ const DESIGNED_COMMANDS: [&str; 16] = [
     "If",
     "For",
     "While",
+    "Write",
+    "BeginFileThrust",
+    "EndFileThrust",
+    "ClearPlot",
+    "MarkPoint",
+    "PenUp",
+    "PenDown",
+    "UpdateDynamicData",
+    "CommandEcho",
+    "Global",
+    "FindEvents",
+    "RunSimulator",
+    "RunEstimator",
+    "RunSmoother",
+    "Set",
+    "CallGmatFunction",
+    "CallMatlabFunction",
+    "CallPythonFunction",
 ];
 
 /// A named value shown by a command panel.
@@ -155,8 +178,20 @@ impl CommandForm {
         self.statement != self.original_statement
     }
 
-    /// Replaces one understood field and reparses the statement for the next edit.
+    /// Why `value` cannot be written to the field `name`, or `None` when it is safe. A name that is
+    /// not a field of this form means the whole statement.
+    #[must_use]
+    pub fn field_problem(&self, name: &str, value: &str) -> Option<&'static str> {
+        let whole_statement = self.spans.iter().all(|span| span.name != name);
+        scan::value_problem(value, whole_statement)
+    }
+
+    /// Replaces one understood field and reparses the statement for the next edit. A value that
+    /// would change the statement's structure is refused: the statement stays as it was.
     pub fn set_field(&mut self, name: &str, value: &str) -> bool {
+        if self.field_problem(name, value).is_some() {
+            return false;
+        }
         let Some(span) = self.spans.iter().find(|span| span.name == name) else {
             return self.set_statement(name, value);
         };

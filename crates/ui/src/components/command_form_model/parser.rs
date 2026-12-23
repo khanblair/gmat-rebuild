@@ -1,8 +1,17 @@
 use super::FieldSpan;
+use super::scan::code_end;
+
+mod listed;
+mod relations;
 
 pub(super) fn parse_fields(command_type: &str, statement: &str) -> Vec<FieldSpan> {
+    // Only the code is parsed: a comment after `;` or `%` is never a field.
+    let statement = &statement[..code_end(statement)];
     if command_type.eq_ignore_ascii_case("Assignment") {
         return parse_assignment(statement);
+    }
+    if let Some(fields) = listed::parse_listed(command_type, statement) {
+        return fields;
     }
     let Some(body) = command_body(command_type, statement) else {
         return Vec::new();
@@ -17,7 +26,7 @@ pub(super) fn parse_fields(command_type: &str, statement: &str) -> Vec<FieldSpan
         "vary" => parse_solver_sequence(statement, body, "Variable", "Initial value"),
         "achieve" => parse_solver_sequence(statement, body, "Goal", "Value"),
         "minimize" => parse_call_fields(statement, body, "Optimizer", "Objective"),
-        "nonlinearconstraint" => parse_solver_sequence(statement, body, "Left", "Right"),
+        "nonlinearconstraint" => relations::parse_constraint(statement, body),
         "report" => parse_report(statement, body),
         "toggle" => parse_toggle(statement, body),
         "if" => parse_condition(statement, body, "Condition"),
@@ -195,9 +204,7 @@ fn parse_report(statement: &str, body: (usize, &str)) -> Vec<FieldSpan> {
         end: file.1,
     }];
     let rest = skip_space(statement, file.1);
-    let end = statement[rest..]
-        .find(';')
-        .map_or(statement.len(), |offset| rest + offset);
+    let end = statement.len();
     if let Some((start, end)) = trim_span(statement, rest, end) {
         fields.push(FieldSpan {
             name: "Parameters".to_owned(),
@@ -209,9 +216,7 @@ fn parse_report(statement: &str, body: (usize, &str)) -> Vec<FieldSpan> {
 }
 
 fn parse_toggle(statement: &str, body: (usize, &str)) -> Vec<FieldSpan> {
-    let end = statement[body.0..]
-        .find(';')
-        .map_or(statement.len(), |offset| body.0 + offset);
+    let end = statement.len();
     let Some(last) = word_before(statement, body.0, end) else {
         return Vec::new();
     };
@@ -233,7 +238,7 @@ fn parse_toggle(statement: &str, body: (usize, &str)) -> Vec<FieldSpan> {
 }
 
 fn parse_assignment(statement: &str) -> Vec<FieldSpan> {
-    let end = statement.rfind(';').unwrap_or(statement.len());
+    let end = statement.len();
     let Some((equals, _)) = top_level_equals(statement, 0, end) else {
         return Vec::new();
     };
@@ -258,9 +263,7 @@ fn parse_assignment(statement: &str) -> Vec<FieldSpan> {
 }
 
 fn parse_condition(statement: &str, body: (usize, &str), name: &str) -> Vec<FieldSpan> {
-    let end = statement[body.0..]
-        .find(';')
-        .map_or(statement.len(), |offset| body.0 + offset);
+    let end = statement.len();
     trim_span(statement, body.0, end)
         .map(|(start, end)| FieldSpan {
             name: name.to_owned(),
@@ -272,9 +275,7 @@ fn parse_condition(statement: &str, body: (usize, &str), name: &str) -> Vec<Fiel
 }
 
 fn parse_for(statement: &str, body: (usize, &str)) -> Vec<FieldSpan> {
-    let end = statement[body.0..]
-        .find(';')
-        .map_or(statement.len(), |offset| body.0 + offset);
+    let end = statement.len();
     let Some((equals, _)) = top_level_equals(statement, body.0, end) else {
         return Vec::new();
     };

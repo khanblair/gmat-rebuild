@@ -148,6 +148,12 @@ impl CommandPanel {
         } else {
             unescape_display(&shown)
         };
+        // A value that would change the statement's structure is refused and shown as an error.
+        if let Some(message) = self.command.field_problem(&name, &value) {
+            self.form.set_error(&name, Some(message.to_owned()));
+            cx.notify();
+            return;
+        }
         let old_statement = self.command.statement().to_owned();
         let old_names = field_names(&self.command);
         if !self.command.set_field(&name, &value) {
