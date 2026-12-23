@@ -8,11 +8,12 @@ use gpui_kit::{App, Context, Div, InteractiveElement as _, Stateful, Window};
 
 use crate::actions::{
     CloseOverlay, CloseTab, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, FocusWorkArea,
-    MinimizeWindow, NewMission, NextTab, OpenHelp, OpenMission, OpenRecent, OpenSettings, PauseRun,
-    PrevTab, Quit, RunMission, SaveScript, StopRun, ToggleAgentPanel, ToggleLeftPanel,
-    ToggleMessagesPanel, ZoomWindow,
+    MinimizeWindow, NewMission, NextTab, OpenHelp, OpenMission, OpenProviderSettings, OpenRecent,
+    OpenSettings, PauseRun, PrevTab, Quit, RunMission, SaveScript, StopRun, ToggleAgentPanel,
+    ToggleLeftPanel, ToggleMessagesPanel, ZoomWindow,
 };
 use crate::documents::DocKind;
+use crate::panels::settings_overlay::SettingsSection;
 use crate::panels::work_area::WorkTab;
 use crate::shell::MainWindow;
 use crate::shell_editor_actions;
@@ -25,6 +26,11 @@ pub(crate) fn bind(root: Stateful<Div>, cx: &mut Context<MainWindow>) -> Statefu
         .on_action(cx.listener(|this, _: &NewMission, w, cx| this.new_mission_action(w, cx)))
         .on_action(cx.listener(|this, _: &SaveScript, w, cx| this.save_from_toolbar(w, cx)))
         .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.settings_action(w, cx)))
+        .on_action(
+            cx.listener(|this, _: &OpenProviderSettings, w, cx| {
+                this.provider_settings_action(w, cx)
+            }),
+        )
         .on_action(cx.listener(|this, action: &OpenRecent, w, cx| {
             this.request_open_mission(PathBuf::from(&action.path), w, cx)
         }))
@@ -76,8 +82,18 @@ impl MainWindow {
         }
     }
 
-    /// Settings from the menu or the key. Refused while another dialog is open.
+    /// Settings from the menu or the key: opens the Appearance page. Refused while another dialog
+    /// is open.
     pub(crate) fn settings_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog_open() {
+            return;
+        }
+        self.open_settings_dialog(SettingsSection::Appearance, window, cx);
+    }
+
+    /// "Provider Settings..." in the Agent menu: opens the Providers page. Refused while another
+    /// dialog is open.
+    pub(crate) fn provider_settings_action(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialog_open() {
             return;
         }

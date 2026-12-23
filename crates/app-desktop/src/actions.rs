@@ -25,6 +25,7 @@ actions!(
         SaveScript,
         ShowScriptChanges,
         OpenSettings,
+        OpenProviderSettings,
         PauseRun,
         MinimizeWindow,
         ZoomWindow,

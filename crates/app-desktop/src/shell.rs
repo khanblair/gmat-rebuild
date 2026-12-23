@@ -21,6 +21,7 @@ use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
 use crate::script_tabs::ScriptFileTab;
 use crate::shell_documents::startup_documents;
+use crate::ui_settings;
 use crate::workspace_actions::WorkspaceBook;
 use crate::{
     agent_chat::AgentChat,
@@ -29,8 +30,10 @@ use crate::{
     mcp_wiring::McpState,
     output_wiring::OutputState,
     panels::{
-        help_overlay::render_help_overlay, settings_overlay::render_settings_overlay,
-        status_bar::render_status_bar, toolbar::render_toolbar,
+        help_overlay::render_help_overlay,
+        settings_overlay::{SettingsScreen, render_settings_overlay},
+        status_bar::render_status_bar,
+        toolbar::render_toolbar,
     },
     plots::PlotWorkspace,
     provider_settings_wiring::ProviderSettingsWiring,
@@ -119,6 +122,8 @@ pub struct MainWindow {
     pub(crate) provider_settings: Entity<ProviderSettings>,
     pub(crate) provider_wiring: Entity<ProviderSettingsWiring>,
     pub(crate) provider_settings_open: bool,
+    /// The Settings screen: the page in use while it is open, and its state.
+    pub(crate) settings: SettingsScreen,
     pub(crate) help: HelpWiring,
     pub(crate) agent: AgentChat,
     pub(crate) agent_live: Option<LiveTurn>,
@@ -129,7 +134,8 @@ pub struct MainWindow {
     pub(crate) mcp: McpState,
     #[cfg(test)]
     pub(crate) agent_entries: Vec<crate::panels::agent_panel::AgentEntryView>,
-    _agent_panel_sub: Subscription,
+    /// The panel's events, and a redraw while the Permissions page shows its rules.
+    _agent_panel_subs: [Subscription; 2],
     _provider_settings_sub: Subscription,
     _appearance_sub: Subscription,
     _script_sub: Subscription,
@@ -144,14 +150,13 @@ struct InitialWindowResources {
     agent_panel: Entity<AgentPanel>,
     provider_settings: Entity<ProviderSettings>,
     provider_wiring: Entity<ProviderSettingsWiring>,
-    agent_panel_sub: Subscription,
+    agent_panel_subs: [Subscription; 2],
     provider_settings_sub: Subscription,
 }
 
 impl MainWindow {
     /// Creates the main window state and subscribes to system appearance changes.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        ui::sync_system_theme(Some(window), cx);
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         let resources = Self::initial_resources(tier, window, cx);
         let work_focus = Self::initial_work_focus(window, cx);
@@ -196,6 +201,7 @@ impl MainWindow {
             provider_settings: resources.provider_settings,
             provider_wiring: resources.provider_wiring,
             provider_settings_open: false,
+            settings: SettingsScreen::default(),
             help: HelpWiring::new(window, cx),
             agent: crate::agent_permissions::startup_chat(),
             agent_live: None,
@@ -206,9 +212,9 @@ impl MainWindow {
             mcp: McpState::default(),
             #[cfg(test)]
             agent_entries: Vec::new(),
-            _agent_panel_sub: resources.agent_panel_sub,
+            _agent_panel_subs: resources.agent_panel_subs,
             _provider_settings_sub: resources.provider_settings_sub,
-            _appearance_sub: Self::watch_appearance(window, cx),
+            _appearance_sub: ui_settings::start_appearance(window, cx),
             _script_sub: script_sub,
         }
     }
@@ -223,7 +229,10 @@ impl MainWindow {
         let agent_panel = Self::build_agent_panel(tier, window, cx);
         let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
         let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
-        let agent_panel_sub = Self::subscribe_agent_panel(&agent_panel, cx);
+        let agent_panel_subs = [
+            Self::subscribe_agent_panel(&agent_panel, cx),
+            Self::watch_shown_rules(&agent_panel, cx),
+        ];
         let provider_settings_sub = Self::subscribe_provider_close(&provider_settings, window, cx);
         InitialWindowResources {
             output_tree,
@@ -232,16 +241,9 @@ impl MainWindow {
             agent_panel,
             provider_settings,
             provider_wiring,
-            agent_panel_sub,
+            agent_panel_subs,
             provider_settings_sub,
         }
-    }
-
-    /// Follows the system between light and dark.
-    fn watch_appearance(window: &mut Window, _cx: &mut Context<Self>) -> Subscription {
-        window.observe_window_appearance(|window, cx| {
-            ui::sync_system_theme(Some(window), cx);
-        })
     }
 
     fn initial_work_focus(window: &mut Window, cx: &mut Context<Self>) -> FocusHandle {

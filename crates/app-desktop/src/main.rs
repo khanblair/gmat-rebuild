@@ -154,6 +154,8 @@ mod script_tabs;
 #[cfg(test)]
 mod script_tabs_tests;
 mod script_wiring;
+#[cfg(test)]
+mod settings_dialog_tests;
 mod shell;
 mod shell_actions;
 mod shell_agent_panel;

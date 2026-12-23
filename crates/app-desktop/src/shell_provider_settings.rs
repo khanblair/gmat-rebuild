@@ -1,10 +1,12 @@
-//! Opening and closing the provider settings overlay on the main window.
+//! Opening and closing the Settings screen on the main window.
 //!
 //! Kept apart from `shell.rs`, which is at the file limit.
 
-use gpui_kit::{Context, Entity, Subscription, Window};
-use ui::components::{ProviderSettings, ProviderSettingsEvent};
+use gpui_kit::{Context, Entity, Subscription, Window, component::setting::SelectIndex};
+use ui::components::{AgentPanel, ProviderSettings, ProviderSettingsEvent};
 
+use crate::panels::settings_overlay::{EngineView, SettingsSection};
+use crate::run_config::{RunAppConfig, validate_engine_config};
 use crate::shell::MainWindow;
 
 impl MainWindow {
@@ -21,14 +23,102 @@ impl MainWindow {
         })
     }
 
+    /// Redraws the shell when the agent panel changes while the Permissions page is shown, so
+    /// the rules on screen stay current.
+    pub(crate) fn watch_shown_rules(
+        panel: &Entity<AgentPanel>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        cx.observe(panel, |this: &mut Self, _, cx| {
+            let shows_rules = this.settings.shown(cx) == SettingsSection::Permissions;
+            if this.provider_settings_open && shows_rules {
+                cx.notify();
+            }
+        })
+    }
+
+    /// Opens the Settings screen on the Providers page, as the agent panel's provider button does.
     pub fn open_provider_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_dialog(SettingsSection::Providers, window, cx);
+    }
+
+    /// Opens the Settings screen on `section`, and checks the GMAT engine paths in the background.
+    pub fn open_settings_dialog(
+        &mut self,
+        section: SettingsSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.provider_settings_open = true;
-        self.provider_settings.update(cx, |settings, cx| {
-            settings.focus_initial(window, cx);
-        });
+        self.select_settings_section(section, window, cx);
+        // Focus moves into the screen, so the keyboard does not stay behind it.
+        if section == SettingsSection::Providers {
+            self.provider_settings.update(cx, |settings, cx| {
+                settings.focus_initial(window, cx);
+            });
+        } else {
+            let close = self.provider_settings.read(cx).close_focus().clone();
+            close.focus(window, cx);
+        }
         self.provider_wiring
             .update(cx, |wiring, cx| wiring.reload(window, cx));
+        self.check_gmat_engine(window, cx);
         cx.notify();
+    }
+
+    /// Shows `section` on the Settings screen. The sidebar shows the same page.
+    pub(crate) fn select_settings_section(
+        &mut self,
+        section: SettingsSection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.settings.state(window, cx);
+        state.update(cx, |state, cx| {
+            let index = SelectIndex {
+                page_ix: section.page_ix(),
+                group_ix: None,
+            };
+            state.set_selected_index(index, cx);
+        });
+        cx.notify();
+    }
+
+    /// Checks the GMAT engine paths on the background executor. The GMAT engine page shows the
+    /// paths at once, and the result when the check ends.
+    fn check_gmat_engine(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (host, engine) = match self.runner.as_ref() {
+            Some(runner) => (
+                runner.config.host_env.clone(),
+                runner.config.engine_env.clone(),
+            ),
+            None => {
+                let config = RunAppConfig::from_env();
+                (config.host_env, config.engine_env)
+            }
+        };
+        self.settings.engine = EngineView {
+            host: host
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            engine: engine
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            status: None,
+        };
+        let bg = cx.background_executor().clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let status =
+                bg.spawn(async move {
+                    validate_engine_config(host.as_ref(), engine.as_ref()).map(|_| ())
+                })
+                .await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                this.settings.engine.status = Some(status);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn close_provider_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {

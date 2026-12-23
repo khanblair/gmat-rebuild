@@ -16,7 +16,7 @@ use ui::components::{ResourcePanel, ResourcePanelEvent, ResourceTree, ResourceTr
 use crate::resource_catalog::{CatalogState, addable_types_for};
 use crate::resource_ops::{ResourceRecord, tree_items};
 use crate::shell::MainWindow;
-use crate::ui_settings::{self, ScriptNameDisplay};
+use crate::ui_settings::{self, ScriptNameDisplay, ThemeChoice};
 
 /// The notice shown when no mission is open.
 pub(crate) const NO_MISSION: &str = "No mission is open.";
@@ -50,6 +50,8 @@ pub(crate) struct ResourceBook {
     pub(crate) catalog_task: Option<Task<()>>,
     /// When a field shows its script name. Saved in `ui-settings.json`.
     pub(crate) script_names: ScriptNameDisplay,
+    /// The app theme: System, Light or Dark. Saved in `ui-settings.json` with the setting above.
+    pub(crate) theme: ThemeChoice,
     /// Where the display settings are saved. `None` in tests, so no test touches the home folder.
     pub(crate) ui_settings_path: Option<PathBuf>,
     /// The resource the user picked while the panel held typed values that are not applied.
@@ -78,16 +80,16 @@ impl ResourceBook {
             },
         );
         let ui_settings_path = ui_settings::default_path();
-        let script_names = ui_settings_path
+        let saved = ui_settings_path
             .as_deref()
             .and_then(|path| ui_settings::load(path).ok())
-            .map(|settings| settings.script_names)
             .unwrap_or_default();
         Self {
             tree,
             panel,
             section_focus: cx.focus_handle(),
-            script_names,
+            script_names: saved.script_names,
+            theme: saved.theme,
             ui_settings_path,
             pending_select: None,
             records: Vec::new(),

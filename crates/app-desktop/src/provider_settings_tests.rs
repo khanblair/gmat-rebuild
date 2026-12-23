@@ -384,12 +384,15 @@ fn long_error_text_wraps_inside_dialog_at_minimum_window_width(cx: &mut TestAppC
         assert!(label.contains("DeepSeek"));
         assert!(label.contains(&long_cause));
 
-        for id in [
-            "provider-settings-close",
-            "provider-save",
-            "provider-test",
-            "provider-remove",
-        ] {
+        // The close button sits in the screen's header, outside the providers view.
+        let screen = window.find("provider-settings-dialog-frame").bounds();
+        let close = window.find("provider-settings-close").bounds();
+        assert!(
+            close.right() <= screen.right() && close.bottom() <= screen.bottom(),
+            "close button clipped: {close:?} vs {screen:?}"
+        );
+
+        for id in ["provider-save", "provider-test", "provider-remove"] {
             let bounds = window.find(id).bounds();
             assert!(
                 bounds.right() <= dialog.right(),
@@ -404,7 +407,9 @@ fn long_error_text_wraps_inside_dialog_at_minimum_window_width(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn custom_base_url_shows_host_warning_and_scrim_blocks_clicks_underneath(cx: &mut TestAppContext) {
+fn custom_base_url_shows_host_warning_and_the_screen_blocks_clicks_underneath(
+    cx: &mut TestAppContext,
+) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
     open_from_header_click(&shell, cx);
 
@@ -437,12 +442,12 @@ fn custom_base_url_shows_host_warning_and_scrim_blocks_clicks_underneath(cx: &mu
     });
     settle(cx);
 
-    // Re-check scrim click directly over the Plot tab underneath.
+    // The screen covers the window: a click over the Plot tab underneath does not reach it.
     let plot_tab = cx.update(|window, _| window.find_by_label("Plot").bounds().center());
     cx.simulate_click(plot_tab, Modifiers::default());
     settle(cx);
     cx.update(|_, cx| {
-        assert!(!shell.read(cx).provider_settings_open());
+        assert!(shell.read(cx).provider_settings_open());
         assert_eq!(
             shell.read(cx).active_tab(),
             crate::panels::work_area::WorkTab::Script

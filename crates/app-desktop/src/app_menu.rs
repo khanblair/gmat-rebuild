@@ -17,9 +17,9 @@ use ui::components::{
 
 use crate::actions::{
     CloseOverlay, CloseTab, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, MinimizeWindow,
-    NewMission, NextTab, OpenHelp, OpenMission, OpenRecent, OpenSettings, PauseRun, PrevTab, Quit,
-    RunMission, SaveScript, ShowScriptChanges, StopRun, ToggleAgentPanel, ToggleLeftPanel,
-    ToggleMessagesPanel, ZoomWindow,
+    NewMission, NextTab, OpenHelp, OpenMission, OpenProviderSettings, OpenRecent, OpenSettings,
+    PauseRun, PrevTab, Quit, RunMission, SaveScript, ShowScriptChanges, StopRun, ToggleAgentPanel,
+    ToggleLeftPanel, ToggleMessagesPanel, ZoomWindow,
 };
 
 /// The menu bar for the given recent mission paths, newest first.
@@ -59,7 +59,7 @@ pub fn menus(recent: &[String]) -> Vec<Menu> {
         ]),
         Menu::new("Agent").items([
             MenuItem::action("Show or Hide Agent Panel", ToggleAgentPanel),
-            MenuItem::action("Provider Settings...", OpenSettings),
+            MenuItem::action("Provider Settings...", OpenProviderSettings),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", MinimizeWindow),
