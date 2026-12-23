@@ -1,6 +1,7 @@
 //! Mission tree: the command sequence with branches, search, GMAT's category filter, and add,
 //! insert, rename and delete. The tree only asks its caller (through `MissionTreeEvent`); the
-//! caller changes the script and then sets new commands. Rows and rules live in
+//! caller changes the script and then sets new commands. Adding is on the section header's "+";
+//! the other commands are in row menus, the Edit menu and keys. Rows and rules live in
 //! `mission_tree_model.rs`; actions, controls and keys are in their own files.
 
 use std::{
@@ -23,6 +24,7 @@ use gpui_kit::{
 
 use crate::{
     components::{
+        add_list::AddListScroll,
         mission_tree_menu::with_row_menu,
         mission_tree_model::{
             AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTreeEvent,
@@ -62,6 +64,7 @@ pub struct MissionTree {
     pub(super) refocus_tree: bool,
     pub(super) rendered_rows: usize,
     pub(super) handles: HashMap<String, FocusHandle>,
+    pub(super) add_scroll: AddListScroll,
     pub(super) focus_handle: FocusHandle,
     pub(super) scroll_handle: VirtualListScrollHandle,
     search: Entity<InputState>,
@@ -91,6 +94,7 @@ impl MissionTree {
             refocus_tree: false,
             rendered_rows: 0,
             handles: HashMap::new(),
+            add_scroll: AddListScroll::default(),
             focus_handle: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
             search,
@@ -383,7 +387,7 @@ impl Render for MissionTree {
                 .child(panel_placeholder(
                     gpui_kit::assets::IconName::Satellite,
                     "No commands yet",
-                    "Use Append to add the first command to the mission sequence.",
+                    "Use the + on the Mission sequence header to add the first command.",
                     cx,
                 ))
                 .into_any_element()
@@ -404,6 +408,8 @@ impl Render for MissionTree {
             self.render_list(cx)
         };
         // The key handler sits on the whole view, so Escape in the rename box reaches it too.
+        let status = self.render_status(cx);
+        self.add_scroll.reveal_focused(window);
         v_flex()
             .size_full()
             .min_h_0()
@@ -412,8 +418,7 @@ impl Render for MissionTree {
             .on_key_down(cx.listener(Self::on_key_down))
             .child(Input::new(&self.search).aria_label("Search commands by name, type or script"))
             .child(self.render_filters(cx))
-            .child(self.render_toolbar(cx))
-            .children(self.render_status(cx))
+            .children(status)
             .child(body)
     }
 }

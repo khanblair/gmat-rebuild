@@ -2,21 +2,22 @@
 //! the rename status line. Every control is a Tab stop, and a disabled control is not.
 
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
         Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        h_flex,
+        h_flex, v_flex,
     },
     div, px,
 };
 
 use super::{
-    resource_tree::ResourceTree, resource_tree_model::ResourceGroup, resource_tree_rows::group_icon,
+    add_list::LIST_MAX, resource_tree::ResourceTree, resource_tree_model::ResourceGroup,
+    resource_tree_rows::group_icon,
 };
-use crate::tokens::{SPACE_2, TYPE_DENSE_SIZE};
+use crate::tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE};
 
 /// The kind of styling a control gets.
 #[derive(Clone, Copy)]
@@ -85,58 +86,7 @@ impl ResourceTree {
         }
     }
 
-    /// Add, Clone, Rename and Delete. Clone, Rename and Delete need a selected resource.
-    pub(super) fn render_toolbar(
-        &mut self,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let has_target = self.selected.is_some() && self.rename.is_none();
-        let mut add = spec("add", "Add", "Add a resource", Look::Outline, true);
-        add.icon = Some(LucideIcon::Plus);
-        let add = self.control(add, cx, |this, _, cx| this.toggle_add_list(cx));
-
-        let mut clone = spec(
-            "clone",
-            "Clone",
-            "Clone the selected resource",
-            Look::Ghost,
-            has_target,
-        );
-        clone.icon = Some(LucideIcon::Copy);
-        let clone = self.control(clone, cx, |this, _, cx| this.clone_selected(cx));
-
-        let mut rename = spec(
-            "rename",
-            "Rename",
-            "Rename the selected resource",
-            Look::Ghost,
-            has_target,
-        );
-        rename.icon = Some(LucideIcon::Pencil);
-        let rename = self.control(rename, cx, |this, window, cx| this.start_rename(window, cx));
-
-        let mut delete = spec(
-            "delete",
-            "Delete",
-            "Delete the selected resource",
-            Look::Ghost,
-            has_target,
-        );
-        delete.icon = Some(LucideIcon::Trash);
-        let delete = self.control(delete, cx, |this, _, cx| this.request_delete(cx));
-
-        h_flex()
-            .w_full()
-            .min_w_0()
-            .flex_wrap()
-            .gap(px(SPACE_2))
-            .child(add)
-            .child(clone)
-            .child(rename)
-            .child(delete)
-    }
-
-    /// Status lines between the toolbar and the list: the rename box's Save, Cancel and reason,
+    /// Status lines between the search and the list: the rename box's Save, Cancel and reason,
     /// the delete confirmation, and the add-type list. Each is shown only when it is open.
     pub(super) fn render_status(&mut self, cx: &mut gpui_kit::Context<Self>) -> Vec<AnyElement> {
         let mut lines = Vec::new();
@@ -242,7 +192,7 @@ impl ResourceTree {
         cx: &mut gpui_kit::Context<Self>,
     ) -> Button {
         let mut choice = spec(
-            &format!("add-{}-{type_name}", group_position(group)),
+            &add_key(group, type_name),
             type_name,
             format!("Add {type_name} to {}", group.title()),
             Look::Outline,
@@ -255,20 +205,63 @@ impl ResourceTree {
         })
     }
 
-    fn add_line(&mut self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
-        let choices = self.addable.clone();
-        let mut buttons = Vec::new();
-        for (group, types) in choices {
+    /// The scrolling column of types, under one heading per group.
+    fn type_list(
+        &mut self,
+        choices: Vec<(ResourceGroup, Vec<String>)>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let mut list = v_flex()
+            .id("resource-tree-add-list")
+            .test_support()
+            .w_full()
+            .min_w_0()
+            .min_h_0()
+            .max_h(px(LIST_MAX))
+            .overflow_y_scroll()
+            .track_scroll(&self.add_scroll.handle)
+            .gap(px(SPACE_1))
+            .text_size(px(TYPE_DENSE_SIZE));
+        self.add_scroll.rows.clear();
+        let mut row = 0;
+        for (position, (group, types)) in choices.into_iter().enumerate() {
+            row += 1;
+            list = list.child(
+                div()
+                    .id(format!("resource-tree-add-group-{position}"))
+                    .test_support()
+                    .px(px(SPACE_2))
+                    .pt(px(SPACE_1))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(group.title()),
+            );
             for type_name in types {
-                buttons.push(self.add_choice(group, &type_name, cx));
+                let button = self.add_choice(group, &type_name, cx).w_full();
+                let handle = self.handle(&add_key(group, &type_name), cx);
+                self.add_scroll.rows.push((row, handle));
+                row += 1;
+                list = list.child(button);
             }
         }
-        if buttons.is_empty() {
+        list
+    }
+
+    /// The type list: one heading per group, then one full-width row per type, in a column that
+    /// scrolls. Tab moves through the rows in order, and Enter or Space chooses one.
+    fn add_line(&mut self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
+        let choices: Vec<_> = self
+            .addable
+            .iter()
+            .filter(|(_, types)| !types.is_empty())
+            .cloned()
+            .collect();
+        if choices.is_empty() {
             return div()
                 .text_size(px(TYPE_DENSE_SIZE))
                 .child("No resource types are available to add.")
                 .into_any_element();
         }
+        let list = self.type_list(choices, cx);
         let cancel = self.control(
             spec(
                 "add-cancel",
@@ -280,15 +273,20 @@ impl ResourceTree {
             cx,
             |this, _, cx| this.toggle_add_list(cx),
         );
-        h_flex()
+        v_flex()
             .w_full()
             .min_w_0()
-            .flex_wrap()
-            .gap(px(SPACE_2))
-            .children(buttons)
+            .min_h_0()
+            .gap(px(SPACE_1))
+            .child(list)
             .child(cancel)
             .into_any_element()
     }
+}
+
+/// The key of the button that adds `type_name` to `group`.
+fn add_key(group: ResourceGroup, type_name: &str) -> String {
+    format!("add-{}-{type_name}", group_position(group))
 }
 
 /// A group's place in GMAT's order, used to make control ids unique.

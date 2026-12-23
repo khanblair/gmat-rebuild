@@ -10,9 +10,10 @@ use gpui_kit::{
     AppContext as _, Context, Entity, FocusHandle, IntoElement, Render, Subscription,
     TestAppContext, VisualTestContext, Window, base::Root, px, size, test::TestWindowExt as _,
 };
+use gpui_kit::{ParentElement as _, Styled as _};
 use ui::components::{
     ResourceAdd, ResourceClone, ResourceDelete, ResourceGroup, ResourceItem, ResourceRename,
-    ResourceTree, ResourceTreeEvent,
+    ResourceTree, ResourceTreeEvent, resource_add_button,
 };
 
 type Events = Rc<RefCell<Vec<ResourceTreeEvent>>>;
@@ -246,4 +247,129 @@ fn right_click_on_a_group_never_acts_on_the_selected_resource(cx: &mut TestAppCo
             .any(|event| matches!(event, ResourceTreeEvent::Clone { .. })),
         "a group's menu must not clone the resource selected elsewhere"
     );
+}
+
+/// The tree with the Resources header's "+" above it, as the sidebar draws them.
+struct HeaderHarness {
+    tree: Entity<ResourceTree>,
+    _sub: Subscription,
+}
+
+impl Render for HeaderHarness {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        gpui_kit::component::v_flex()
+            .size_full()
+            .child(resource_add_button(&self.tree))
+            .child(self.tree.clone())
+    }
+}
+
+fn open_with_header(
+    cx: &mut TestAppContext,
+    resources: Vec<ResourceItem>,
+) -> (Entity<ResourceTree>, Events, &mut VisualTestContext) {
+    setup(cx);
+    let events: Events = Rc::default();
+    let mut slot: Option<Entity<ResourceTree>> = None;
+    let (_, visual) = cx.add_window_view(|window, cx| {
+        let tree = cx.new(|cx| ResourceTree::new(window, cx));
+        tree.update(cx, |tree, cx| tree.set_resources(resources, addable(), cx));
+        slot = Some(tree.clone());
+        let harness = cx.new(|cx| {
+            let sub = cx.subscribe(&tree, {
+                let events = events.clone();
+                move |_, _, event: &ResourceTreeEvent, _| events.borrow_mut().push(event.clone())
+            });
+            HeaderHarness {
+                tree: tree.clone(),
+                _sub: sub,
+            }
+        });
+        Root::new(harness, window, cx)
+    });
+    visual.simulate_resize(size(px(900.0), px(600.0)));
+    settle(visual);
+    (slot.expect("tree created"), events, visual)
+}
+
+#[gpui_kit::test]
+fn header_plus_menu_lists_types_and_choosing_one_emits_add(cx: &mut TestAppContext) {
+    let (_tree, events, cx) = open_with_header(cx, sample());
+    cx.update(|window, app| window.click("resource-tree-header-add", app));
+    settle(cx);
+    press(cx, "down");
+    press(cx, "enter");
+    assert_eq!(
+        selected_events(&events).last(),
+        Some(&ResourceTreeEvent::Add {
+            group: ResourceGroup::Spacecraft,
+            type_name: "Spacecraft".to_owned()
+        }),
+        "the first type under the first group is Spacecraft"
+    );
+}
+
+#[gpui_kit::test]
+fn tree_draws_no_button_row(cx: &mut TestAppContext) {
+    let (_tree, _events, cx) = open(cx, sample());
+    cx.update(|window, _| {
+        for id in [
+            "resource-tree-add",
+            "resource-tree-clone",
+            "resource-tree-rename",
+            "resource-tree-delete",
+        ] {
+            assert!(window.try_find(id).is_none(), "{id} is still drawn");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn add_list_is_grouped_and_a_type_can_be_chosen_by_tab_and_enter(cx: &mut TestAppContext) {
+    let (tree, events, cx) = open(cx, sample());
+    focus_tree(cx, &tree);
+    press(cx, "n");
+    read(cx, &tree, |tree| {
+        assert!(tree.is_adding(), "N opens the type list")
+    });
+    cx.update(|window, _| {
+        for id in ["resource-tree-add-group-0", "resource-tree-add-group-1"] {
+            assert!(window.try_find(id).is_some(), "{id} heading is missing");
+        }
+    });
+    let search = cx.update(|_, app| tree.read(app).search_focus(app));
+    focus_on(cx, &search);
+    press(cx, "tab");
+    press(cx, "enter");
+    assert_eq!(
+        selected_events(&events).last(),
+        Some(&ResourceTreeEvent::Add {
+            group: ResourceGroup::Spacecraft,
+            type_name: "Spacecraft".to_owned()
+        }),
+        "Tab from the search box reaches the first type, and Enter chooses it"
+    );
+}
+
+#[gpui_kit::test]
+fn the_type_with_the_keyboard_is_scrolled_into_view(cx: &mut TestAppContext) {
+    let (tree, _events, cx) = open(cx, sample());
+    let many: Vec<String> = (0..20).map(|n| format!("Type{n}")).collect();
+    let addable = vec![(ResourceGroup::Spacecraft, many)];
+    cx.update(|_, app| tree.update(app, |tree, cx| tree.set_resources(sample(), addable, cx)));
+    focus_tree(cx, &tree);
+    press(cx, "n");
+    let search = cx.update(|_, app| tree.read(app).search_focus(app));
+    focus_on(cx, &search);
+    for _ in 0..15 {
+        press(cx, "tab");
+    }
+    cx.update(|window, _| {
+        let list = window.find("resource-tree-add-list").bounds();
+        let row = window.find("resource-tree-add-0-Type14").bounds();
+        assert!(
+            row.top() >= list.top() && row.bottom() <= list.bottom(),
+            "focused row {row:?} is outside the list {list:?}"
+        );
+    });
 }

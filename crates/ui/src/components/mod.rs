@@ -1,5 +1,6 @@
 //! Shared UI parts assembled by `app-desktop` panels.
 
+mod add_list;
 mod agent_conversation_model;
 mod agent_model;
 #[cfg(test)]
@@ -26,6 +27,7 @@ mod message_rows;
 mod mission_tree;
 mod mission_tree_actions;
 mod mission_tree_controls;
+mod mission_tree_groups;
 mod mission_tree_keys;
 mod mission_tree_menu;
 mod mission_tree_model;
@@ -78,6 +80,7 @@ mod thinking_menu;
 mod thinking_row;
 mod tool_call_row;
 
+pub use add_list::{ADD_LIST_HEIGHT, ADD_LIST_MIN_HEIGHT};
 pub use agent_conversation_model::{
     AgentConversationState, AgentTurnState, ConversationItem, ModeMenuEvent, PermissionMode,
     TurnEnd,
@@ -116,6 +119,7 @@ pub use mission_tree_actions::{
     CommandAction, CommandAppend, CommandDelete, CommandInsertAfter, CommandInsertBefore,
     CommandMoveDown, CommandMoveUp, CommandRename, CommandSummary,
 };
+pub use mission_tree_menu::mission_append_button;
 pub use mission_tree_model::{
     AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTreeEvent, check_command_name,
     flatten_mission_rows,
@@ -162,6 +166,7 @@ pub use resource_tree::ResourceTree;
 pub use resource_tree_actions::{
     ResourceAdd, ResourceClone, ResourceCommand, ResourceDelete, ResourceRename,
 };
+pub use resource_tree_menu::resource_add_button;
 pub use resource_tree_model::{
     NameError, ResourceGroup, ResourceItem, ResourceRow, ResourceTreeEvent, check_name,
     flatten_rows,

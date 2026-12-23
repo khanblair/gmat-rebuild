@@ -3,7 +3,7 @@
 //! control has no focus handle, so Tab skips it.
 
 use gpui_kit::{
-    AnyElement, App, ElementId, InteractiveElement, IntoElement, ParentElement,
+    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
@@ -11,15 +11,18 @@ use gpui_kit::{
         button::{Button, ButtonVariants as _},
         h_flex,
         input::Input,
+        v_flex,
     },
     div, px,
 };
 
 use super::{
+    add_list::LIST_MAX,
     mission_tree::MissionTree,
+    mission_tree_groups::grouped_types,
     mission_tree_model::{AddPlace, command_at, types_for_place},
 };
-use crate::tokens::{SPACE_2, TYPE_DENSE_SIZE};
+use crate::tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE};
 
 /// The kind of styling a control gets.
 #[derive(Clone, Copy)]
@@ -130,109 +133,7 @@ impl MissionTree {
         line.into_any_element()
     }
 
-    /// Add, Insert before, Insert after, Rename and Delete. Adding is off while a category filter
-    /// is set, and the insert and the rest need a selected command.
-    pub(super) fn render_toolbar(&mut self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
-        let has_target = self.selected.is_some() && self.rename.is_none();
-        let can_add = self.filter.is_none();
-        let mut append = spec(
-            "append",
-            "Append",
-            "Append a command to the end of the sequence",
-            Look::Outline,
-            can_add,
-        );
-        append.icon = Some(LucideIcon::Plus);
-        let append = self.control(append, cx, |this, _, cx| {
-            this.open_add(AddPlace::Append, cx);
-        });
-
-        let before = spec(
-            "insert-before",
-            "Insert before",
-            "Insert a command before the selected command",
-            Look::Ghost,
-            can_add && has_target,
-        );
-        let before = self.control(before, cx, |this, _, cx| {
-            this.open_add_beside(AddPlace::InsertBefore, cx);
-        });
-
-        let after = spec(
-            "insert-after",
-            "Insert after",
-            "Insert a command after the selected command",
-            Look::Ghost,
-            can_add && has_target,
-        );
-        let after = self.control(after, cx, |this, _, cx| {
-            this.open_add_beside(AddPlace::InsertAfter, cx);
-        });
-
-        let (rename, delete) = self.rename_delete_buttons(has_target, cx);
-        let summary = self.summary_button(has_target, cx);
-
-        h_flex()
-            .w_full()
-            .min_w_0()
-            .flex_wrap()
-            .gap(px(SPACE_2))
-            .child(append)
-            .child(before)
-            .child(after)
-            .child(rename)
-            .child(delete)
-            .child(summary)
-            .into_any_element()
-    }
-
-    /// Shows the summary of the selected command. It needs a selected command.
-    fn summary_button(&mut self, has_target: bool, cx: &mut gpui_kit::Context<Self>) -> Button {
-        let mut summary = spec(
-            "summary",
-            "Summary",
-            "Show the summary of the selected command",
-            Look::Ghost,
-            has_target,
-        );
-        summary.icon = Some(LucideIcon::FileText);
-        self.control(summary, cx, |this, _, cx| this.request_summary(cx))
-    }
-
-    /// Rename and Delete. Both need a selected command and no open rename.
-    fn rename_delete_buttons(
-        &mut self,
-        has_target: bool,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> (Button, Button) {
-        let mut rename = spec(
-            "rename",
-            "Rename",
-            "Rename the selected command",
-            Look::Ghost,
-            has_target
-                && self
-                    .selected
-                    .as_ref()
-                    .and_then(|path| super::mission_tree_model::command_at(&self.commands, path))
-                    .is_some_and(|command| command.can_rename),
-        );
-        rename.icon = Some(LucideIcon::Pencil);
-        let rename = self.control(rename, cx, |this, window, cx| this.start_rename(window, cx));
-
-        let mut delete = spec(
-            "delete",
-            "Delete",
-            "Delete the selected command",
-            Look::Ghost,
-            has_target,
-        );
-        delete.icon = Some(LucideIcon::Trash);
-        let delete = self.control(delete, cx, |this, _, cx| this.request_delete(cx));
-        (rename, delete)
-    }
-
-    /// Status lines between the toolbar and the list. Each is shown only when it applies.
+    /// Status lines between the filters and the list. Each is shown only when it applies.
     pub(super) fn render_status(&mut self, cx: &mut gpui_kit::Context<Self>) -> Vec<AnyElement> {
         let mut lines = Vec::new();
         if self.filter.is_some() {
@@ -350,7 +251,47 @@ impl MissionTree {
             .into_any_element()
     }
 
-    /// The types to add, one button each, and Cancel. Shown for the place in `adding`.
+    /// One heading per category, then one full-width button per type in that category. Each
+    /// type's button id counts on from the one before, across categories.
+    fn type_rows(&mut self, types: &[String], cx: &mut gpui_kit::Context<Self>) -> Vec<AnyElement> {
+        let mut rows = Vec::new();
+        let mut position = 0;
+        self.add_scroll.rows.clear();
+        for (group, (category, names)) in grouped_types(types).into_iter().enumerate() {
+            rows.push(
+                div()
+                    .id(format!("mission-tree-add-group-{group}"))
+                    .test_support()
+                    .px(px(SPACE_2))
+                    .pt(px(SPACE_1))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(category)
+                    .into_any_element(),
+            );
+            for type_name in names {
+                let key = format!("add-type-{position}");
+                let choice = spec(
+                    &key,
+                    &type_name,
+                    format!("Add {type_name}"),
+                    Look::Outline,
+                    true,
+                );
+                position += 1;
+                let chosen = type_name.clone();
+                let button = self
+                    .control(choice, cx, move |this, _, cx| this.choose_add(&chosen, cx))
+                    .w_full();
+                let handle = self.handle(&key, cx);
+                self.add_scroll.rows.push((rows.len(), handle));
+                rows.push(button.into_any_element());
+            }
+        }
+        rows
+    }
+
+    /// The types to add: a heading per category, then one full-width row per type, in a column
+    /// that scrolls. Tab moves through the rows in order, and Enter or Space chooses one.
     fn add_line(&mut self, cx: &mut gpui_kit::Context<Self>) -> AnyElement {
         let question = match self.adding {
             Some(AddPlace::InsertBefore(_)) => "Insert a command before the selected command:",
@@ -364,27 +305,18 @@ impl MissionTree {
                 .child("No command types are available to add.")
                 .into_any_element();
         }
-        let mut line = h_flex()
+        let mut list = v_flex()
+            .id("mission-tree-add-list")
+            .test_support()
             .w_full()
             .min_w_0()
-            .flex_wrap()
-            .gap(px(SPACE_2))
-            .text_size(px(TYPE_DENSE_SIZE))
-            .child(div().child(question));
-        for (position, type_name) in types.into_iter().enumerate() {
-            let choice = spec(
-                &format!("add-type-{position}"),
-                &type_name,
-                format!("Add {type_name}"),
-                Look::Outline,
-                true,
-            );
-            let chosen = type_name.clone();
-            let button = self.control(choice, cx, move |this, _, cx| {
-                this.choose_add(&chosen, cx);
-            });
-            line = line.child(button);
-        }
+            .min_h_0()
+            .max_h(px(LIST_MAX))
+            .overflow_y_scroll()
+            .track_scroll(&self.add_scroll.handle)
+            .gap(px(SPACE_1))
+            .text_size(px(TYPE_DENSE_SIZE));
+        list = list.children(self.type_rows(&types, cx));
         let cancel = self.control(
             spec(
                 "add-cancel",
@@ -396,6 +328,14 @@ impl MissionTree {
             cx,
             |this, _, cx| this.close_add(cx),
         );
-        line.child(cancel).into_any_element()
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .min_h_0()
+            .gap(px(SPACE_1))
+            .child(div().text_size(px(TYPE_DENSE_SIZE)).child(question))
+            .child(list)
+            .child(cancel)
+            .into_any_element()
     }
 }

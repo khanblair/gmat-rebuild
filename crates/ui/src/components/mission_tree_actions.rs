@@ -343,6 +343,17 @@ impl MissionTree {
         cx.notify();
     }
 
+    /// Appends `type_name` as the header "+" menu does, without opening the add list first.
+    /// Nothing is added while a category filter is set.
+    pub fn choose_append(&mut self, type_name: &str, cx: &mut Context<Self>) {
+        if self.filter.is_some() {
+            return;
+        }
+        self.adding = Some(AddPlace::Append);
+        self.pending_delete = None;
+        self.choose_add(type_name, cx);
+    }
+
     /// Keeps the row at `index` in view.
     pub(super) fn scroll_to_row(&self, index: usize) {
         self.scroll_handle

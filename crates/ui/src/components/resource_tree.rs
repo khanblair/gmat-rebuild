@@ -1,4 +1,5 @@
 //! Resource tree: the mission's resources in GMAT's groups, with add, clone, rename and delete.
+//! Add is on the section header's "+"; the other commands are in row menus, the Edit menu and keys.
 //! The tree only asks its caller (through `ResourceTreeEvent`); the caller changes the script and
 //! then sets new data. Rows and name rules live in `resource_tree_model.rs`.
 
@@ -22,6 +23,7 @@ use gpui_kit::{
 
 use crate::{
     components::{
+        add_list::AddListScroll,
         panel_placeholder,
         resource_tree_menu::with_row_menu,
         resource_tree_model::{
@@ -58,6 +60,7 @@ pub struct ResourceTree {
     pub(super) refocus_tree: bool,
     pub(super) rendered_rows: usize,
     pub(super) handles: HashMap<String, FocusHandle>,
+    pub(super) add_scroll: AddListScroll,
     pub(super) focus_handle: FocusHandle,
     scroll_handle: VirtualListScrollHandle,
     search: Entity<InputState>,
@@ -85,6 +88,7 @@ impl ResourceTree {
             refocus_tree: false,
             rendered_rows: 0,
             handles: HashMap::new(),
+            add_scroll: AddListScroll::default(),
             focus_handle: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
             search,
@@ -440,7 +444,7 @@ impl Render for ResourceTree {
                 .child(panel_placeholder(
                     gpui_kit::assets::IconName::Satellite,
                     "No resources yet",
-                    "Use Add to create one. GMAT resources appear here, grouped as GMAT groups them.",
+                    "Use the + on the Resources header to create one. GMAT resources appear here, grouped as GMAT groups them.",
                     cx,
                 ))
                 .into_any_element()
@@ -460,14 +464,15 @@ impl Render for ResourceTree {
         } else {
             self.render_list(cx)
         };
+        let status = self.render_status(cx);
+        self.add_scroll.reveal_focused(window);
         v_flex()
             .size_full()
             .min_h_0()
             .min_w_0()
             .gap(px(SPACE_2))
             .child(Input::new(&self.search).aria_label("Search resources by name or type"))
-            .child(self.render_toolbar(cx))
-            .children(self.render_status(cx))
+            .children(status)
             .child(body)
     }
 }

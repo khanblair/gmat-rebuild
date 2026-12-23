@@ -3,8 +3,13 @@
 //! pointer and opens a menu of the same commands; a disabled command shows disabled.
 
 use gpui_kit::{
-    Context, MouseButton, WeakEntity, Window,
-    component::menu::{ContextMenu, ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    App, Context, Entity, IntoElement, MouseButton, WeakEntity, Window,
+    assets::IconName as LucideIcon,
+    component::{
+        Disableable as _, Sizable as _,
+        button::{Button, ButtonVariants as _},
+        menu::{ContextMenu, ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
+    },
 };
 
 use super::{
@@ -13,7 +18,65 @@ use super::{
         CommandAction, CommandAppend, CommandDelete, CommandInsertAfter, CommandInsertBefore,
         CommandMoveDown, CommandMoveUp, CommandRename, CommandSummary,
     },
+    mission_tree_groups::grouped_types,
 };
+
+/// The "+" on the Mission sequence section header. Its menu lists the command types, one titled
+/// group per category, and choosing one appends it. It is off while a category filter is set,
+/// as adding is.
+pub fn mission_append_button(tree: &Entity<MissionTree>, cx: &App) -> impl IntoElement + use<> {
+    let weak = tree.downgrade();
+    let blocked = tree.read(cx).filter().is_some();
+    Button::new("mission-tree-header-append")
+        .small()
+        .ghost()
+        .icon(LucideIcon::Plus)
+        .tooltip(if blocked {
+            "Clear the category filter to add a command"
+        } else {
+            "Append a command"
+        })
+        .accessibility_label("Append a command")
+        .disabled(blocked)
+        .dropdown_menu(move |menu, _, cx| header_menu(menu, &weak, cx))
+}
+
+/// The header menu: one titled block per category, with a separator between blocks.
+fn header_menu(
+    menu: PopupMenu,
+    weak: &WeakEntity<MissionTree>,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some(tree) = weak.upgrade() else {
+        return menu;
+    };
+    let types = tree.read(cx).command_types.clone();
+    let groups = grouped_types(&types);
+    if groups.is_empty() {
+        return menu
+            .item(PopupMenuItem::new("No command types are available to add.").disabled(true));
+    }
+    let last = groups.len() - 1;
+    let mut menu = menu;
+    for (position, (category, names)) in groups.into_iter().enumerate() {
+        menu = menu.label(category);
+        for type_name in names {
+            menu = menu.item(append_item(weak, &type_name));
+        }
+        if position < last {
+            menu = menu.separator();
+        }
+    }
+    menu
+}
+
+fn append_item(weak: &WeakEntity<MissionTree>, type_name: &str) -> PopupMenuItem {
+    let weak = weak.clone();
+    let type_name = type_name.to_owned();
+    PopupMenuItem::new(type_name.clone()).on_click(move |_, _, cx| {
+        let _ = weak.update(cx, |tree, cx| tree.choose_append(&type_name, cx));
+    })
+}
 
 impl MissionTree {
     pub(super) fn edit_append(

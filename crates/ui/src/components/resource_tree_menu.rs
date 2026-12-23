@@ -3,8 +3,13 @@
 //! pointer and opens a menu of the same commands; a disabled command shows disabled.
 
 use gpui_kit::{
-    Context, MouseButton, WeakEntity, Window,
-    component::menu::{ContextMenu, ContextMenuExt as _, PopupMenu, PopupMenuItem},
+    Context, Entity, IntoElement, MouseButton, WeakEntity, Window,
+    assets::IconName as LucideIcon,
+    component::{
+        Sizable as _,
+        button::{Button, ButtonVariants as _},
+        menu::{ContextMenu, ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem},
+    },
 };
 
 use super::{
@@ -12,8 +17,65 @@ use super::{
     resource_tree_actions::{
         ResourceAdd, ResourceClone, ResourceCommand, ResourceDelete, ResourceRename,
     },
-    resource_tree_model::ResourceRow,
+    resource_tree_model::{ResourceGroup, ResourceRow},
 };
+
+/// The "+" on the Resources section header. Its menu lists the types to add, one titled group per
+/// GMAT resource group, and choosing one adds it as the type list does.
+pub fn resource_add_button(tree: &Entity<ResourceTree>) -> impl IntoElement + use<> {
+    let weak = tree.downgrade();
+    Button::new("resource-tree-header-add")
+        .small()
+        .ghost()
+        .icon(LucideIcon::Plus)
+        .tooltip("Add a resource")
+        .accessibility_label("Add a resource")
+        .dropdown_menu(move |menu, _, cx| header_menu(menu, &weak, cx))
+}
+
+/// The header menu: each group with addable types is a titled block, and a separator follows it.
+fn header_menu(
+    menu: PopupMenu,
+    weak: &WeakEntity<ResourceTree>,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let Some(tree) = weak.upgrade() else {
+        return menu;
+    };
+    let groups: Vec<(ResourceGroup, Vec<String>)> = tree.read(cx).addable.clone();
+    let groups: Vec<_> = groups
+        .into_iter()
+        .filter(|(_, types)| !types.is_empty())
+        .collect();
+    if groups.is_empty() {
+        return menu
+            .item(PopupMenuItem::new("No resource types are available to add.").disabled(true));
+    }
+    let last = groups.len() - 1;
+    let mut menu = menu;
+    for (position, (group, types)) in groups.into_iter().enumerate() {
+        menu = menu.label(group.title());
+        for type_name in types {
+            menu = menu.item(type_item(weak, group, &type_name));
+        }
+        if position < last {
+            menu = menu.separator();
+        }
+    }
+    menu
+}
+
+fn type_item(
+    weak: &WeakEntity<ResourceTree>,
+    group: ResourceGroup,
+    type_name: &str,
+) -> PopupMenuItem {
+    let weak = weak.clone();
+    let type_name = type_name.to_owned();
+    PopupMenuItem::new(type_name.clone()).on_click(move |_, _, cx| {
+        let _ = weak.update(cx, |tree, cx| tree.choose_add(group, &type_name, cx));
+    })
+}
 
 impl ResourceTree {
     pub(super) fn edit_add(
