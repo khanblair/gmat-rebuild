@@ -36,6 +36,7 @@ Status: design. Nothing is built. Items marked v2 apply to the phone remote.
 
 | Mode | `read` | `edit` | `external` |
 | --- | --- | --- | --- |
+| `plan` | allowed | refused | refused |
 | `read-only` | allowed | refused | refused |
 | `ask` (default) | allowed | asks; can be allowed for the session | asks every time |
 | `auto` | allowed | allowed | asks every time |
@@ -50,10 +51,12 @@ Rules:
 - The user's own clicks are not gated, but destructive ones ask for confirmation.
 - A shell tool for the agent is `external`. Whether v1 has one is question Q9.
 
-Planned additions (P1-16, P1-17), decided by the owner on 2026-12-23:
-- The chat lists what was allowed for the session, and the user can remove each entry.
-- Saved rules per action: a rule may refuse any action, or make an `edit` action ask or allow. A rule never loosens `external` or `forbidden`, and `read-only` mode ignores rules that loosen. Rules live in the app's settings, never in a workspace, and only the user's own clicks change them.
-- Plan mode: the agent reads and writes a plan and changes nothing, as in `read-only`. The user's approval of the plan changes the mode; the agent cannot.
+Session allows, saved rules and plan mode (decided by the owner on 2026-12-23). `app-core` decides them in one place, so the agent and MCP clients get the same answer:
+- The chat lists what was allowed for the session, one entry per caller, and the user can remove each.
+- A saved rule may refuse any action, or make an `edit` action ask or allow. A rule never loosens `external` or `forbidden`, and `read-only` and `plan` ignore rules that loosen.
+- Rules live in `~/Library/Application Support/gmat-rebuild/permission-rules.json`. A file inside the open workspace is not used. A file that is broken, over 16 KiB, a link, or names an unknown or repeated action gives no rules at all, and the app says why.
+- Only the user's own clicks change the mode, the rules or the session allows.
+- `plan` permits what `read-only` permits. The agent sends a plan with `propose_plan`; approving the shown text moves the mode to `ask`. The plan text grants nothing.
 
 ## Secrets and credential storage
 

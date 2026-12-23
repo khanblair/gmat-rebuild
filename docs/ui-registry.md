@@ -79,6 +79,9 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `ModeMenu` | Choose permission mode | mode | read-only, ask, auto | P1 | building |
 | `ThinkingMenu` | Choose how hard the model thinks | effort, note | default, low, medium, high, no control | P1 | building |
 | `ThinkingRow` | Reasoning the model streamed, collapsed | text | collapsed, expanded, truncated | P1 | building |
+| `PlanCard` | The agent's plan with Keep planning and Approve plan | plan text, status | waiting, approved, kept planning, expired | P1 | building |
+| `render_session_allowance_list` | What was allowed for the session, each with Remove | rows | empty (hidden), filled | P1 | building |
+| `render_permission_rules` | Saved rule per action: refuse, ask, allow or none | rows, problem text | filled, broken file | P1 | building |
 | `ProviderSettings` | Keys and models | providers | empty, testing, ready, error | P1 | building |
 
 ## Icons

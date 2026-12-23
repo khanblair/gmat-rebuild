@@ -18,6 +18,8 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | A3 | May we download IPOPT (for example `brew install ipopt`)? Optimal control (P6-01) needs it in place of the private SNOPT. | P6 does not start. |
 | A4 | Some Rust crates that allow only MIT (or BSD) ship no licence file. A release must carry their text. May the release script fetch it from each crate's source repository, or should we keep copies in this repository? | The notices script stops and names them, so no release can be packaged. |
 | A5 | Please confirm that GMAT's Apache 2.0 licence also covers the data files shipped with it. | The notices file lists them under it. |
+| A6 | Command categories in the mission tree filter are grouped by us (Propagation, Maneuver, Targeting, Control, Assignment, Output, Other). Should they follow GMAT's own menu groups instead? | Our grouping stays. |
+| A7 | "Allow edits for this session" covers everything one caller (the agent, or an outside MCP client) edits, and the list shows one row per caller. Should allowing be per action instead? | Per caller stays, as it was built. |
 
 ## Things only you can do
 
@@ -28,6 +30,7 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | O3 | Say yes to one test that writes to the real macOS Keychain. | It is skipped today. |
 | O4 | Apple Developer ID for signing and notarizing (P7-05). | Releases cannot open cleanly on another Mac without it. |
 | O5 | Accept NAIF's terms for CSPICE and give us the rules text (save it as `third_party/cspice/NAIF-RULES.txt`, or say we may fetch it from NAIF's site). | It is not in the download, and a release must carry it. |
+| O6 | The macOS runners for GitHub Actions had no capacity on 2026-12-22 and 23 for the stock baseline (P0-07) and one release dry run. Nothing to do unless it keeps failing; we retry. | Tolerances (P0-08) cannot be set without the baseline. |
 
 ## Answered
 

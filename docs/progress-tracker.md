@@ -19,7 +19,7 @@ Status values: `Not started`, `In progress`, `In review`, `Blocked`, `Done` (the
 ## Current phase
 
 P0 Foundations and spikes: `In progress`. The owner gave the start on 2026-12-22 for all phases.
-Worker limits (EAT): Codex hit its usage limit 2026-12-23 01:20, resets 05:04, Haiku takes its tasks; `agy` is out, its Claude models return 2026-12-29 13:15. At most 5 sessions at once; only one build or test runs at a time, code may be written in parallel (owner).
+Worker limits (EAT): Codex hit its usage limit again 2026-12-23 05:36, resets 10:05, Haiku takes its tasks; `agy` is out, its Claude models return 2026-12-29 13:15. At most 5 sessions at once; only one build or test runs at a time, code may be written in parallel (owner).
 
 ## Phase status
 
@@ -27,7 +27,7 @@ Worker limits (EAT): Codex hit its usage limit 2026-12-23 01:20, resets 05:04, H
 | --- | --- |
 | P0 | Spikes A, B and C pass; baseline, tolerances and two CI or live proofs still open |
 | P1 | Running: unsaved-text safety in the editor, and live proofs, are open |
-| P2 to P7 | Plots in the window, textures, command panels and solver progress are built; the rest of the wiring is open; four event samples and three estimation tutorials run (P5); P6 not started; P7 has the evaluation harness and the notices script, which still needs licence texts |
+| P2 to P7 | Plots, textures, resource panel, mission tree and solver progress are in the window; four event samples, three estimation tutorials and the optional plugins run (P5); P6 not started; P7 has the evaluation harness and the notices script, which still needs licence texts |
 | P8, P9 (v2) | Not started |
 
 ## Tasks
@@ -57,7 +57,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P1-06 | agy (Gemini), Haiku, lead | Done | Runs, files and reports from real runs, reports cut at 2 MiB; window tests and a real engine run pass; the owner checks the screen |
 | P1-07 | agy (Gemini), lead | Done | Mode table, audit log and undo tested; two reviews fixed; see `security.md` for one limit |
 | P1-08 | agy (Gemini), Haiku, lead | Partly done | Screen saves, loads and tests real settings, reviewed and fixed; tests use a fake key store. Open: real Keychain and live calls are untested |
-| P1-09 | agy (Gemini, Sonnet), Haiku, lead | Partly done | Panel drives the agent loop with approvals, stop and followed runs, and a test repairs a broken script; reviewed and fixed. The agent can ask a question with choices and use the answer (P1-14). Thinking effort and a collapsed thinking row are built (P1-15). Open: live provider, permission additions (P1-16, P1-17) |
+| P1-09 | agy (Gemini, Sonnet), Haiku, Codex, lead | Partly done | Panel drives the agent loop with approvals, stop and followed runs; ask tool (P1-14), thinking effort (P1-15), session allow list and saved rules (P1-16), plan mode (P1-17); reviewed and fixed. Open: live provider; the owner checks the screen |
 | P1-10 | Codex, Haiku, lead | Done | Agent and MCP starts are classed by the check; on the real host clean missions are `edit` and fixtures with outside effects are `external`; second review fixed. External force model and Python command cases cannot run here (those plugins are not built) |
 | P1-11 | Haiku, lead | Partly done | Server, socket, bridge and the window that serves it and answers approvals, reviewed and fixed. Open: a test where the client reads run results; a client that disconnects leaves its card up to 5 s (MCP library drain) |
 | P1-12 | Codex, lead | Done | `app-cli run` works under the sandbox; tests and a live run of two missions pass |
@@ -66,7 +66,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P2-02, P2-04 | Haiku, Codex, lead | Partly done | `viz` draws the ground track on GMAT's map, data displays, replay and tiling. The host streams ground track and data display plots and the window shows them, proven live; satellites are numbered, not named. Open: the owner checks the screen, match against stock GMAT |
 | P3-01, P3-02 | Haiku, lead | Partly done | The engine's field lists feed the resource panel, and its edits write to the script; designed sections exist for 8 types. Open: the engine sends no default values, so unset fields show empty; the owner checks the screen |
 | P3-03 | Haiku, lead | Partly done | The resource tree and panel write through the audited `resource.*` actions with undo, checked against all 191 sample scripts; reviewed and fixed. Open: clone; the owner checks the screen |
-| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | `sequence.*` actions list, insert, set, move and remove mission commands (138 of 140 samples read; reviewed and fixed). Solver progress shows above the messages; values carry no units, the engine sends none. Open: feeding the mission tree and command panels (P4-02b); a Propagate with several spacecraft shows only the first |
+| P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 7 types. Solver progress shows above the messages; values carry no units. Open: templates for the other types; a Propagate with several spacecraft shows only the first; the owner checks the screen |
 
 ## Decisions log
 
