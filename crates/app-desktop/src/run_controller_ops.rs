@@ -10,9 +10,10 @@ use ui::components::{MessageRun, RunOutcome, RunPhase, RunStatus};
 
 use crate::run_config::{RunAppConfig, messages_from_record};
 use crate::run_controller::{
-    ActiveRun, OpenOutcome, RunController, StartupOutcome, run_open_work, run_startup_work,
+    ActiveRun, OpenOutcome, RunController, StartupOutcome,
     stop_wait::{StartOutcome, StartSlot, StopCall, drop_session_detached},
 };
+use crate::run_setup::{run_open_work, run_startup_work};
 use crate::shell::MainWindow;
 use crate::workspace_files::OpenTarget;
 
@@ -110,6 +111,7 @@ impl MainWindow {
         };
         runner.op_task = None;
         runner.apply_config_results(Some(outcome.audit), Some(outcome.engine));
+        runner.install = outcome.install;
         runner.apply_mission_and_session(outcome.mission, outcome.session);
         self.run_status = runner.idle_status();
         self.refresh_output(cx);
@@ -197,7 +199,7 @@ impl MainWindow {
         let stop_wait = runner.begin_stop_current(&bg);
         let config = runner.config.clone();
         let cached_audit = runner.audit.clone();
-        let cached_engine = runner.engine.clone();
+        let cached = runner.launch_setup();
         self.show_open_pending(had_busy, cx);
         let target = OpenTarget {
             path,
@@ -216,9 +218,9 @@ impl MainWindow {
                 return;
             }
             let outcome = bg
-                .spawn(async move {
-                    run_open_work(&target, &config, cached_audit, cached_engine, stopped)
-                })
+                .spawn(
+                    async move { run_open_work(&target, &config, cached_audit, cached, stopped) },
+                )
                 .await;
             let _ = this.update(cx, |this, cx| this.apply_open_outcome(epoch, outcome, cx));
         });
@@ -278,6 +280,7 @@ impl MainWindow {
         runner.active_run = None;
         runner.clear_solver_progress();
         runner.apply_config_results(outcome.audit, outcome.engine);
+        runner.install = outcome.install;
         let previous = runner.mission_file_path();
         runner.apply_mission_and_session(Some(outcome.mission), outcome.session);
         let mission_changed = previous != runner.mission_file_path();

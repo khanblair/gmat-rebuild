@@ -49,9 +49,11 @@ mod documents;
 mod documents_window_tests;
 #[cfg(test)]
 mod empty_state_tests;
-// Wired to runs, help and textures by task P7-09b, which removes this allow.
-#[allow(dead_code)]
 mod gmat_install;
+mod gmat_window;
+mod gmat_wiring;
+#[cfg(test)]
+mod gmat_wiring_tests;
 #[cfg(test)]
 mod help_window_tests;
 mod help_wiring;
@@ -130,6 +132,7 @@ mod run_log_store;
 mod run_log_tests;
 #[cfg(test)]
 mod run_real_engine_tests;
+mod run_setup;
 #[cfg(test)]
 mod run_test_summary;
 #[cfg(test)]

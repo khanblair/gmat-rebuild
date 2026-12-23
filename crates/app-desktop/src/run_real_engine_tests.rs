@@ -58,6 +58,7 @@ impl RealEngineEnv {
             audit_path: Ok(self.audit_path.clone()),
             launcher: None,
             run_checker: None,
+            gmat_lookup: None,
         }
     }
 }

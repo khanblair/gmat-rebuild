@@ -91,6 +91,7 @@ impl LiveEnv {
             audit_path: Ok(self.audit_path.clone()),
             launcher,
             run_checker: None,
+            gmat_lookup: None,
         }
     }
 
@@ -130,6 +131,7 @@ pub(crate) struct ScriptedLauncher {
     launches: AtomicUsize,
     stops: Arc<AtomicUsize>,
     sandboxes: Mutex<Vec<bool>>,
+    data_dirs: Mutex<Vec<Option<std::path::PathBuf>>>,
 }
 
 impl ScriptedLauncher {
@@ -139,7 +141,13 @@ impl ScriptedLauncher {
             launches: AtomicUsize::new(0),
             stops: Arc::new(AtomicUsize::new(0)),
             sandboxes: Mutex::new(Vec::new()),
+            data_dirs: Mutex::new(Vec::new()),
         })
+    }
+
+    /// The data folder each launch was given, in launch order.
+    pub(crate) fn data_dirs(&self) -> Vec<Option<std::path::PathBuf>> {
+        self.data_dirs.lock().expect("lock data dirs").clone()
     }
 
     pub(crate) fn set_plan(&self, plan: FakePlan) {
@@ -371,6 +379,10 @@ fn many_solver_events(count: usize) -> Vec<RunEvent> {
 
 impl RunLauncher for ScriptedLauncher {
     fn launch(&self, config: LaunchConfig) -> Result<LaunchedRun, RunLaunchError> {
+        self.data_dirs
+            .lock()
+            .expect("lock data dirs")
+            .push(config.data_dir.clone());
         self.sandboxes
             .lock()
             .expect("lock sandboxes")

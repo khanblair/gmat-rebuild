@@ -77,6 +77,7 @@ impl TempEnv {
             audit_path: Ok(self.audit_path.clone()),
             launcher,
             run_checker: None,
+            gmat_lookup: None,
         }
     }
 

@@ -5,6 +5,7 @@
 use gpui_kit::{Context, Entity, Subscription, Window, component::setting::SelectIndex};
 use ui::components::{AgentPanel, ProviderSettings, ProviderSettingsEvent};
 
+use crate::gmat_wiring::install_row_text;
 use crate::panels::settings_overlay::{EngineView, SettingsSection};
 use crate::run_config::{RunAppConfig, validate_engine_config};
 use crate::shell::MainWindow;
@@ -97,7 +98,13 @@ impl MainWindow {
                 (config.host_env, config.engine_env)
             }
         };
+        let install = install_row_text(
+            self.runner
+                .as_ref()
+                .and_then(|runner| runner.install.as_ref()),
+        );
         self.settings.engine = EngineView {
+            install,
             host: host
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),

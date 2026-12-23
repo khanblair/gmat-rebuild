@@ -176,6 +176,7 @@ fn resolved_mission_with_failed_session_does_not_say_opened(cx: &mut TestAppCont
                     stopped_record: None,
                     audit: None,
                     engine: None,
+                    install: None,
                     mission: Ok(ResolvedMission {
                         workspace: env.mission_b.parent().expect("parent").to_path_buf(),
                         relative_path: "Beta.script".to_owned(),

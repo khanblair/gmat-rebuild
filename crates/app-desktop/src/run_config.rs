@@ -13,6 +13,8 @@ use app_core::run_registry::RunLauncher;
 use app_core::runs::{RunOutcome as CoreOutcome, RunRecord, RunState as CoreState};
 use ui::components::{EngineMessage, MessageLevel, MessageRun, RunOutcome, RunPhase, RunStatus};
 
+use crate::gmat_wiring::GmatLookup;
+
 /// Maximum number of messages kept per run in the Messages panel.
 pub const MAX_MESSAGES_PER_RUN: usize = 200;
 /// Maximum number of runs kept in the Messages panel.
@@ -43,6 +45,8 @@ pub struct RunAppConfig {
     pub launcher: Option<Arc<dyn RunLauncher>>,
     /// Pre-run checker for tests. `None` keeps the engine checker the app uses.
     pub run_checker: Option<Arc<dyn RunChecker>>,
+    /// Where the GMAT install is looked for. `None` skips the lookup, as tests do.
+    pub gmat_lookup: Option<GmatLookup>,
 }
 
 impl RunAppConfig {
@@ -60,6 +64,7 @@ impl RunAppConfig {
             audit_path: default_audit_log_path(),
             launcher: None,
             run_checker: None,
+            gmat_lookup: Some(GmatLookup::from_env()),
         }
     }
 }

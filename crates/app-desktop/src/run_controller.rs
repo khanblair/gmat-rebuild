@@ -10,26 +10,20 @@ mod poll;
 #[path = "run_stop_wait.rs"]
 pub(crate) mod stop_wait;
 
-use std::fs::OpenOptions;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use app_core::actions::{ActionOutput, ActionSession};
-use app_core::audit::{AuditLog, RotationConfig};
-use app_core::run_check::RunChecker;
+use app_core::audit::AuditLog;
 use app_core::run_log::RunMessages;
 use app_core::run_progress::RunProgress;
-use app_core::run_registry::RunLauncher;
 use app_core::runs::RunRecord;
 use gpui_kit::{BackgroundExecutor, Subscription, Task};
 use serde_json::json;
 use ui::components::{MessageRun, RunStatus};
 
-use crate::run_config::{
-    EngineConfig, ResolvedMission, RunAppConfig, join_block_reasons, resolve_mission_path,
-    validate_engine_config,
-};
+use crate::gmat_install::GmatInstall;
+use crate::run_config::{EngineConfig, ResolvedMission, RunAppConfig, join_block_reasons};
 use crate::run_log_store::RunLogStore;
 use stop_wait::{StartSlot, StopRequest, StopWait, drop_session_detached};
 
@@ -46,6 +40,7 @@ pub(crate) struct ActiveRun {
 pub(crate) struct StartupOutcome {
     pub(crate) audit: Result<Arc<AuditLog>, String>,
     pub(crate) engine: Result<EngineConfig, String>,
+    pub(crate) install: Option<GmatInstall>,
     pub(crate) mission: Option<Result<ResolvedMission, String>>,
     pub(crate) session: Option<Result<Arc<ActionSession>, String>>,
 }
@@ -63,6 +58,7 @@ pub(crate) struct OpenOutcome {
     pub(crate) stopped_record: Option<StoppedRun>,
     pub(crate) audit: Option<Result<Arc<AuditLog>, String>>,
     pub(crate) engine: Option<Result<EngineConfig, String>>,
+    pub(crate) install: Option<GmatInstall>,
     pub(crate) mission: Result<ResolvedMission, String>,
     pub(crate) session: Option<Result<Arc<ActionSession>, String>>,
 }
@@ -82,6 +78,8 @@ pub struct RunController {
     pub(crate) audit_error: Option<String>,
     pub(crate) engine: Option<EngineConfig>,
     pub(crate) engine_error: Option<String>,
+    /// The GMAT install lookup. `None` when the config has no lookup.
+    pub(crate) install: Option<GmatInstall>,
     pub(crate) mission: Option<ResolvedMission>,
     pub(crate) mission_error: Option<String>,
     pub(crate) session: Option<Arc<ActionSession>>,
@@ -113,6 +111,7 @@ impl RunController {
             audit_error: None,
             engine: None,
             engine_error: None,
+            install: None,
             mission: None,
             mission_error: None,
             session: None,
@@ -199,6 +198,7 @@ impl RunController {
         join_block_reasons(&[
             self.audit_error.clone(),
             self.engine_error.clone(),
+            self.install_block(),
             self.mission_error.clone(),
             no_mission.or_else(|| self.non_runnable_reason()),
         ])
@@ -346,97 +346,6 @@ impl Drop for RunController {
         if let Some(session) = self.session.take() {
             drop_session_detached(session);
         }
-    }
-}
-
-pub(crate) fn open_audit_log(
-    path_result: &Result<PathBuf, String>,
-) -> Result<Arc<AuditLog>, String> {
-    let path = path_result.as_ref().map_err(Clone::clone)?;
-    let log = AuditLog::open(path, RotationConfig::default())
-        .map_err(|err| format!("Could not open audit log ({}): {err}.", path.display()))?;
-    // `AuditLog::open` only creates the parent folder; verify the file itself can be appended.
-    OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)
-        .map_err(|err| format!("Could not open audit log ({}): {err}.", path.display()))?;
-    Ok(Arc::new(log))
-}
-
-pub(crate) fn build_session(
-    workspace: &Path,
-    audit: Arc<AuditLog>,
-    engine: Option<&EngineConfig>,
-    launcher: Option<&Arc<dyn RunLauncher>>,
-    checker: Option<&Arc<dyn RunChecker>>,
-) -> Result<Arc<ActionSession>, String> {
-    let mut session = ActionSession::new(workspace, audit)
-        .map_err(|err| format!("Could not open workspace ({}): {err}.", workspace.display()))?;
-    session = crate::agent_permissions::with_saved_permissions(session);
-    if let Some(engine) = engine {
-        session = session.with_engine_paths(&engine.host, &engine.engine);
-    }
-    if let Some(launcher) = launcher {
-        session = session.with_run_launcher(Arc::clone(launcher));
-    }
-    if let Some(checker) = checker {
-        session = session.with_run_checker(Arc::clone(checker));
-    }
-    Ok(Arc::new(session))
-}
-
-pub(crate) fn run_startup_work(config: &RunAppConfig) -> StartupOutcome {
-    let audit = open_audit_log(&config.audit_path);
-    let engine = validate_engine_config(config.host_env.as_ref(), config.engine_env.as_ref());
-    let mission = config.initial_mission.as_deref().map(resolve_mission_path);
-    let session = match (&mission, &audit) {
-        (Some(Ok(resolved)), Ok(audit_log)) => Some(build_session(
-            &resolved.workspace,
-            Arc::clone(audit_log),
-            engine.as_ref().ok(),
-            config.launcher.as_ref(),
-            config.run_checker.as_ref(),
-        )),
-        _ => None,
-    };
-    StartupOutcome {
-        audit,
-        engine,
-        mission,
-        session,
-    }
-}
-
-pub(crate) fn run_open_work(
-    target: &crate::workspace_files::OpenTarget,
-    config: &RunAppConfig,
-    cached_audit: Option<Arc<AuditLog>>,
-    cached_engine: Option<EngineConfig>,
-    stopped_record: Option<StoppedRun>,
-) -> OpenOutcome {
-    let audit = cached_audit.map_or_else(|| open_audit_log(&config.audit_path), Ok);
-    let engine = cached_engine.map_or_else(
-        || validate_engine_config(config.host_env.as_ref(), config.engine_env.as_ref()),
-        Ok,
-    );
-    let mission = crate::workspace_files::resolve_open_target(target);
-    let session = match (&mission, &audit) {
-        (Ok(resolved), Ok(audit_log)) => Some(build_session(
-            &resolved.workspace,
-            Arc::clone(audit_log),
-            engine.as_ref().ok(),
-            config.launcher.as_ref(),
-            config.run_checker.as_ref(),
-        )),
-        _ => None,
-    };
-    OpenOutcome {
-        stopped_record,
-        audit: Some(audit),
-        engine: Some(engine),
-        mission,
-        session,
     }
 }
 
