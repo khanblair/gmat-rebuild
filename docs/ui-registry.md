@@ -51,11 +51,11 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 
 | Name | Purpose | Props | States | Phase | Status |
 | --- | --- | --- | --- | --- | --- |
-| `ResourcePanel` | Property page for one resource | type, fields, values | loading, clean, modified, invalid | P3 | building |
+| `ResourcePanel` | Property page for one resource, in collapsible field sections | type, fields, values | loading, clean, modified, invalid | P3 | building |
 | `field_row` | Label, value, unit, error (a function, used by `ResourcePanel`) | field info, value | clean, modified, invalid, disabled | P3 | building |
 | `EpochInput` | Epoch with time system | epoch, format | valid, invalid | P3 | planned |
 | `StateInput` | Orbit state in a chosen element set | state, type, frame | valid, invalid, converting | P3 | planned |
-| `CommandPanel` | Property page for one command | command, fields | clean, modified, invalid | P4 | planned |
+| `CommandPanel` | Property page for one command | command, fields | clean, modified, invalid | P4 | building |
 | `CommandSummaryView` | State after a command | state, frame | empty, loading, filled, error | P4 | building |
 
 ### Plots
