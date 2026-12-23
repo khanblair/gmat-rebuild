@@ -314,3 +314,19 @@ fn round_trip(text: &str, model: &Model, name: &str) -> Result<bool, String> {
     }
     Ok(true)
 }
+
+#[test]
+fn a_clone_copies_every_header_field_of_the_source() {
+    let text = "Create Spacecraft Sat;\nSat.Element1 = 7000; % keep me\nSat.Orbit.SMA = 7100;\nGMAT Sat.DryMass = 850;\nSat.Element1 = 7200;\nBeginMissionSequence;\n";
+    let out = add_resource(text, &model(text), "Spacecraft", "Sat1", Some("Sat")).expect("clone");
+    let header = out.split("BeginMissionSequence;").next().expect("header");
+    for line in [
+        "Create Spacecraft Sat1;",
+        "Sat1.Element1 = 7000;",
+        "Sat1.Orbit.SMA = 7100;",
+        "Sat1.DryMass = 850;",
+        "Sat1.Element1 = 7200;",
+    ] {
+        assert!(header.contains(line), "missing {line:?} in:\n{header}");
+    }
+}

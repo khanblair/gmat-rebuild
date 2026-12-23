@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::action_types::RESERVED_DIR;
 use crate::permissions::RiskClass;
+use crate::python_hint::with_python_hint;
 use crate::run_store::RunInspection;
 
 /// Longest time one pre-run check may take, host start-up included.
@@ -164,7 +165,11 @@ pub(crate) fn classify(
     let frame = match outcome {
         Ok(frame) => frame,
         Err(CheckError::LoadError { message, lines }) => {
-            let found = finding("check-failed", message, lines_text(&lines));
+            let found = finding(
+                "check-failed",
+                with_python_hint(&message),
+                lines_text(&lines),
+            );
             return (RiskClass::External, vec![found]);
         }
         Err(err) => {

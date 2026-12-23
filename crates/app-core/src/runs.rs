@@ -13,6 +13,7 @@ use engine_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::audit::utc_now_rfc3339;
+use crate::python_hint::{PYTHON_HINT, is_python_message, with_python_hint};
 use crate::run_log::{RunLog, RunMessages};
 use crate::run_plots::{PlotPointsRead, RunPlotList, RunPlots};
 use crate::run_progress::{RunProgress, SolverProgressSummary};
@@ -194,7 +195,7 @@ impl RunTracker {
             RunEvent::SolverProgress(frame) => self.solver_progress(frame),
             RunEvent::LoadError(frame) => self.load_error(frame),
             RunEvent::Ended(end) => self.ended(end),
-            RunEvent::Log(frame) => self.log.push(&frame.text),
+            RunEvent::Log(frame) => self.log_line(&frame.text),
             RunEvent::PlotOpen(frame) => self.plots.open(frame),
             RunEvent::PlotPoints(frame) => self.plots.points(frame),
             RunEvent::PlotEnd(frame) => self.plots.end(frame),
@@ -234,12 +235,20 @@ impl RunTracker {
         self.progress.push(frame);
     }
 
+    /// Keeps one log line. A line about a missing Python gets the plain sentence after it.
+    fn log_line(&mut self, text: &str) {
+        self.log.push(text);
+        if is_python_message(text) {
+            self.log.push(PYTHON_HINT);
+        }
+    }
+
     fn load_error(&mut self, frame: &LoadErrorFrame) {
         if self.record.load_errors.len() >= MAX_LOAD_ERRORS {
             return;
         }
         self.record.load_errors.push(LoadErrorFrame {
-            message: truncate_chars(&frame.message, MAX_TEXT_CHARS),
+            message: with_python_hint(&truncate_chars(&frame.message, MAX_TEXT_CHARS)),
             lines: frame.lines.iter().copied().take(MAX_LINE_NUMBERS).collect(),
         });
     }
@@ -252,7 +261,7 @@ impl RunTracker {
         self.record.reason = end
             .reason
             .as_deref()
-            .map(|reason| truncate_chars(reason, MAX_TEXT_CHARS));
+            .map(|reason| with_python_hint(&truncate_chars(reason, MAX_TEXT_CHARS)));
         self.record.outcome = Some(
             if end.status == EndStatus::Completed && end.engine_status != Some(1) {
                 RunOutcome::RunError

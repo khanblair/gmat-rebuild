@@ -37,6 +37,7 @@ mod help_library;
 mod help_topics;
 pub mod permission_rules;
 pub mod permissions;
+mod python_hint;
 pub mod run_check;
 mod run_follow;
 pub mod run_log;
@@ -59,3 +60,4 @@ mod workspace_guard;
 
 pub use help_library::{HelpBlock, HelpError, HelpHit, HelpLibrary, HelpPage, MAX_PAGE_BYTES};
 pub use help_topics::help_page_for;
+pub use python_hint::{PYTHON_HINT, is_python_message, with_python_hint};
