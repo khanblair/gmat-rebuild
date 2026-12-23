@@ -25,6 +25,13 @@ thiserror = "2"
 toml = "0.9"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 
+# Keeps the build folder small. Panics and backtraces still name the file and line in our crates.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [workspace.lints.clippy]
 cognitive_complexity = "warn"
 excessive_nesting = "warn"
