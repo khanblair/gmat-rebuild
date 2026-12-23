@@ -13,7 +13,8 @@ use crate::panels::work_area::WorkTab;
 use crate::shell::MainWindow;
 
 /// Shown above a report that was longer than the viewer reads.
-const CUT_NOTICE: &str = "Showing the first 2 MiB of this report. The rest is not shown.";
+pub(crate) const CUT_NOTICE: &str =
+    "Showing the first 2 MiB of this report. The rest is not shown.";
 
 /// Identifies a report read: the mission epoch, the read sequence, and the file name.
 pub(crate) struct ReadTicket {

@@ -34,6 +34,7 @@ use crate::{
     agent_spawn::{spawn_run_follower, spawn_session_thread, stop_wait, turn_tools},
     provider_settings_store::ProviderStorage,
     shell::MainWindow,
+    view_wiring::{ViewLink, start_view_link},
 };
 
 /// Test-only provider used in place of the saved one. The app never sets it.
@@ -57,6 +58,8 @@ pub struct LiveTurn {
     pub desk: ApprovalDesk,
     /// Where the agent's questions wait for the user's answer.
     pub questions: QuestionDesk,
+    /// Where the agent's view requests wait for the window's answer.
+    pub views: ViewLink,
     pub tools: Arc<ActionTools>,
     /// True while the session thread runs. Stop waits on it.
     pub running: Arc<AtomicBool>,
@@ -181,7 +184,9 @@ impl MainWindow {
         let stop = StopHandle::new();
         let desk = ApprovalDesk::new();
         let questions = QuestionDesk::new();
-        let tools = turn_tools(&job.session, &desk, &stop, &questions);
+        let running = Arc::new(AtomicBool::new(true));
+        let views = start_view_link(cx, job.generation, Arc::clone(&running));
+        let tools = turn_tools(&job.session, &desk, &stop, &questions, &views.desk);
         let (events_tx, events_rx) = mpsc::unbounded_channel::<SessionEvent>();
         let (done_tx, done_rx) = oneshot::channel::<Result<SessionOutcome, String>>();
         let link = SessionLink {
@@ -196,7 +201,6 @@ impl MainWindow {
             desired: Arc::clone(&self.desired_agent_mode),
         };
         // The session runs on its own thread. The interface thread only receives its events.
-        let running = Arc::new(AtomicBool::new(true));
         let spawned = spawn_session_thread(worker, link, done_tx, Arc::clone(&running));
         if !spawned {
             self.agent_fail_turn("The agent could not start its session thread.", cx);
@@ -217,6 +221,7 @@ impl MainWindow {
             stop,
             desk,
             questions,
+            views,
             tools,
             running,
             _forward: forward,
@@ -429,6 +434,7 @@ impl MainWindow {
             live.stop.stop();
             live.desk.cancel_all();
             live.questions.cancel_all();
+            live.views.desk.cancel_all();
             let session = live.session;
             let tools = live.tools;
             let running = live.running;

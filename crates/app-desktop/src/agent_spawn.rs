@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use agent::{ActionTools, ApprovalDesk, QuestionDesk, SessionLink, SessionOutcome, StopHandle};
+use agent::{
+    ActionTools, ApprovalDesk, QuestionDesk, SessionLink, SessionOutcome, StopHandle, ViewDesk,
+};
 use app_core::actions::ActionSession;
 use gpui_kit::{Context, Task};
 use tokio::sync::oneshot;
@@ -66,15 +68,18 @@ pub(crate) fn spawn_run_follower(
     })
 }
 
-/// The tools of one turn. Approvals and questions are answered through the given desks.
+/// The tools of one turn. Approvals, questions and view requests are answered through the
+/// given desks.
 pub(crate) fn turn_tools(
     session: &Arc<ActionSession>,
     desk: &ApprovalDesk,
     stop: &StopHandle,
     questions: &QuestionDesk,
+    views: &ViewDesk,
 ) -> Arc<ActionTools> {
     Arc::new(
         ActionTools::new(session.agent_handle(), desk.clone(), stop.clone())
-            .with_questions(questions.clone()),
+            .with_questions(questions.clone())
+            .with_views(views.clone()),
     )
 }

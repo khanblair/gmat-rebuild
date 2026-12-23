@@ -188,6 +188,11 @@ impl MainWindow {
         self.messages_visible
     }
 
+    /// True in the compact tier, where the side panels open one at a time as overlays.
+    pub(crate) fn is_compact(&self) -> bool {
+        self.last_tier == WindowTier::Compact
+    }
+
     pub fn active_tab(&self) -> WorkTab {
         self.active_tab
     }

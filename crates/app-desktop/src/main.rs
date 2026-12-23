@@ -117,6 +117,12 @@ mod shell_provider_settings;
 mod shell_test_api;
 #[cfg(test)]
 mod shell_tests;
+mod view_actions;
+mod view_facts;
+mod view_snapshot;
+#[cfg(test)]
+mod view_window_tests;
+mod view_wiring;
 
 use gpui_kit::{
     AppContext as _, Bounds, TaskExt as _, WindowBounds, WindowOptions, component::TitleBar, px,

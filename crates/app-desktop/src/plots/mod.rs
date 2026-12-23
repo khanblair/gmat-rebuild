@@ -24,7 +24,10 @@ const EMPTY_DESCRIPTION: &str =
 
 mod display;
 mod ground;
+mod snapshot;
 mod wiring;
+
+pub(crate) use snapshot::{CoordStat, PlotStats, SeriesStat};
 
 #[cfg(test)]
 mod tests;
@@ -44,6 +47,10 @@ enum PlotView {
 struct PlotEntry {
     id: u64,
     view: PlotView,
+    /// The latest summary the window has drawn for this plot.
+    summary: PlotSummary,
+    /// Numbers over every point the window has drawn for this plot.
+    stats: PlotStats,
 }
 
 /// The plot area shown beside the script and in the Plot tab.
@@ -144,6 +151,9 @@ impl PlotWorkspace {
             self.cursors.insert(id, batch.summary.last_point);
             return;
         };
+        let entry = &mut self.entries[index];
+        entry.stats.observe(&batch.summary, &batch.points);
+        entry.summary = batch.summary.clone();
         let view = &self.entries[index].view;
         append_points(view, points_frame(&batch.summary, &batch.points), cx);
         end_view(view, &batch.summary, cx);
@@ -189,6 +199,8 @@ impl PlotWorkspace {
         self.entries.push(PlotEntry {
             id: summary.id,
             view,
+            summary: summary.clone(),
+            stats: PlotStats::default(),
         });
         let index = self.entries.len() - 1;
         open_view(&self.entries[index].view, open_frame(summary), cx);
@@ -206,6 +218,48 @@ impl PlotWorkspace {
             self.entries.remove(index);
             self.cursors.remove(&id);
         }
+    }
+}
+
+impl PlotWorkspace {
+    /// The open plots in window order, each with its latest summary and its stats.
+    pub(crate) fn snapshots(&self) -> Vec<(PlotSummary, PlotStats)> {
+        self.entries
+            .iter()
+            .map(|entry| (entry.summary.clone(), entry.stats.clone()))
+            .collect()
+    }
+
+    /// The names of the open plots, in window order.
+    pub(crate) fn plot_names(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .map(|entry| entry.summary.name.clone())
+            .collect()
+    }
+
+    /// Brings the plot with this name to the front. Returns `false` when no open plot has it.
+    pub(crate) fn activate_named(&mut self, name: &str, cx: &mut Context<Self>) -> bool {
+        let Some(index) = self
+            .entries
+            .iter()
+            .position(|entry| entry.summary.name == name)
+        else {
+            return false;
+        };
+        let area = self.area.clone();
+        area.update(cx, |area, cx| area.activate(index, cx))
+    }
+
+    /// Feeds one batch through the same path the reader uses, for window tests.
+    #[cfg(test)]
+    pub(crate) fn inject_batch_for_test(
+        &mut self,
+        summary: PlotSummary,
+        points: Vec<PlotPoint>,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_batch(PlotBatch { summary, points }, cx);
     }
 }
 
