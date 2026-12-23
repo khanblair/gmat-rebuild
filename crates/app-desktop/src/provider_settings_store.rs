@@ -5,7 +5,7 @@
 //! A key value is never returned, stored in an error, or written to the settings file.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use providers::{
@@ -90,6 +90,14 @@ fn kind_for_id(id: &str) -> Option<ProviderKind> {
 
 fn not_loaded(err: &SettingsError) -> String {
     format!("Saved settings were not loaded: {err}. Fix or move the file, then try again.")
+}
+
+/// Held while the settings file is read, changed and written. Its writers run on different
+/// threads, and without this one could drop the other's change.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn writing() -> MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// True when a key is stored. The key itself is dropped here.
@@ -192,6 +200,7 @@ pub fn run_save(storage: &ProviderStorage, request: SaveRequest) -> ProviderOutc
     {
         return failed(storage, provider, err.to_string());
     }
+    let _writing = writing();
     let mut doc = match storage.settings.load() {
         Ok(doc) => doc,
         Err(err) => return failed(storage, provider, not_loaded(&err)),
@@ -313,6 +322,25 @@ pub fn run_test(
     }
 }
 
+/// Makes a saved provider the one the agent uses. Its key and fields are kept.
+/// Blocking: call it off the interface thread.
+pub fn save_selected_provider(
+    storage: &ProviderStorage,
+    provider: ProviderKind,
+) -> Result<(), String> {
+    let _writing = writing();
+    let mut doc = storage.settings.load().map_err(|err| not_loaded(&err))?;
+    let id = provider.id_slug();
+    if !doc.providers.iter().any(|item| item.id == id) {
+        return Err("That provider is not saved. Open Settings and save it again.".into());
+    }
+    doc.selected = Some(id.to_owned());
+    storage
+        .settings
+        .save(&doc)
+        .map_err(|err| format!("The provider could not be chosen: {err}."))
+}
+
 /// The thinking effort saved for the selected provider, and why the model takes none (if so).
 /// `Default` and no note when nothing is saved. Blocking: call it off the interface thread.
 pub fn load_thinking_effort(
@@ -341,6 +369,7 @@ pub fn save_thinking_effort(
     storage: &ProviderStorage,
     effort: providers::ThinkingEffort,
 ) -> Result<(), String> {
+    let _writing = writing();
     let mut doc = storage.settings.load().map_err(|err| not_loaded(&err))?;
     let Some(selected) = doc.selected.clone() else {
         return Err(

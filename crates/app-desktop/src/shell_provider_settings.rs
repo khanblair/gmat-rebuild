@@ -129,8 +129,13 @@ impl MainWindow {
         self.provider_settings.update(cx, |settings, cx| {
             settings.clear_key_input(window, cx);
         });
-        let settings_focus = self.agent_panel.read(cx).settings_focus().clone();
-        settings_focus.focus(window, cx);
+        // Focus goes back to the chat box, or to the work area when the agent panel is closed.
+        if self.agent_panel_open() {
+            self.agent_panel
+                .update(cx, |panel, cx| panel.focus_composer(window, cx));
+        } else {
+            self.work_focus().clone().focus(window, cx);
+        }
         cx.notify();
     }
 }

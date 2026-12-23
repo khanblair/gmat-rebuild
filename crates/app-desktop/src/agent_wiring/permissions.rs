@@ -18,7 +18,6 @@ impl MainWindow {
             panel.set_conversation_state(state, cx);
             panel.set_allowances(rows.allowances, cx);
             panel.set_rules_problem(rows.problem, cx);
-            panel.set_rule_rows(rows.rules, cx);
         });
     }
 

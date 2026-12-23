@@ -1,6 +1,6 @@
 //! Row types and pure rendering helpers for `AgentPanel`.
 
-use std::rc::Rc;
+use std::{rc::Rc, sync::Arc};
 
 use gpui_kit::{
     App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
@@ -19,21 +19,20 @@ use gpui_kit::{
 use crate::{
     components::{
         agent_conversation_model::TurnEnd,
+        agent_markdown::{AgentMarkdownProps, LinkCallback, agent_markdown, confirm_and_open},
         approval_card::ApprovalCard,
-        mode_menu::ModeMenu,
         panel_header::panel_header,
-        panel_placeholder::panel_placeholder,
+        panel_placeholder::{PlaceholderAction, panel_placeholder_with_actions},
         plan_card::PlanCard,
         question_card::QuestionCard,
         question_model::QuestionRequest,
         safe_text::{EscapedText, escape_layout_text},
-        thinking_menu::ThinkingMenu,
         thinking_row::ThinkingRow,
         tool_call_row::ToolCallRow,
     },
     tokens::{
-        CONTROL_HEIGHT, ICON_SMALL, RADIUS_COMPOSER, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3,
-        SPACE_4, TYPE_DENSE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
+        ICON_SMALL, RADIUS_COMPOSER, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
+        TYPE_DENSE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
     },
 };
 
@@ -56,48 +55,23 @@ pub(crate) fn agent_close_tooltip(overlay: bool) -> &'static str {
 
 pub(crate) type CloseCallback = Rc<dyn Fn(&mut Window, &mut App)>;
 
-pub(crate) struct AgentHeaderProps<'a> {
-    pub mode_menu: &'a Entity<ModeMenu>,
-    pub thinking_menu: &'a Entity<ThinkingMenu>,
-    pub settings_focus: &'a gpui_kit::FocusHandle,
+/// Header contents. Mode, model and effort controls live in the chat box, and provider
+/// settings are reached from the model menu, so the header holds only the title and close.
+pub(crate) struct AgentHeaderProps {
     pub overlay: bool,
-    pub on_open_settings: Option<CloseCallback>,
     pub on_close: Option<CloseCallback>,
 }
 
-pub(crate) fn render_agent_header(props: AgentHeaderProps<'_>, cx: &App) -> gpui_kit::Div {
-    let settings_btn = props
-        .on_open_settings
-        .map(|h| render_settings_button(props.settings_focus, h));
+pub(crate) fn render_agent_header(props: AgentHeaderProps, cx: &App) -> gpui_kit::Div {
     let close_btn = props
         .on_close
         .map(|h| render_close_button(props.overlay, h));
     let trailing = h_flex()
         .items_center()
         .gap(px(SPACE_1))
-        .child(props.mode_menu.clone())
-        .child(props.thinking_menu.clone())
-        .children(settings_btn)
         .children(close_btn)
         .into_any_element();
     panel_header("Agent", Some(trailing), cx)
-}
-
-pub(crate) fn render_settings_button(
-    focus: &gpui_kit::FocusHandle,
-    handler: CloseCallback,
-) -> impl IntoElement + use<> {
-    Button::new("agent-settings")
-        .xsmall()
-        .ghost()
-        .icon(LucideIcon::Settings)
-        .tooltip("Provider settings")
-        .accessibility_label("Provider settings")
-        .track_focus(focus)
-        .tab_stop(true)
-        .on_click(move |_, window, cx| {
-            handler(window, cx);
-        })
 }
 
 pub(crate) fn render_close_button(
@@ -113,35 +87,6 @@ pub(crate) fn render_close_button(
         .on_click(move |_, window, cx| {
             handler(window, cx);
         })
-}
-
-pub(crate) fn render_composer_frame(
-    textarea: gpui_kit::AnyElement,
-    stop_btn: Option<gpui_kit::AnyElement>,
-    send_btn: gpui_kit::AnyElement,
-    theme: &Theme,
-) -> impl IntoElement + use<> {
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .min_h(px(CONTROL_HEIGHT))
-        .flex_shrink_0()
-        .gap(px(SPACE_2))
-        .px(px(SPACE_3))
-        .py(px(SPACE_2))
-        .border_t_1()
-        .border_color(theme.border)
-        .bg(theme.background)
-        .child(textarea)
-        .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .justify_end()
-                .gap(px(SPACE_2))
-                .children(stop_btn)
-                .child(send_btn),
-        )
 }
 
 /// Child view handle for a tool call row or approval card in the agent panel.
@@ -200,15 +145,52 @@ pub(crate) fn prepare_agent_text(id: String, text: String) -> AgentConversationR
     }
 }
 
-pub(crate) fn render_empty_state(cx: &App) -> impl IntoElement {
+/// The empty state's title: "Ask about this mission" with a provider key, else "Connect a provider".
+pub(crate) fn empty_state_title(connected: bool) -> &'static str {
+    if connected {
+        "Ask about this mission"
+    } else {
+        "Connect a provider"
+    }
+}
+
+/// The empty conversation. With no provider key it asks the user to connect one, and offers the
+/// Provider settings button. With a key it says what to ask.
+pub(crate) fn render_empty_state(
+    connected: bool,
+    open_settings: Option<CloseCallback>,
+    cx: &App,
+) -> impl IntoElement {
+    let title = empty_state_title(connected);
+    let (description, actions) = if connected {
+        (
+            "Ask the agent to read, edit, or run your mission script and explain the results.",
+            Vec::new(),
+        )
+    } else {
+        let actions = open_settings
+            .map(|handler| {
+                vec![PlaceholderAction::new(
+                    "agent-connect-provider",
+                    "Provider settings",
+                    move |window, cx| handler(window, cx),
+                )]
+            })
+            .unwrap_or_default();
+        (
+            "Add an API key for one provider. The agent needs a key to answer.",
+            actions,
+        )
+    };
     div()
         .id("agent-panel-empty")
         .test_support()
         .size_full()
-        .child(panel_placeholder(
+        .child(panel_placeholder_with_actions(
             LucideIcon::Bot,
-            "Agent panel",
-            "Ask the agent to read, edit, or run your mission script and explain the results.",
+            title,
+            description,
+            actions,
             cx,
         ))
 }
@@ -304,12 +286,20 @@ pub(crate) fn render_user_message_row(
         .child(bubble.child(render_chat_text(&escaped.text, theme)))
 }
 
-/// Agent answers are plain text: no box and no label. The accessibility label keeps "Agent".
+/// Agent answers are formatted text: no box and no label. Links ask before they open. The
+/// accessibility label keeps "Agent".
 pub(crate) fn render_agent_text_row(
     id: &str,
+    raw: &str,
     escaped: &EscapedText,
     theme: &Theme,
 ) -> impl IntoElement {
+    let on_link: LinkCallback = Arc::new(confirm_and_open);
+    let answer = agent_markdown(AgentMarkdownProps {
+        id: ElementId::Name(format!("agent-md-{id}").into()),
+        text: raw.to_owned(),
+        on_link,
+    });
     let mut text_el = v_flex()
         .id(ElementId::Name(format!("agent-msg-{id}").into()))
         .test_support()
@@ -322,7 +312,7 @@ pub(crate) fn render_agent_text_row(
     if escaped.had_escaped {
         text_el = text_el.child(render_escaped_notice(theme));
     }
-    text_el.child(render_chat_text(&escaped.text, theme))
+    text_el.child(answer)
 }
 
 pub(crate) fn render_end_line_row(
@@ -435,8 +425,8 @@ pub(crate) fn render_conversation_row(
         AgentConversationRow::UserMessage { id, escaped } => {
             render_user_message_row(id, escaped, theme).into_any_element()
         }
-        AgentConversationRow::AgentText { id, escaped, .. } => {
-            render_agent_text_row(id, escaped, theme).into_any_element()
+        AgentConversationRow::AgentText { id, raw, escaped } => {
+            render_agent_text_row(id, raw, escaped, theme).into_any_element()
         }
         AgentConversationRow::Thinking(entity) => entity.clone().into_any_element(),
         AgentConversationRow::ToolCall(entity) => {
@@ -462,4 +452,15 @@ pub(crate) fn render_conversation_row(
         .pb(px(pad_bottom))
         .child(inner)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::empty_state_title;
+
+    #[test]
+    fn empty_state_asks_for_a_key_until_one_is_set() {
+        assert_eq!(empty_state_title(false), "Connect a provider");
+        assert_eq!(empty_state_title(true), "Ask about this mission");
+    }
 }

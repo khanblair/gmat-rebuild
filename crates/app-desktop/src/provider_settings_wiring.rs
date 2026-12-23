@@ -18,7 +18,7 @@ use ui::components::{
 
 use crate::provider_settings_store::{
     ProviderOutcome, ProviderStorage, SaveRequest, TEST_TIME_LIMIT, TestRequest, load_state,
-    run_remove, run_save, run_test, unavailable, unavailable_state,
+    run_remove, run_save, run_test, save_selected_provider, unavailable, unavailable_state,
 };
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -74,6 +74,20 @@ impl ProviderSettingsWiring {
             });
         });
         self.reload_task = Some(task);
+    }
+
+    /// Saves `provider` as the one the agent uses. It runs after the work already queued, so
+    /// an older reload or save cannot finish later and undo it.
+    pub fn choose(
+        &self,
+        provider: ProviderKind,
+        cx: &App,
+    ) -> oneshot::Receiver<Result<(), String>> {
+        let storage = cx.try_global::<ProviderStorage>().cloned();
+        run_on_worker(&self.jobs, move || match storage {
+            Some(storage) => save_selected_provider(&storage, provider),
+            None => unavailable(provider).result,
+        })
     }
 
     fn on_event(&mut self, event: &ProviderSettingsEvent, cx: &mut Context<Self>) {

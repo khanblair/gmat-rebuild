@@ -1,34 +1,20 @@
-//! The token total line of `AgentPanel`. It shows only numbers a provider reported.
+//! The token total of `AgentPanel`. It shows only numbers a provider reported. The line sits at
+//! the foot of the model menu.
 
-use gpui_kit::{Context, IntoElement, ParentElement, Styled, component::Theme, div, px};
+use gpui_kit::Context;
 
 use super::AgentPanel;
-use crate::tokens::{SPACE_1, SPACE_3, TYPE_DENSE_SIZE};
 
 /// The line text for a reported total, or None when no provider reported usage.
 pub(super) fn token_total_text(tokens: u64) -> Option<String> {
     (tokens > 0).then(|| format!("Tokens used: {tokens}"))
 }
 
-/// The token total line, or None when no provider reported usage.
-pub(super) fn render_token_total(tokens: u64, theme: &Theme) -> Option<impl IntoElement + use<>> {
-    let text = token_total_text(tokens)?;
-    Some(
-        div()
-            .w_full()
-            .flex_shrink_0()
-            .px(px(SPACE_3))
-            .py(px(SPACE_1))
-            .text_size(px(TYPE_DENSE_SIZE))
-            .text_color(theme.muted_foreground)
-            .child(text),
-    )
-}
-
 impl AgentPanel {
     /// Sets the total tokens the providers reported for this conversation. Zero hides the line.
     pub fn set_reported_tokens(&mut self, tokens: u64, cx: &mut Context<Self>) {
         self.reported_tokens = tokens;
+        self.sync_model_menu(cx);
         cx.notify();
     }
 }

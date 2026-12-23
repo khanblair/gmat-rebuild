@@ -144,12 +144,29 @@ fn open_agent_panel(
 fn agent_settings_is_a_tab_stop_and_enter_opens_it(cx: &mut TestAppContext) {
     let opened = Rc::new(Cell::new(0));
     let (panel, cx) = open_agent_panel(cx, opened.clone());
-    let settings = cx.update(|_, app| panel.read(app).settings_focus().clone());
-    assert!(tab_reaches(cx, &settings), "Tab reaches Provider settings");
-    shift_tab_round_trip(cx, &settings, true);
-    focus_on(cx, &settings);
+    let model_button = cx.update(|_, app| {
+        panel
+            .read(app)
+            .model_menu()
+            .read(app)
+            .trigger_focus()
+            .clone()
+    });
+    assert!(
+        tab_reaches(cx, &model_button),
+        "Tab reaches the model button"
+    );
+    shift_tab_round_trip(cx, &model_button, true);
+    focus_on(cx, &model_button);
+    // Enter opens the model menu. End moves to its "Provider settings" row, and Enter opens it.
     press(cx, "enter");
-    assert_eq!(opened.get(), 1, "Enter on Provider settings opens it");
+    press(cx, "end");
+    press(cx, "enter");
+    assert_eq!(
+        opened.get(),
+        1,
+        "Enter on Provider settings in the model menu opens it"
+    );
 }
 
 #[gpui_kit::test]

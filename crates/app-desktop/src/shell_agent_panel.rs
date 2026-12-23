@@ -1,9 +1,13 @@
-//! Builds the agent panel for the main window and wires its close and settings buttons.
+//! Builds the agent panel for the main window, wires its close, settings and saved rules
+//! callbacks, and feeds its model menu from the Settings state.
 
-use gpui_kit::{AppContext as _, Context, Entity, Subscription, Window};
-use ui::{WindowTier, components::AgentPanel};
+use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
+use ui::{
+    WindowTier,
+    components::{AgentPanel, ProviderKind, ProviderSettings},
+};
 
-use crate::shell::MainWindow;
+use crate::{panels::settings_overlay::SettingsSection, shell::MainWindow};
 
 impl MainWindow {
     /// Forwards the agent panel events to the window and to whoever listens to the window.
@@ -26,6 +30,7 @@ impl MainWindow {
         let agent_panel = cx.new(|cx| AgentPanel::new(window, cx));
         let shell_weak = cx.entity().downgrade();
         let settings_weak = cx.entity().downgrade();
+        let rules_weak = cx.entity().downgrade();
         agent_panel.update(cx, |panel, cx| {
             panel.set_overlay(tier == WindowTier::Compact, cx);
             panel.set_on_close(
@@ -41,7 +46,95 @@ impl MainWindow {
                 },
                 cx,
             );
+            panel.set_on_saved_rules(
+                move |window, cx| {
+                    let _ = rules_weak.update(cx, |this, cx| this.open_saved_rules(window, cx));
+                },
+                cx,
+            );
         });
         agent_panel
     }
+
+    /// "Saved rules..." in the mode menu: the Permissions page of Settings.
+    fn open_saved_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_dialog(SettingsSection::Permissions, window, cx);
+    }
+
+    /// Feeds the model menu from the Settings state. A pick is saved as the provider the agent
+    /// uses. The returned subscription keeps the feed alive.
+    pub(crate) fn subscribe_model_choice(
+        agent_panel: &Entity<AgentPanel>,
+        provider_settings: &Entity<ProviderSettings>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
+        let shell = cx.weak_entity();
+        agent_panel.update(cx, |panel, cx| {
+            panel.set_on_model_select(
+                move |provider: ProviderKind, _: &mut Window, cx: &mut App| {
+                    let _ = shell.update(cx, |this, cx| this.agent_choose_provider(provider, cx));
+                },
+                cx,
+            );
+        });
+        push_model_choice(agent_panel, provider_settings, cx);
+        let panel = agent_panel.clone();
+        cx.observe(provider_settings, move |_this, settings, cx| {
+            push_model_choice(&panel, &settings, cx);
+        })
+    }
+
+    /// Saves the picked provider off the interface thread, then shows it.
+    fn agent_choose_provider(&mut self, provider: ProviderKind, cx: &mut Context<Self>) {
+        let saved = self.provider_wiring.read(cx).choose(provider, cx);
+        cx.spawn(async move |this, cx| {
+            let Ok(result) = saved.await else { return };
+            let _ = this.update(cx, |this, cx| this.agent_show_choice(provider, result, cx));
+        })
+        .detach();
+    }
+
+    /// A failure is shown as a notice in the conversation, and the menu keeps the old provider.
+    fn agent_show_choice(
+        &mut self,
+        provider: ProviderKind,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(()) => {
+                self.provider_settings
+                    .update(cx, |view, cx| view.set_in_use(provider, cx));
+                self.agent_load_thinking_effort(cx);
+            }
+            Err(message) => {
+                self.agent.notice(&message);
+                self.agent_render(cx);
+            }
+        }
+    }
+}
+
+/// Sends the providers that have a key, the provider in use and its model to the model menu.
+/// A provider without a key is not offered as the current one.
+fn push_model_choice<V: 'static>(
+    agent_panel: &Entity<AgentPanel>,
+    provider_settings: &Entity<ProviderSettings>,
+    cx: &mut Context<V>,
+) {
+    let state = provider_settings.read(cx).state().clone();
+    let providers: Vec<ProviderKind> = ProviderKind::ALL
+        .iter()
+        .copied()
+        .filter(|provider| state.entry(*provider).is_some_and(|entry| entry.has_key))
+        .collect();
+    let selected = state
+        .in_use
+        .and_then(|provider| state.entry(provider))
+        .filter(|entry| entry.has_key);
+    let selected_kind = selected.map(|entry| entry.provider);
+    let model = selected.map(|entry| entry.model.clone());
+    agent_panel.update(cx, |panel, cx| {
+        panel.set_model_choice(providers, selected_kind, model, cx);
+    });
 }

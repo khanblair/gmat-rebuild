@@ -6,54 +6,54 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, ParentElement, Render, Role, StatefulInteractiveElement as _, StyleRefinement,
     Styled, Subscription, TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _, Theme,
-        button::{Button, ButtonVariants as _},
-        input::{InputEvent, Textarea, TextareaState},
+        ActiveTheme as _, Theme,
+        input::{InputEvent, TextareaState},
         message_scroller::{MessageScroller, MessageScrollerState},
         v_flex,
     },
-    div, px,
+    div,
 };
 
-use crate::{
-    components::{
-        agent_conversation_model::{
-            AgentConversationState, AgentTurnState, BYPASS_WARNING, ModeMenuEvent, PermissionMode,
-        },
-        agent_model::{AgentPanelEvent, AgentPanelState},
-        agent_panel_question::{fill_question_cards, question_cards_in},
-        agent_panel_rows::{
-            AgentConversationRow, AgentEntryView, AgentHeaderProps, CloseCallback,
-            agent_close_tooltip, render_agent_header, render_composer_frame,
-            render_conversation_row, render_empty_state, render_working_line, tool_edges,
-        },
-        mode_menu::ModeMenu,
-        permission_rule_list::PermissionRuleRow,
-        question_card::QuestionCard,
-        safe_text::escape_layout_text,
-        session_allowance_model::SessionAllowanceRow,
-        thinking_effort::ThinkingEffort,
-        thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
+use crate::components::{
+    agent_conversation_model::{
+        AgentConversationState, AgentTurnState, BYPASS_WARNING, ModeMenuEvent, PermissionMode,
     },
-    tokens::TYPE_DENSE_SIZE,
+    agent_model::{AgentPanelEvent, AgentPanelState},
+    agent_panel_question::{fill_question_cards, question_cards_in},
+    agent_panel_rows::{
+        AgentConversationRow, AgentEntryView, AgentHeaderProps, CloseCallback, agent_close_tooltip,
+        render_agent_header, render_conversation_row, render_empty_state, render_working_line,
+        tool_edges,
+    },
+    composer::{EnterAction, enter_action},
+    mode_menu::ModeMenu,
+    model_menu::ModelMenu,
+    question_card::QuestionCard,
+    safe_text::escape_layout_text,
+    session_allowance_model::SessionAllowanceRow,
+    thinking_effort::ThinkingEffort,
+    thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
 };
 
 mod allowances;
+mod composer_view;
+mod model_choice;
 mod permissions;
 mod tokens;
 
-/// Conversation view with virtualized tail-following list, header `ModeMenu`, and composer.
+use self::model_choice::{ModelChoice, new_model_menu};
+
+/// Conversation view with a model menu and mode, effort and model controls in its chat box.
 pub struct AgentPanel {
     mode_menu: Entity<ModeMenu>,
     thinking_menu: Entity<ThinkingMenu>,
+    model_menu: Entity<ModelMenu>,
+    model_choice: ModelChoice,
     turn_state: AgentTurnState,
     reported_tokens: u64,
     allowances: Vec<SessionAllowanceRow>,
     rules_problem: Option<String>,
-    rule_rows: Vec<PermissionRuleRow>,
-    rules_open: bool,
     pub(super) rows: Vec<AgentConversationRow>,
     pub(super) entry_views: Vec<AgentEntryView>,
     pub(super) scroller_state: Entity<MessageScrollerState>,
@@ -61,7 +61,6 @@ pub struct AgentPanel {
     panel_focus: FocusHandle,
     send_focus: FocusHandle,
     stop_focus: FocusHandle,
-    settings_focus: FocusHandle,
     rendered_indices: Rc<RefCell<BTreeSet<usize>>>,
     next_message_id: u64,
     overlay: bool,
@@ -80,7 +79,7 @@ impl AgentPanel {
         let scroller_state = cx.new(|cx| MessageScrollerState::new(0, cx));
         let input_state = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .auto_grow(1, 4)
+                .auto_grow(1, 8)
                 .submit_on_enter(true)
                 .placeholder("Ask the agent about your mission...")
         });
@@ -93,28 +92,17 @@ impl AgentPanel {
             let ThinkingMenuEvent::Changed(effort) = *event;
             cx.emit(AgentPanelEvent::ThinkingEffortChanged { effort });
         });
-        let input_sub =
-            cx.subscribe_in(
-                &input_state,
-                window,
-                |this, _, event, window, cx| match event {
-                    InputEvent::Change => cx.notify(),
-                    InputEvent::PressEnter { shift, .. } if !*shift => {
-                        this.submit_input(window, cx);
-                    }
-                    _ => {}
-                },
-            );
+        let input_sub = subscribe_input(&input_state, window, cx);
 
         Self {
             mode_menu,
             thinking_menu,
+            model_menu: new_model_menu(cx),
+            model_choice: ModelChoice::default(),
             turn_state: AgentTurnState::Idle,
             reported_tokens: 0,
             allowances: Vec::new(),
             rules_problem: None,
-            rule_rows: Vec::new(),
-            rules_open: false,
             rows: Vec::new(),
             entry_views: Vec::new(),
             scroller_state,
@@ -122,7 +110,6 @@ impl AgentPanel {
             panel_focus: cx.focus_handle().tab_stop(true),
             send_focus: cx.focus_handle().tab_stop(true),
             stop_focus: cx.focus_handle().tab_stop(true),
-            settings_focus: cx.focus_handle().tab_stop(true),
             rendered_indices: Rc::new(RefCell::new(BTreeSet::new())),
             next_message_id: 1,
             overlay: false,
@@ -142,17 +129,32 @@ impl AgentPanel {
         cx.notify();
     }
 
+    /// Runs `handler` for "Provider settings" in the model menu.
     pub fn set_on_open_settings(
         &mut self,
         handler: impl Fn(&mut Window, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) {
         self.on_open_settings = Some(Rc::new(handler));
+        self.sync_model_menu(cx);
         cx.notify();
     }
 
-    pub fn settings_focus(&self) -> &FocusHandle {
-        &self.settings_focus
+    /// Moves keyboard focus to the chat box. The app uses it after the Settings screen closes.
+    pub fn focus_composer(&self, window: &mut Window, cx: &mut App) {
+        self.input_state
+            .update(cx, |state, cx| state.focus(window, cx));
+    }
+
+    /// Runs `handler` for "Saved rules..." in the mode menu.
+    pub fn set_on_saved_rules(
+        &mut self,
+        handler: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let callback: CloseCallback = Rc::new(handler);
+        self.mode_menu
+            .update(cx, |menu, cx| menu.set_on_saved_rules(callback, cx));
     }
 
     pub fn is_overlay(&self) -> bool {
@@ -180,6 +182,10 @@ impl AgentPanel {
 
     pub fn thinking_menu(&self) -> &Entity<ThinkingMenu> {
         &self.thinking_menu
+    }
+
+    pub fn model_menu(&self) -> &Entity<ModelMenu> {
+        &self.model_menu
     }
 
     /// Shows the saved thinking effort and the model's note in the menu, without emitting a change.
@@ -343,7 +349,9 @@ impl AgentPanel {
 
     fn render_body(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         if self.rows.is_empty() {
-            return render_empty_state(cx).into_any_element();
+            let connected = !self.model_choice.providers().is_empty();
+            let open_settings = self.on_open_settings.clone();
+            return render_empty_state(connected, open_settings, cx).into_any_element();
         }
 
         let entity = cx.entity().clone();
@@ -376,49 +384,25 @@ impl AgentPanel {
             .child(scroller)
             .into_any_element()
     }
+}
 
-    fn render_composer(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let is_running = self.turn_state.is_running();
-        let input_empty = self.input_state.read(cx).value().trim().is_empty();
-        let textarea = Textarea::new(&self.input_state)
-            .accessibility_id("agent-input")
-            .aria_label("Message to agent")
-            .w_full()
-            .min_w_0()
-            .text_size(px(TYPE_DENSE_SIZE));
-        let stop_btn = is_running.then(|| {
-            Button::new("agent-stop")
-                .small()
-                .outline()
-                .icon(LucideIcon::Square)
-                .label("Stop")
-                .accessibility_label("Stop turn")
-                .track_focus(&self.stop_focus)
-                .tab_stop(true)
-                .on_click(cx.listener(|this, _, _, cx| this.stop_turn(cx)))
-        });
-        let send_disabled = is_running || input_empty;
-        let send_btn = Button::new("agent-send")
-            .small()
-            .primary()
-            .label("Send")
-            .accessibility_label("Send message to agent");
-        // A disabled Send button is not a Tab stop, so its handle is not tracked.
-        let send_btn = if send_disabled {
-            send_btn
-        } else {
-            send_btn.track_focus(&self.send_focus).tab_stop(true)
-        }
-        .disabled(send_disabled)
-        .on_click(cx.listener(|this, _, window, cx| this.submit_input(window, cx)));
-
-        render_composer_frame(
-            textarea.into_any_element(),
-            stop_btn.map(IntoElement::into_any_element),
-            send_btn.into_any_element(),
-            theme,
-        )
-    }
+/// Return sends the text, and Shift+Return adds a line in the chat box.
+fn subscribe_input(
+    input_state: &Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut Context<AgentPanel>,
+) -> Subscription {
+    cx.subscribe_in(
+        input_state,
+        window,
+        |this, _, event, window, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { shift, .. } if enter_action(*shift) == EnterAction::Send => {
+                this.submit_input(window, cx);
+            }
+            _ => {}
+        },
+    )
 }
 
 fn danger_line(text: String, theme: &Theme) -> impl IntoElement {
@@ -432,11 +416,7 @@ impl Render for AgentPanel {
         let theme = cx.theme().clone();
         let header = render_agent_header(
             AgentHeaderProps {
-                mode_menu: &self.mode_menu,
-                thinking_menu: &self.thinking_menu,
-                settings_focus: &self.settings_focus,
                 overlay: self.overlay,
-                on_open_settings: self.on_open_settings.clone(),
                 on_close: self.on_close.clone(),
             },
             cx,
@@ -445,13 +425,11 @@ impl Render for AgentPanel {
             .turn_state
             .is_running()
             .then(|| render_working_line(&theme));
-        let token_total = tokens::render_token_total(self.reported_tokens, &theme);
         let body = self.render_body(cx);
         let allowances = self.render_allowances(&theme, cx);
         let rules_problem = self.rules_problem.clone().map(|m| danger_line(m, &theme));
         let bypass_notice = (self.mode(cx) == PermissionMode::Bypass)
             .then(|| danger_line(BYPASS_WARNING.to_owned(), &theme));
-        let rules = self.render_rules(&theme, cx);
         let composer = self.render_composer(&theme, cx);
 
         v_flex()
@@ -466,7 +444,6 @@ impl Render for AgentPanel {
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
             .child(header)
-            .children(token_total)
             .child(
                 div()
                     .flex_1()
@@ -479,7 +456,6 @@ impl Render for AgentPanel {
             .children(allowances)
             .children(rules_problem)
             .children(bypass_notice)
-            .child(rules)
             .child(composer)
     }
 }

@@ -48,9 +48,13 @@ fn set_settings_state(
     settle(cx);
 }
 
-fn open_from_header_click(shell: &Entity<MainWindow>, cx: &mut VisualTestContext) {
-    let pt = cx.update(|window, _| window.find("agent-settings").bounds().center());
-    cx.simulate_click(pt, Modifiers::default());
+/// Opens Settings from the model menu: click the trigger, then "Provider settings" at the foot.
+fn open_from_model_menu(shell: &Entity<MainWindow>, cx: &mut VisualTestContext) {
+    let trigger = cx.update(|window, _| window.find("model-menu-trigger").bounds().center());
+    cx.simulate_click(trigger, Modifiers::default());
+    settle(cx);
+    let settings_row = cx.update(|window, _| window.find("model-menu-settings").bounds().center());
+    cx.simulate_click(settings_row, Modifiers::default());
     settle(cx);
     cx.update(|window, cx| {
         assert!(shell.read(cx).provider_settings_open());
@@ -90,7 +94,7 @@ fn state_with_selected(
 #[gpui_kit::test]
 fn opens_from_agent_header_and_shows_all_providers_and_states_as_text(cx: &mut TestAppContext) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
-    open_from_header_click(&shell, cx);
+    open_from_model_menu(&shell, cx);
 
     cx.update(|window, _| {
         for provider in ProviderKind::ALL {
@@ -220,7 +224,7 @@ fn type_key_and_model(shell: &Entity<MainWindow>, cx: &mut VisualTestContext) {
 fn key_is_masked_cleared_on_save_and_redacted_in_event_debug(cx: &mut TestAppContext) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
     let (events, _sub) = subscribe_settings_events(&shell, cx);
-    open_from_header_click(&shell, cx);
+    open_from_model_menu(&shell, cx);
     type_key_and_model(&shell, cx);
 
     focus_and_press_enter(
@@ -255,11 +259,21 @@ fn save_test_and_remove_work_by_keyboard_and_arrow_keys_switch_providers(cx: &mu
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
     let (events, _sub) = subscribe_settings_events(&shell, cx);
 
+    // The model menu's trigger opens the menu; "End" moves to its "Provider settings" row.
     focus_and_press_enter(
-        |view, cx| view.agent_panel().read(cx).settings_focus().clone(),
+        |view, cx| {
+            view.agent_panel()
+                .read(cx)
+                .model_menu()
+                .read(cx)
+                .trigger_focus()
+                .clone()
+        },
         &shell,
         cx,
     );
+    press_key(cx, "end");
+    press_key(cx, "enter");
     cx.update(|_, cx| {
         assert!(shell.read(cx).provider_settings_open());
         assert_eq!(
@@ -313,7 +327,7 @@ fn escape_closes_settings_before_compact_agent_overlay_and_restores_focus(cx: &m
     });
     settle(cx);
 
-    open_from_header_click(&shell, cx);
+    open_from_model_menu(&shell, cx);
     cx.update(|_, cx| {
         let view = shell.read(cx);
         assert!(view.agent_panel_open());
@@ -329,7 +343,9 @@ fn escape_closes_settings_before_compact_agent_overlay_and_restores_focus(cx: &m
         assert!(
             view.agent_panel()
                 .read(cx)
-                .settings_focus()
+                .input_state()
+                .read(cx)
+                .focus_handle(cx)
                 .is_focused(window)
         );
     });
@@ -348,7 +364,7 @@ fn long_error_text_wraps_inside_dialog_at_minimum_window_width(cx: &mut TestAppC
         shell.update(cx, |this, cx| this.toggle_agent_panel(window, cx));
     });
     settle(cx);
-    open_from_header_click(&shell, cx);
+    open_from_model_menu(&shell, cx);
 
     let long_cause = format!("upstream_timeout_{}", "X".repeat(200));
     set_settings_state(
@@ -412,7 +428,7 @@ fn custom_base_url_shows_host_warning_and_the_screen_blocks_clicks_underneath(
     cx: &mut TestAppContext,
 ) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
-    open_from_header_click(&shell, cx);
+    open_from_model_menu(&shell, cx);
 
     cx.update(|window, cx| {
         let url_input = shell

@@ -1,4 +1,5 @@
-//! Keyboard-operable permission mode selector rendered in the agent panel header.
+//! Keyboard-operable permission mode selector in the agent chat box. Its last row, "Saved rules...",
+//! runs a callback that opens the Permissions page of Settings.
 
 use gpui_kit::{
     Anchor, Context, ElementId, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
@@ -14,7 +15,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::agent_conversation_model::{ModeMenuEvent, PermissionMode},
+    components::{
+        agent_conversation_model::{ModeMenuEvent, PermissionMode},
+        agent_panel_rows::CloseCallback,
+    },
     tokens::{
         ICON_SMALL, RADIUS_CONTROL, RADIUS_OVERLAY, SPACE_1, SPACE_2, TYPE_DENSE_SIZE,
         TYPE_LABEL_SIZE,
@@ -30,6 +34,7 @@ pub struct ModeMenu {
     active_index: usize,
     trigger_focus: FocusHandle,
     menu_focus: FocusHandle,
+    on_saved_rules: Option<CloseCallback>,
 }
 
 impl EventEmitter<ModeMenuEvent> for ModeMenu {}
@@ -42,6 +47,23 @@ impl ModeMenu {
             active_index: mode.index(),
             trigger_focus: cx.focus_handle().tab_stop(true),
             menu_focus: cx.focus_handle().tab_stop(true),
+            on_saved_rules: None,
+        }
+    }
+
+    /// Sets what "Saved rules..." does.
+    pub fn set_on_saved_rules(&mut self, callback: CloseCallback, cx: &mut Context<Self>) {
+        self.on_saved_rules = Some(callback);
+        cx.notify();
+    }
+
+    /// Closes the menu, gives focus back to the trigger, then runs the saved rules callback.
+    fn open_saved_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = false;
+        self.trigger_focus.focus(window, cx);
+        cx.notify();
+        if let Some(callback) = self.on_saved_rules.clone() {
+            callback(window, cx);
         }
     }
 
@@ -131,7 +153,8 @@ impl ModeMenu {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let count = PermissionMode::ALL.len();
+        // The modes come first, then "Saved rules...".
+        let count = PermissionMode::ALL.len() + 1;
         match event.keystroke.key.as_str() {
             "down" => {
                 self.active_index = (self.active_index + 1) % count;
@@ -150,8 +173,12 @@ impl ModeMenu {
                 cx.notify();
             }
             "enter" | "space" => {
-                let chosen = PermissionMode::ALL[self.active_index];
-                self.select_mode(chosen, window, cx);
+                if self.active_index == PermissionMode::ALL.len() {
+                    self.open_saved_rules(window, cx);
+                } else {
+                    let chosen = PermissionMode::ALL[self.active_index];
+                    self.select_mode(chosen, window, cx);
+                }
             }
             "escape" => {
                 self.close_menu(true, window, cx);
@@ -307,8 +334,52 @@ impl ModeMenu {
         for (ix, mode) in PermissionMode::ALL.iter().enumerate() {
             list = list.child(self.render_option(*mode, ix == self.active_index, theme, cx));
         }
+        list.child(self.render_saved_rules_row(theme, cx))
+    }
 
-        list
+    /// The "Saved rules..." row under the modes. It opens the Permissions page of Settings.
+    fn render_saved_rules_row(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_active = PermissionMode::ALL.len() == self.active_index;
+        let bg = if is_active {
+            theme.list_active
+        } else {
+            theme.popover
+        };
+        let border_color = if is_active { theme.ring } else { bg };
+
+        h_flex()
+            .id("mode-menu-saved-rules")
+            .test_support()
+            .role(Role::MenuItem)
+            .aria_label("Saved rules, opens Permissions settings")
+            .w_full()
+            .min_w_0()
+            .p(px(SPACE_2))
+            .items_center()
+            .gap(px(SPACE_2))
+            .rounded(px(RADIUS_CONTROL))
+            .border_2()
+            .border_color(border_color)
+            .bg(bg)
+            .cursor_pointer()
+            .hover(|style| style.bg(theme.list_hover))
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_saved_rules(window, cx);
+            }))
+            .child(
+                Icon::new(LucideIcon::Settings)
+                    .with_size(px(ICON_SMALL))
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(TYPE_DENSE_SIZE))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(theme.foreground)
+                    .child("Saved rules..."),
+            )
     }
     fn handle_open_change(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         if open {

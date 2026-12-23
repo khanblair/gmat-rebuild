@@ -16,6 +16,7 @@ use ui::{
 use crate::documents::Documents;
 use crate::mission_book::MissionBook;
 use crate::panels::outline::OutlineState;
+use crate::provider_settings_store::ProviderStorage;
 use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
@@ -135,7 +136,7 @@ pub struct MainWindow {
     #[cfg(test)]
     pub(crate) agent_entries: Vec<crate::panels::agent_panel::AgentEntryView>,
     /// The panel's events, and a redraw while the Permissions page shows its rules.
-    _agent_panel_subs: [Subscription; 2],
+    _agent_panel_subs: [Subscription; 3],
     _provider_settings_sub: Subscription,
     _appearance_sub: Subscription,
     _script_sub: Subscription,
@@ -150,7 +151,7 @@ struct InitialWindowResources {
     agent_panel: Entity<AgentPanel>,
     provider_settings: Entity<ProviderSettings>,
     provider_wiring: Entity<ProviderSettingsWiring>,
-    agent_panel_subs: [Subscription; 2],
+    agent_panel_subs: [Subscription; 3],
     provider_settings_sub: Subscription,
 }
 
@@ -232,8 +233,14 @@ impl MainWindow {
         let agent_panel_subs = [
             Self::subscribe_agent_panel(&agent_panel, cx),
             Self::watch_shown_rules(&agent_panel, cx),
+            Self::subscribe_model_choice(&agent_panel, &provider_settings, cx),
         ];
         let provider_settings_sub = Self::subscribe_provider_close(&provider_settings, window, cx);
+        // The model button shows the saved provider, so read it now and not only when
+        // Settings opens. Without storage there is nothing to read.
+        if cx.has_global::<ProviderStorage>() {
+            provider_wiring.update(cx, |wiring, cx| wiring.reload(window, cx));
+        }
         InitialWindowResources {
             output_tree,
             output,
