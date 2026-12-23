@@ -29,7 +29,7 @@ use crate::shell::MainWindow;
 
 /// Points the socket at `folder`, opens the test mission with `provider` and `launcher`, and
 /// waits until the socket listens.
-fn open_socket_window<'a>(
+pub(crate) fn open_socket_window<'a>(
     cx: &'a mut TestAppContext,
     label: &str,
     folder: &TempFolder,
@@ -75,7 +75,7 @@ fn messages_listed_cx(shell: &Entity<MainWindow>) -> impl Fn(&mut VisualTestCont
 
 /// Pumps the window and the background until `check` holds, or panics after `WAIT`. Needed when
 /// the condition lives in the output tree, which only a read of the app can see.
-fn settle_until(
+pub(crate) fn settle_until(
     cx: &mut VisualTestContext,
     what: &str,
     check: impl Fn(&mut VisualTestContext) -> bool,
@@ -114,7 +114,7 @@ fn pending_card(window: &MainWindow) -> Option<ui::components::ApprovalRequest> 
 }
 
 /// Starts `run_start` for the test mission on a client thread and returns the reply handle.
-fn run_start_call(folder: &TempFolder) -> std::thread::JoinHandle<serde_json::Value> {
+pub(crate) fn run_start_call(folder: &TempFolder) -> std::thread::JoinHandle<serde_json::Value> {
     tool_call(
         Client::connect(&folder.0),
         "run_start",

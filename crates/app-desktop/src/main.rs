@@ -41,6 +41,8 @@ mod help_window_tests;
 mod help_wiring;
 mod mcp_approval;
 #[cfg(test)]
+mod mcp_run_results_window_tests;
+#[cfg(test)]
 mod mcp_run_window_tests;
 mod mcp_socket;
 #[cfg(test)]
