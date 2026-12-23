@@ -305,9 +305,22 @@ fn lines_text(lines: &[u32]) -> String {
     format!("lines {}", numbers.join(", "))
 }
 
+/// True when the name ends in `.py` in any case. Only the user's Script tab reads or
+/// writes such files, so a run must not read, write or include one.
+pub(crate) fn is_python_path(path: &Path) -> bool {
+    path.to_string_lossy()
+        .trim_end_matches(std::path::MAIN_SEPARATOR)
+        .to_ascii_lowercase()
+        .ends_with(".py")
+}
+
 /// An output is clean inside the check folder, or inside the workspace but not
-/// under the reserved folder that agent file actions refuse.
+/// under the reserved folder that agent file actions refuse. A `.py` output is
+/// never clean, in any folder.
 fn output_is_clean(path: &str, scope: &CheckScope) -> bool {
+    if is_python_path(Path::new(path)) {
+        return false;
+    }
     inside(path, &[&scope.out_dir])
         || (inside(path, &[&scope.workspace]) && !inside(path, &[&scope.reserved]))
 }

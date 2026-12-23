@@ -4,9 +4,7 @@
 use std::path::Path;
 
 use crate::action_dispatch::{AuditCtx, SessionState, parse_args};
-use crate::action_fs::{
-    PlannedWrite, prepare_mission_new, prepare_script_edit, validate_mission_path,
-};
+use crate::action_fs::{PlannedWrite, prepare_mission_new, prepare_script_edit, validate_path};
 use crate::action_types::{
     ActionDef, ActionError, ActionOutput, MissionNewArgs, ParsedArgs, ScriptEditArgs,
 };
@@ -43,7 +41,9 @@ pub(crate) fn approve_write(
     planned: &PlannedWrite,
 ) -> Result<ActionOutput, ActionError> {
     let workspace = state.undo.workspace_root().to_path_buf();
-    let fresh = match validate_mission_path(&workspace, &planned.path.relative) {
+    // Only the user may write a `.py` file. The check is repeated here, on the same rules.
+    let allow_py = ctx.actor == Actor::User;
+    let fresh = match validate_path(&workspace, &planned.path.relative, allow_py) {
         Ok(fresh) => fresh,
         Err(err) => {
             state.record_audit(ctx, Decision::Refuse, AuditResult::Refused)?;
@@ -96,7 +96,8 @@ pub(crate) fn user_write_failed(
     }
 }
 
-/// Applies one `script.edit` as the user, with an audit line for the result.
+/// Applies one `script.edit` as the user, with an audit line for the result. The user may
+/// edit `.py` files as well as mission files.
 pub(crate) fn run_user_script_edit(
     state: &mut SessionState,
     workspace: &Path,
@@ -109,7 +110,7 @@ pub(crate) fn run_user_script_edit(
         action,
         arg_digest,
     };
-    match prepare_script_edit(workspace, args) {
+    match prepare_script_edit(workspace, args, true) {
         Ok(planned) => state.apply_audited_write(&ctx, &planned),
         Err(err) => {
             state.record_audit(&ctx, Decision::Allow, AuditResult::Failed)?;

@@ -50,10 +50,20 @@ impl PlannedWrite {
 }
 
 /// Validates a mission path against workspace, symlink, reserved folder,
-/// extension and size rules.
+/// extension and size rules. Only `.script` and `.gmf` files pass.
 pub(crate) fn validate_mission_path(
     workspace_root: &Path,
     raw: &str,
+) -> Result<ValidatedPath, ActionError> {
+    validate_path(workspace_root, raw, false)
+}
+
+/// Same rules as `validate_mission_path`. A `.py` file also passes when `allow_py` is set,
+/// which only the user's Script tab does.
+pub(crate) fn validate_path(
+    workspace_root: &Path,
+    raw: &str,
+    allow_py: bool,
 ) -> Result<ValidatedPath, ActionError> {
     if raw.is_empty() {
         return Err(ActionError::InvalidPath {
@@ -98,7 +108,7 @@ pub(crate) fn validate_mission_path(
             path: raw.to_string(),
         });
     }
-    if !is_mission_extension(raw_path) || !is_mission_extension(&resolved) {
+    if !is_allowed_extension(raw_path, allow_py) || !is_allowed_extension(&resolved, allow_py) {
         return Err(ActionError::UnsupportedExtension {
             path: raw.to_string(),
         });
@@ -138,6 +148,7 @@ pub(crate) fn prepare_mission_new(
 pub(crate) fn prepare_script_edit(
     workspace_root: &Path,
     args: &ScriptEditArgs,
+    allow_py: bool,
 ) -> Result<PlannedWrite, ActionError> {
     if args.old_text.is_empty() {
         return Err(ActionError::InvalidArguments {
@@ -145,7 +156,7 @@ pub(crate) fn prepare_script_edit(
             message: "old_text must not be empty".to_string(),
         });
     }
-    let path = validate_mission_path(workspace_root, &args.path)?;
+    let path = validate_path(workspace_root, &args.path, allow_py)?;
     let (before_text, before_digest) = read_mission_text(&path)?;
     let after_text =
         replace_exact_once(&before_text, &args.old_text, &args.new_text, &path.relative)?;
@@ -177,6 +188,7 @@ pub(crate) fn run_mission_open(
 pub(crate) fn run_script_read(
     workspace_root: &Path,
     args: &ScriptReadArgs,
+    allow_py: bool,
 ) -> Result<ActionOutput, ActionError> {
     let first_line = args.first_line.unwrap_or(1);
     if first_line == 0 {
@@ -189,7 +201,7 @@ pub(crate) fn run_script_read(
         .line_count
         .unwrap_or(MAX_READ_LINES)
         .min(MAX_READ_LINES);
-    let path = validate_mission_path(workspace_root, &args.path)?;
+    let path = validate_path(workspace_root, &args.path, allow_py)?;
     let (full_text, digest) = read_mission_text(&path)?;
 
     let lines: Vec<&str> = full_text.split_inclusive('\n').collect();
@@ -304,6 +316,15 @@ pub(crate) fn is_mission_extension(path: &Path) -> bool {
         let ext = ext.to_string_lossy();
         ext.eq_ignore_ascii_case("script") || ext.eq_ignore_ascii_case("gmf")
     })
+}
+
+/// Mission extensions, plus `.py` when `allow_py` is set.
+fn is_allowed_extension(path: &Path, allow_py: bool) -> bool {
+    is_mission_extension(path)
+        || (allow_py
+            && path
+                .extension()
+                .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("py")))
 }
 
 pub(crate) fn format_relative_path(rel: &Path) -> String {

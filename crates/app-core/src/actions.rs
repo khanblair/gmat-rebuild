@@ -10,7 +10,7 @@ use crate::action_dispatch::{
     AuditCtx, SessionState, StoredRequest, args_digest, authorize_approval, bounded_json_bytes,
     digest_json,
 };
-use crate::action_fs::{run_mission_open, run_script_read, validate_mission_path};
+use crate::action_fs::{run_mission_open, run_script_read, validate_path};
 use crate::action_help::help_search_audited;
 use crate::action_permissions::set_mode_locked;
 use crate::action_resource::run_user_resource;
@@ -297,9 +297,14 @@ impl ActionSession {
         parsed: &ParsedArgs,
         workspace: &Path,
     ) -> Result<(), ActionError> {
+        // Only the user's script reads and edits may name a `.py` file.
+        let allow_py = matches!(
+            parsed,
+            ParsedArgs::ScriptRead(_) | ParsedArgs::ScriptEdit(_)
+        );
         let refused = parsed
             .path()
-            .and_then(|path| validate_mission_path(workspace, path).err());
+            .and_then(|path| validate_path(workspace, path, allow_py).err());
         match refused {
             None => Ok(()),
             Some(err) => Err(user_write_failed(
@@ -326,7 +331,7 @@ impl ActionSession {
                 run_user_mission_new(&mut state, &workspace, action, arg_digest, &a)
             }
             ParsedArgs::MissionOpen(a) => run_mission_open(&workspace, &a),
-            ParsedArgs::ScriptRead(a) => run_script_read(&workspace, &a),
+            ParsedArgs::ScriptRead(a) => run_script_read(&workspace, &a, true),
             ParsedArgs::ScriptEdit(a) => {
                 run_user_script_edit(&mut state, &workspace, action, arg_digest, &a)
             }

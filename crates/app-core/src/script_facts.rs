@@ -10,6 +10,8 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use crate::run_check::is_python_path;
+
 /// Include levels below the mission script that are read.
 pub const MAX_INCLUDE_DEPTH: usize = 4;
 /// Include files read for one script.
@@ -272,6 +274,10 @@ impl Walker {
             return None;
         }
         let path = found.swap_remove(0);
+        // Checked on the resolved path, so a link to a `.py` file is refused too.
+        if is_python_path(&path) {
+            return None;
+        }
         if self.chain.contains(&path) || self.files_read >= MAX_INCLUDE_FILES {
             return None;
         }

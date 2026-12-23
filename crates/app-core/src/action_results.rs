@@ -3,6 +3,7 @@
 //! The run status is read before any file, so a live or unconverged run is
 //! never shown as a success. The results files are untrusted (see `safe_file`).
 
+use std::path::Path;
 use std::sync::{Arc, MutexGuard};
 
 use crate::action_dispatch::{AuditCtx, SessionState};
@@ -16,6 +17,7 @@ use crate::action_summary::command_summary;
 use crate::action_types::{ActionError, ActionOutput, ParsedArgs};
 use crate::audit::{AuditEvent, AuditResult};
 use crate::permissions::Decision;
+use crate::run_check::is_python_path;
 use crate::safe_file::{
     SafeFileError, complete_prefix_len, list_regular_files, open_regular, read_chunk,
     relative_parts,
@@ -138,13 +140,14 @@ fn run_list(handles: &RunHandles, args: &RunListArgs) -> Result<ActionOutput, Ac
 fn results_list(handles: &RunHandles, args: &ResultsListArgs) -> Result<ActionOutput, ActionError> {
     let registry = handles.registry();
     let status = registry.status(&args.run_id)?;
-    let (files, truncated) = match registry.output_dir(&args.run_id)? {
+    let (mut files, truncated) = match registry.output_dir(&args.run_id)? {
         Some(output) => {
             let listing = list_regular_files(&output)?;
             (listing.files, listing.truncated)
         }
         None => (Vec::new(), false),
     };
+    files.retain(|file| !is_python_path(Path::new(&file.path)));
     Ok(ActionOutput::ResultsList(ResultsListOutput {
         run_id: args.run_id.clone(),
         outcome: status.record.outcome,
@@ -160,6 +163,11 @@ fn results_read(handles: &RunHandles, args: &ResultsReadArgs) -> Result<ActionOu
         return Err(ActionError::InvalidArguments {
             action: "results.read".to_string(),
             message: format!("limit must be from 1 to {MAX_RESULT_READ} bytes"),
+        });
+    }
+    if is_python_path(Path::new(&args.path)) {
+        return Err(ActionError::UnsupportedExtension {
+            path: args.path.clone(),
         });
     }
     let registry = handles.registry();

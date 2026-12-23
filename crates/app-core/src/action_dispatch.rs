@@ -342,7 +342,7 @@ pub(crate) fn handle_allow(
             run_audited_read(state, ctx, || run_mission_open(&workspace, &a))
         }
         ParsedArgs::ScriptRead(a) => {
-            run_audited_read(state, ctx, || run_script_read(&workspace, &a))
+            run_audited_read(state, ctx, || run_script_read(&workspace, &a, false))
         }
         ParsedArgs::ScriptSearch(a) => {
             run_audited_read(state, ctx, || run_script_search(&workspace, &a))
@@ -421,7 +421,7 @@ pub(crate) fn prepare_write(
 ) -> Result<PlannedWrite, ActionError> {
     match parsed {
         ParsedArgs::MissionNew(a) => prepare_mission_new(workspace, &a),
-        ParsedArgs::ScriptEdit(a) => prepare_script_edit(workspace, &a),
+        ParsedArgs::ScriptEdit(a) => prepare_script_edit(workspace, &a, false),
         _ => prepare_resource_write(workspace, parsed),
     }
 }
