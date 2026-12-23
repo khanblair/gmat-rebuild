@@ -13,8 +13,9 @@ use crate::action_types::{ActionError, ActionOutput, ParsedArgs};
 use crate::actions::ActionSession;
 use crate::audit::{Actor, AuditEvent, AuditLog, AuditResult};
 use crate::permissions::Decision;
+use crate::python_setup::EngineFiles;
 use crate::run_check::{
-    CHECK_TIME_LIMIT, CheckDir, CheckScope, CheckedStart, RunChecker, classify,
+    CHECK_TIME_LIMIT, CheckDir, CheckScope, CheckedStart, RunChecker, classify_checked,
 };
 use crate::run_registry::{
     LaunchedRun, RunLaunchError, RunLauncher, RunRegistry, RunRegistryError, RunSlot,
@@ -157,6 +158,7 @@ pub(crate) fn check_start(
         path: std::env::temp_dir(),
         source,
     })?;
+    let engine = EngineFiles::new(&engine_dir);
     let config = LaunchConfig::new(
         host_binary,
         engine_dir,
@@ -166,7 +168,7 @@ pub(crate) fn check_start(
     );
     let outcome = runs.checker().check(config, CHECK_TIME_LIMIT);
     let scope = CheckScope::new(workspace, out.path(), &inspection);
-    let (risk, findings) = classify(outcome, &scope);
+    let (risk, findings) = classify_checked(outcome, &scope, Some(&engine));
     drop(out);
     Ok(CheckedStart {
         inspection,

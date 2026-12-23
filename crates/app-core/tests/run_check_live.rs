@@ -10,8 +10,12 @@ use app_core::actions::{ActionSession, CallOutcome};
 use app_core::audit::{AuditLog, RotationConfig};
 use serde_json::json;
 
+/// File that a Python call in `check-python.script` would create if it ran.
+const PYTHON_MARKER: &str = "python-ran.marker";
+
 /// The real check on the fixtures. Ask mode is used, so no run starts; each
-/// fixture is `edit` when no finding is listed.
+/// fixture is `edit` when no finding is listed. The Python and external force
+/// cases are the ones that need the built plugins.
 #[test]
 #[ignore = "requires GMAT_HOST and GMAT_ENGINE and runs the engine check under sandbox-exec"]
 fn live_check_gives_the_expected_class_for_each_fixture() {
@@ -30,6 +34,7 @@ fn live_check_gives_the_expected_class_for_each_fixture() {
     let expected = [
         ("simple.script", true),
         ("check-python.script", false),
+        ("check-external-force.script", false),
         // Its include is in the workspace and hashed by the inspection.
         ("check-include.script", true),
         ("target-converges.script", true),
@@ -58,5 +63,10 @@ fn live_check_gives_the_expected_class_for_each_fixture() {
         );
         session.reject(&request.id).expect("reject");
     }
+    // The pre-run check must never run the Python call. A run would write this file.
+    assert!(
+        !fixtures.join(PYTHON_MARKER).exists(),
+        "the pre-run check ran Python code: {PYTHON_MARKER} exists in the fixtures folder"
+    );
     let _ = fs::remove_dir_all(&root);
 }

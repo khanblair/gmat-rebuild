@@ -1,8 +1,11 @@
-% This build has no Python plugin, so GMAT cannot create a Python call as a
-% command and the mission would not load. The text scan still reads the call
-% from this line, which is what this fixture checks:
-% Python.hostile.run(Sat.ElapsedSecs);
+% Pre-run check case for a Python command. The PythonInterface plugin is built
+% now, so this call is a real mission command. No module named hostile is
+% shipped, so a run would fail at this call. The pre-run check must list the
+% call and must never run it. If the call ran and a module wrote a file, that
+% file would be python-ran.marker in this folder. The live test asserts that
+% the marker does not exist after the check.
 
 Create Spacecraft Sat;
 
 BeginMissionSequence;
+Python.hostile.run(Sat.ElapsedSecs);

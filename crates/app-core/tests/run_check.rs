@@ -356,7 +356,9 @@ fn findings_are_capped_and_the_rest_are_counted() {
     };
     let findings = pending(&session, &id).findings;
     assert_eq!(findings.len(), 21);
-    assert_eq!(findings[20].name, "5 more findings");
+    // The test engine folder has no Python, so the setup finding comes first and is counted.
+    assert_eq!(findings[0].kind, "python-setup");
+    assert_eq!(findings[20].name, "6 more findings");
 }
 
 #[test]

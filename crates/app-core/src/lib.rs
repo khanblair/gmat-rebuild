@@ -40,6 +40,7 @@ mod help_topics;
 pub mod permission_rules;
 pub mod permissions;
 mod python_hint;
+mod python_setup;
 pub mod run_check;
 mod run_follow;
 pub mod run_log;

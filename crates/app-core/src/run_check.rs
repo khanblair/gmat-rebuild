@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::action_types::RESERVED_DIR;
 use crate::permissions::RiskClass;
-use crate::python_hint::with_python_hint;
+use crate::python_hint::{PYTHON_HINT, with_python_hint};
+use crate::python_setup::EngineFiles;
 use crate::run_store::RunInspection;
 
 /// Longest time one pre-run check may take, host start-up included.
@@ -24,7 +25,7 @@ pub const CHECK_TIME_LIMIT: Duration = Duration::from_secs(30);
 /// Most findings kept on a request. Extra ones are counted in one last entry.
 pub const MAX_FINDINGS: usize = 20;
 /// Longest text kept in one finding field, in characters.
-pub const MAX_FINDING_CHARS: usize = 200;
+pub const MAX_FINDING_CHARS: usize = 240;
 
 /// Asks a sandboxed host for the pre-run report of a mission. Tests pass a fake.
 pub trait RunChecker: Send + Sync {
@@ -157,10 +158,13 @@ impl CheckScope {
 }
 
 /// Turns a check outcome into the run's risk class and findings. Any outcome
-/// other than a complete clean report gives `external`.
-pub(crate) fn classify(
+/// other than a complete clean report gives `external`. When the mission has a
+/// Python call that the engine install cannot run, the first finding is the setup
+/// sentence with kind `python-setup`. `None` skips that comparison.
+pub(crate) fn classify_checked(
     outcome: Result<CheckResultFrame, CheckError>,
     scope: &CheckScope,
+    engine: Option<&EngineFiles>,
 ) -> (RiskClass, Vec<RunFinding>) {
     let frame = match outcome {
         Ok(frame) => frame,
@@ -186,7 +190,9 @@ pub(crate) fn classify(
         unknown,
         truncated,
     } = frame;
-    let mut findings = truncated_findings(truncated);
+    let uses_python = !python_calls.is_empty() || truncated.python_calls;
+    let mut findings = setup_findings(uses_python, engine);
+    findings.extend(truncated_findings(truncated));
     for call in python_calls {
         findings.push(finding("python", call.name, call.location));
     }
@@ -204,6 +210,16 @@ pub(crate) fn classify(
         return (RiskClass::Edit, findings);
     }
     (RiskClass::External, cap(findings))
+}
+
+/// The setup sentence when a Python call is found and the install cannot run one.
+fn setup_findings(uses_python: bool, engine: Option<&EngineFiles>) -> Vec<RunFinding> {
+    match engine {
+        Some(files) if uses_python && !files.python_ready() => {
+            vec![finding("python-setup", PYTHON_HINT, "")]
+        }
+        _ => Vec::new(),
+    }
 }
 
 /// One finding for each list the engine cut at its entry limit.
@@ -294,6 +310,19 @@ fn lines_text(lines: &[u32]) -> String {
 fn output_is_clean(path: &str, scope: &CheckScope) -> bool {
     inside(path, &[&scope.out_dir])
         || (inside(path, &[&scope.workspace]) && !inside(path, &[&scope.reserved]))
+}
+
+#[cfg(test)]
+impl CheckScope {
+    /// A scope with no folders or inputs, for tests of outcomes that list no files.
+    pub(crate) fn empty() -> Self {
+        Self {
+            workspace: PathBuf::new(),
+            out_dir: PathBuf::new(),
+            reserved: PathBuf::new(),
+            inputs: Vec::new(),
+        }
+    }
 }
 
 fn finding(kind: &str, name: impl Into<String>, location: impl Into<String>) -> RunFinding {
