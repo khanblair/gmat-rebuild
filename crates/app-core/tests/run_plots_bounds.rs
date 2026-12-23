@@ -141,6 +141,7 @@ fn name_bound_keeps_the_first_names_and_counts_the_rest() {
         &launcher,
         0,
         RunEvent::PlotOpen(PlotOpenFrame {
+            central_body: None,
             satellites: 0,
             max_rows: 0,
             max_cols: 0,

@@ -167,6 +167,7 @@ pub fn wait_until_ended(agent: &ActionHandle, run_id: &str) {
 /// An XY open with two curves, time on x and position on y.
 pub fn open_xy(name: &str) -> RunEvent {
     RunEvent::PlotOpen(PlotOpenFrame {
+        central_body: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,

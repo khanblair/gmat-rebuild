@@ -353,6 +353,7 @@ mod tests {
                 satellites: 0,
                 max_rows: 0,
                 max_cols: 0,
+                central_body: None,
                 dropped_detail: 0,
             },
             stats: PlotStats {

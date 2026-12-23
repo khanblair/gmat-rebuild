@@ -138,3 +138,28 @@ fn decode_data_display_end_frame() {
     assert_eq!(end.dropped_cells, 7);
     assert_eq!(end.dropped_satellites, 0);
 }
+
+#[test]
+fn decode_plot_open_without_central_body() {
+    // Older hosts and non-orbit kinds send no central_body.
+    let open = decode_one(
+        engine_protocol::FRAME_TYPE_PLOT_OPEN,
+        r#"{"name":"Orbit","kind":"orbit-view","curves":[],"objects":["Sat"],"x_axis":"","y_axis":""}"#,
+    );
+    let HostFrame::PlotOpen(open) = open else {
+        panic!("expected plot-open");
+    };
+    assert_eq!(open.central_body, None);
+}
+
+#[test]
+fn decode_plot_open_with_central_body() {
+    let open = decode_one(
+        engine_protocol::FRAME_TYPE_PLOT_OPEN,
+        r#"{"name":"Orbit","kind":"orbit-view","curves":[],"objects":["Sat"],"x_axis":"","y_axis":"","central_body":"Sun"}"#,
+    );
+    let HostFrame::PlotOpen(open) = open else {
+        panic!("expected plot-open");
+    };
+    assert_eq!(open.central_body.as_deref(), Some("Sun"));
+}

@@ -25,6 +25,7 @@ fn summary(id: u64, kind: PlotKind, last_point: u64) -> PlotSummary {
         satellites: 0,
         max_rows: 0,
         max_cols: 0,
+        central_body: None,
         dropped_detail: 0,
     }
 }
@@ -317,4 +318,43 @@ fn an_ended_run_stops_the_reader_even_after_a_failure(cx: &mut TestAppContext) {
     });
     assert!(matches!(steps[0], ReadStep::Retry));
     assert!(matches!(steps[1], ReadStep::Finished));
+}
+
+#[gpui_kit::test]
+fn views_opened_with_a_texture_folder_keep_working_without_its_files(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    // A temporary folder with no texture files: the views must fall back, not fail.
+    let folder =
+        std::env::temp_dir().join(format!("gmat-plot-textures-empty-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("temporary texture folder");
+    update(cx, &workspace, |plots, cx| {
+        plots.set_texture_folder(Some(folder.clone()));
+        plots.inject_batch_for_test(summary(1, PlotKind::OrbitView, 1), vec![orbit_point(1)], cx);
+        plots.inject_batch_for_test(
+            grid_summary(2, PlotKind::GroundTrack, 1),
+            vec![ground_point(1)],
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    cx.update(|_, app| {
+        let plots = workspace.read(app);
+        assert_eq!(plots.entries.len(), 2, "both views are open");
+        let super::PlotView::Orbit(orbit) = &plots.entries[0].view else {
+            panic!("orbit view is missing");
+        };
+        assert!(
+            !orbit.read(app).body_texture_loaded(),
+            "no texture file, no texture"
+        );
+        let super::PlotView::Ground(ground) = &plots.entries[1].view else {
+            panic!("ground track is missing");
+        };
+        assert!(!ground.read(app).map_image_loaded(), "no map file, no map");
+        assert!(
+            plots.stale_reason().is_none(),
+            "a missing file is not a stale read"
+        );
+    });
+    let _ = std::fs::remove_dir_all(&folder);
 }

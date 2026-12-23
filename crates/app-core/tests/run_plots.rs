@@ -15,6 +15,63 @@ use plot_support::{
 };
 
 #[test]
+fn plot_summary_keeps_the_reported_central_body() {
+    let env = TestEnv::new("central-body");
+    env.write_mission();
+    let launcher = FakeLauncher::default();
+    let session = session(&env, &launcher);
+    let agent = session.agent_handle();
+    let run_id = start_run(&session, &agent);
+
+    send_event(
+        &launcher,
+        0,
+        RunEvent::PlotOpen(PlotOpenFrame {
+            central_body: Some("Moon".to_string()),
+            satellites: 0,
+            max_rows: 0,
+            max_cols: 0,
+            name: "OrbitView1".to_string(),
+            kind: PlotKind::OrbitView,
+            curves: Vec::new(),
+            objects: vec!["Sat".to_string()],
+            x_axis: String::new(),
+            y_axis: String::new(),
+        }),
+    );
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let plot = loop {
+        if let Some(plot) = try_plot(&session, &run_id, "OrbitView1") {
+            break plot;
+        }
+        assert!(Instant::now() < deadline, "OrbitView1 was not listed");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(plot.central_body.as_deref(), Some("Moon"));
+}
+
+#[test]
+fn plot_summary_has_no_central_body_when_none_reported() {
+    let env = TestEnv::new("no-central-body");
+    env.write_mission();
+    let launcher = FakeLauncher::default();
+    let session = session(&env, &launcher);
+    let agent = session.agent_handle();
+    let run_id = start_run(&session, &agent);
+
+    send_event(&launcher, 0, open_xy("XYPlot1"));
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let plot = loop {
+        if let Some(plot) = try_plot(&session, &run_id, "XYPlot1") {
+            break plot;
+        }
+        assert!(Instant::now() < deadline, "XYPlot1 was not listed");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(plot.central_body, None);
+}
+
+#[test]
 fn points_come_back_in_arrival_order_with_numbers() {
     let env = TestEnv::new("order");
     env.write_mission();
@@ -124,6 +181,7 @@ fn orbit_points_are_kept_with_their_object_name() {
         &launcher,
         0,
         RunEvent::PlotOpen(PlotOpenFrame {
+            central_body: None,
             satellites: 0,
             max_rows: 0,
             max_cols: 0,

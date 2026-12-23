@@ -273,6 +273,10 @@ pub struct PlotOpenFrame {
     pub max_rows: u64,
     #[serde(default)]
     pub max_cols: u64,
+    /// Orbit view and ground track: the body at the origin of the coordinate system the
+    /// plotted points are in. Absent when that origin is not a body, and for other kinds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub central_body: Option<String>,
 }
 
 /// Single sample in an XY `plot-points` frame.

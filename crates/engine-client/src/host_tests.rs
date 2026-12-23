@@ -79,6 +79,7 @@ fn send_sample_frames(sock: &mut UnixStream) {
             text: "hello".to_owned(),
         }),
         HostFrame::PlotOpen(PlotOpenFrame {
+            central_body: None,
             satellites: 0,
             max_rows: 0,
             max_cols: 0,

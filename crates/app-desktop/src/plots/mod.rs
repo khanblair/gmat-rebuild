@@ -1,6 +1,7 @@
 //! Plot workspace wiring for the desktop window.
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 
 use app_core::actions::ActionSession;
 
@@ -27,6 +28,7 @@ mod display;
 mod ground;
 mod reader;
 mod snapshot;
+mod textures;
 mod wiring;
 
 use reader::read_loop;
@@ -69,6 +71,8 @@ pub(crate) struct PlotWorkspace {
     read_errors: u32,
     /// Why the reader stopped after its retries. `Some` means the plots are stale.
     gave_up: Option<String>,
+    /// GMAT's texture folder for the views opened from now on. `None` keeps the fallbacks.
+    texture_folder: Option<PathBuf>,
     _area_sub: Subscription,
 }
 
@@ -98,8 +102,14 @@ impl PlotWorkspace {
             read_task: None,
             read_errors: 0,
             gave_up: None,
+            texture_folder: None,
             _area_sub: area_sub,
         }
+    }
+
+    /// Sets the texture folder for the views opened from now on. Open views keep theirs.
+    pub(crate) fn set_texture_folder(&mut self, folder: Option<PathBuf>) {
+        self.texture_folder = folder;
     }
 
     /// Starts a cancellable background reader for one run.
@@ -226,6 +236,12 @@ impl PlotWorkspace {
             PlotKind::GroundTrack => PlotView::Ground(cx.new(GroundTrackView::new)),
             PlotKind::DataDisplay => PlotView::Display(cx.new(DynamicDataView::new)),
         };
+        textures::apply(
+            &view,
+            self.texture_folder.clone(),
+            summary.central_body.as_deref(),
+            cx,
+        );
         let title = summary.name.clone();
         let panel = match &view {
             PlotView::Xy(view) => {
@@ -354,6 +370,7 @@ fn open_frame(summary: &PlotSummary) -> PlotOpenFrame {
         satellites: summary.satellites,
         max_rows: summary.max_rows,
         max_cols: summary.max_cols,
+        central_body: summary.central_body.clone(),
     }
 }
 

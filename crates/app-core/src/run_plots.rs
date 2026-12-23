@@ -74,6 +74,9 @@ pub struct PlotSummary {
     pub max_rows: u64,
     /// Data display: table columns the open states, cut to the cap. Zero for other kinds.
     pub max_cols: u64,
+    /// Orbit view and ground track: the body the points are centred on, as the engine
+    /// reported it. None when the engine reported no body, and for other kinds.
+    pub central_body: Option<String>,
     /// Satellites or cells cut for a bound, over the run. Points cut for a bound are
     /// counted in `dropped`.
     pub dropped_detail: u64,
@@ -159,6 +162,7 @@ impl RunPlots {
             satellites: shape.satellites,
             max_rows: shape.max_rows,
             max_cols: shape.max_cols,
+            central_body: frame.central_body.clone(),
             dropped_detail: 0,
         };
         self.plots.push(PlotEntry {

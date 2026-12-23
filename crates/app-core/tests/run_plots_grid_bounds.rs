@@ -21,6 +21,7 @@ fn open(name: &str, kind: PlotKind, shape: (u64, u64, u64)) -> RunEvent {
         satellites,
         max_rows,
         max_cols,
+        central_body: None,
         name: name.to_string(),
         kind,
         curves: Vec::new(),
