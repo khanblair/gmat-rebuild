@@ -75,6 +75,8 @@ mod mission_window_tests;
 mod new_mission;
 #[cfg(test)]
 mod new_mission_tests;
+#[cfg(test)]
+mod outline_tests;
 mod output_load;
 #[cfg(test)]
 mod output_tests;

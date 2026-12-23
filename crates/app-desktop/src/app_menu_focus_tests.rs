@@ -17,7 +17,9 @@ use crate::actions::FocusWorkArea;
 use crate::app_menu_tests::{EDITED, Shell, open_mission, open_plain, pump_until};
 use crate::help_window_tests::REMOVED_HELP_BUTTON_IDS;
 use crate::panels::work_area::WorkTab;
-use crate::run_test_support::{LiveEnv, press_key, settle};
+use crate::run_test_support::{
+    FakePlan, LiveEnv, ScriptedLauncher, open_window, press_key, settle,
+};
 use crate::shell::MainWindow;
 
 /// Reads one focus handle from the window: the handle that `pick` returns.
@@ -173,8 +175,23 @@ fn f1_opens_the_page_of_the_focused_output_list(cx: &mut TestAppContext) {
 fn f1_in_the_command_panel_opens_the_command_type_page(cx: &mut TestAppContext) {
     let dir = help_folder("command-panel");
     let env = LiveEnv::new("menu-f1-command");
-    let (shell, cx) = open_mission(cx, &env);
+    // A mission with one Propagate command, so the sequence has a row to select.
+    fs::write(
+        &env.mission_a,
+        "Create Spacecraft Sat;\nCreate Propagator Prop;\nBeginMissionSequence;\nPropagate P1(Sat) {Sat.ElapsedSecs = 60};\n",
+    )
+    .expect("write mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), launcher));
     use_help_folder(cx, &shell, &dir);
+    // The command panel shows only while a command is selected, so select the first row first.
+    let listed = pump_until(cx, |cx| {
+        cx.update(|_, cx| !shell.read(cx).mission_book.listing.commands.is_empty())
+    });
+    assert!(listed, "the mission listing did not load");
+    let tree = cx.update(|_, cx| shell.read(cx).mission_book.tree.clone());
+    cx.update(|_, cx| tree.update(cx, |tree, cx| tree.select(&[0], cx)));
+    settle(cx);
     let panel = cx.update(|_, cx| shell.read(cx).mission_book.panel.clone());
     cx.update(|_, cx| {
         panel.update(cx, |panel, cx| {

@@ -1,7 +1,10 @@
-//! Left side panel holding the Resources, Mission, and Output sections.
+//! Left side panel: the outline of four sections, and under it a resizable pane with the command
+//! panel and the command summary. The pane shows only while a command is selected or the summary
+//! is open.
 
 use gpui_kit::{
-    Context, InteractiveElement, IntoElement, ParentElement, Styled, TestSupportExt as _, Window,
+    AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Styled,
+    TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Sizable as _,
@@ -10,40 +13,47 @@ use gpui_kit::{
     },
     div,
 };
-use ui::components::panel_header;
 
-use crate::mission_book::render_mission_section;
-use crate::panels::workspace_files_panel::render_files_section;
-use crate::resource_book::render_resources_section;
+use crate::panels::outline::render_outline;
 use crate::shell::MainWindow;
+use crate::summary_book::render_summary_panel;
 
-fn render_output_section(view: &MainWindow, cx: &Context<MainWindow>) -> impl IntoElement {
-    let output_tree = view.output_tree().clone();
-    v_flex()
-        .id("output-section")
-        .test_support()
-        .size_full()
-        .min_h_0()
-        .track_focus(&view.part_focus.output)
-        .child(panel_header("Output", None, cx))
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .child(output_tree),
-        )
+/// The command panel and the summary, stacked, or nothing when neither is shown.
+fn render_detail(view: &MainWindow, cx: &App) -> Option<AnyElement> {
+    let book = &view.mission_book;
+    let command_selected = book.tree.read(cx).selected().is_some();
+    if !command_selected && !book.summary.open {
+        return None;
+    }
+    let mut split = v_resizable("left-detail-split");
+    if command_selected {
+        split = split.child(
+            resizable_panel().child(
+                div()
+                    .size_full()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .child(book.panel.clone()),
+            ),
+        );
+    }
+    if book.summary.open {
+        split = split.child(resizable_panel().child(render_summary_panel(&book.summary)));
+    }
+    Some(split.into_any_element())
 }
 
-/// Renders the left sidebar with stacked Resources, Mission, and Output sections.
+/// Renders the left sidebar: the outline, and the detail pane under it when one is shown.
 pub fn render_left_panel(
     view: &MainWindow,
     compact: bool,
     _: &mut Window,
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement {
-    let files = render_files_section(view, cx);
     let theme = cx.theme();
+    let sidebar = theme.sidebar;
+    let sidebar_border = theme.sidebar_border;
+    let ring = theme.ring;
     let focus_handle = view.left_focus().clone();
     let close_button = compact.then(|| {
         Button::new("left-close")
@@ -57,27 +67,25 @@ pub fn render_left_panel(
             }))
             .into_any_element()
     });
-
-    let resources = render_resources_section(view, close_button, cx);
-    let mission = render_mission_section(view, cx);
-    let output = render_output_section(view, cx);
+    let outline = render_outline(view, close_button, cx);
+    let body: AnyElement = match render_detail(view, cx) {
+        Some(detail) => v_resizable("left-panel-sections")
+            .child(resizable_panel().child(outline))
+            .child(resizable_panel().child(detail))
+            .into_any_element(),
+        None => outline.into_any_element(),
+    };
 
     v_flex()
         .id("left-panel")
         .test_support()
         .size_full()
         .min_w_0()
-        .bg(theme.sidebar)
+        .bg(sidebar)
         .border_r_1()
-        .border_color(theme.sidebar_border)
+        .border_color(sidebar_border)
         .track_focus(&focus_handle)
         .tab_stop(true)
-        .focus_visible(|style| style.border_2().border_color(theme.ring))
-        .child(
-            v_resizable("left-panel-sections")
-                .child(resizable_panel().child(resources))
-                .child(resizable_panel().child(mission))
-                .child(resizable_panel().child(files))
-                .child(resizable_panel().child(output)),
-        )
+        .focus_visible(move |style| style.border_2().border_color(ring))
+        .child(body)
 }

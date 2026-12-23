@@ -89,7 +89,7 @@ Every icon button has a tooltip with its shortcut and an accessibility label.
 
 | Today | Why | Problem | Becomes |
 | --- | --- | --- | --- |
-| Four stacked resizable panels: Resources, Mission, Files, Output | A vertical split with four children | The fixed parts are taller than each slot. The mission tree has 0 px height, resources show two rows | One scrolling outline with four foldable sections: Resources, Mission sequence, Output, Files. Files starts folded |
+| Four stacked resizable panels: Resources, Mission, Files, Output | A vertical split with four children | The fixed parts are taller than each slot. The mission tree has 0 px height, resources show two rows | One outline with four foldable sections: Resources, Mission sequence, Output, Files. Files starts folded. A section is as tall as its content; when they do not all fit, each scrolls on its own, so long lists stay virtual, and the outline scrolls only if that is not enough |
 | Each panel: title, "Open help", search, filters, rows of buttons | Each panel was built to stand alone | Most of the sidebar is controls, not content | One search field at the top that filters all sections. Each section header has its name and, where it applies, a "+" button |
 | Add, Clone, Rename, Delete, Append, Insert, Summary as buttons | Buttons for every action | Greyed rows of text take the space | Context menu on each row, the Edit menu, and keys (Return renames, Delete deletes, with the confirmation used today) |
 | Add resource opens a cloud of 20+ chips | Choices drawn inline | Cut off and hard to scan | The "+" opens a menu grouped by type |

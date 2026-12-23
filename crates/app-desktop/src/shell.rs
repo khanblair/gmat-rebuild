@@ -14,6 +14,7 @@ use ui::{
 };
 
 use crate::mission_book::MissionBook;
+use crate::panels::outline::OutlineState;
 use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
@@ -43,12 +44,15 @@ pub(crate) enum CompactSide {
 }
 
 /// Focus handles of parts that have no book of their own. Each is tracked on the part's root, so
-/// focus anywhere inside the part maps to its help page. None of them is a Tab stop.
+/// focus anywhere inside the part maps to its help page. These are not Tab stops, except the
+/// sidebar's section headers, which the outline state holds.
 pub(crate) struct PartFocus {
     /// The Output section, with its output list.
     pub(crate) output: FocusHandle,
     /// The Plot pane of the wide split.
     pub(crate) plot: FocusHandle,
+    /// Which sidebar sections are open, and their header focus.
+    pub(crate) outline: OutlineState,
 }
 
 impl PartFocus {
@@ -56,6 +60,7 @@ impl PartFocus {
         Self {
             output: cx.focus_handle(),
             plot: cx.focus_handle(),
+            outline: OutlineState::new(cx),
         }
     }
 }

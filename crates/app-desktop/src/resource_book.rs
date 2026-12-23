@@ -6,14 +6,12 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement, Styled, Subscription, Task, Window,
+    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement, Styled,
+    Subscription, Task, Window,
     component::{ActiveTheme as _, v_flex},
     div,
 };
-use ui::components::{
-    ResourcePanel, ResourcePanelEvent, ResourceTree, ResourceTreeEvent, panel_header,
-};
+use ui::components::{ResourcePanel, ResourcePanelEvent, ResourceTree, ResourceTreeEvent};
 
 use crate::resource_catalog::{CatalogState, addable_types_for};
 use crate::resource_ops::{ResourceRecord, tree_items};
@@ -122,12 +120,9 @@ impl ResourceBook {
     }
 }
 
-/// Renders the Resources section: its header, the notice line and the tree.
-pub(crate) fn render_resources_section(
-    view: &MainWindow,
-    trailing: Option<AnyElement>,
-    cx: &App,
-) -> impl IntoElement {
+/// Renders the Resources section's body: the notice line and the tree. The outline draws the
+/// header.
+pub(crate) fn render_resources_body(view: &MainWindow, cx: &App) -> impl IntoElement {
     let book = &view.resource_book;
     let notice = book.notice.clone().map(|message| {
         div()
@@ -137,17 +132,11 @@ pub(crate) fn render_resources_section(
             .text_color(cx.theme().muted_foreground)
             .child(message)
     });
-    v_flex()
-        .size_full()
-        .min_h_0()
-        .track_focus(&book.section_focus)
-        .child(panel_header("Resources", trailing, cx))
-        .children(notice)
-        .child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .child(book.tree.clone()),
-        )
+    v_flex().size_full().min_h_0().children(notice).child(
+        div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(book.tree.clone()),
+    )
 }

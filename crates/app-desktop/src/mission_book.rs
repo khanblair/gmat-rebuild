@@ -5,19 +5,17 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, ParentElement, Styled, Subscription, Task, Window,
-    component::{ActiveTheme as _, resizable_panel, v_flex, v_resizable},
+    App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement, Styled,
+    Subscription, Task, Window,
+    component::{ActiveTheme as _, v_flex},
     div,
 };
-use ui::components::{
-    CommandPanel, CommandPanelEvent, MissionTree, MissionTreeEvent, panel_header,
-};
+use ui::components::{CommandPanel, CommandPanelEvent, MissionTree, MissionTreeEvent};
 
 use crate::mission_ops::{Listing, PathErrors};
 use crate::resource_book::NO_MISSION;
 use crate::shell::MainWindow;
-use crate::summary_book::{SummaryBook, render_summary_panel};
+use crate::summary_book::SummaryBook;
 
 /// State of the Mission tree and the command panel.
 pub(crate) struct MissionBook {
@@ -69,6 +67,9 @@ impl MissionBook {
                 this.on_command_panel_event(event.clone(), window, cx);
             },
         );
+        // The outline shows the command panel while a command is selected, so it redraws on a
+        // selection change.
+        let observe_sub = cx.observe(&tree, |_, _, cx| cx.notify());
         Self {
             tree,
             panel,
@@ -84,17 +85,14 @@ impl MissionBook {
             write_task: None,
             list_task: None,
             summary: SummaryBook::new(window, cx),
-            _subs: vec![tree_sub, panel_sub],
+            _subs: vec![tree_sub, panel_sub, observe_sub],
         }
     }
 }
 
-/// Renders the Mission section: its header, the notice lines, the command tree and the command
-/// panel. The tree and the panel share the section with a splitter.
-pub(crate) fn render_mission_section(
-    view: &MainWindow,
-    cx: &Context<MainWindow>,
-) -> impl IntoElement {
+/// Renders the Mission section's body: the notice lines and the command tree. The outline draws
+/// the header. The command panel and the summary show under the outline.
+pub(crate) fn render_mission_body(view: &MainWindow, cx: &App) -> impl IntoElement {
     let book = &view.mission_book;
     let muted = cx.theme().muted_foreground;
     let notices = book
@@ -125,31 +123,11 @@ pub(crate) fn render_mission_section(
                 .text_color(cx.theme().danger)
                 .child(message)
         }));
-    let tree: AnyElement = div()
-        .size_full()
-        .min_h_0()
-        .overflow_hidden()
-        .child(book.tree.clone())
-        .into_any_element();
-    let panel: AnyElement = div()
-        .size_full()
-        .min_h_0()
-        .overflow_hidden()
-        .child(book.panel.clone())
-        .into_any_element();
-    let split = v_resizable("mission-split")
-        .child(resizable_panel().child(tree))
-        .child(resizable_panel().child(panel));
-    let split = if book.summary.open {
-        split.child(resizable_panel().child(render_summary_panel(&book.summary)))
-    } else {
-        split
-    };
-    v_flex()
-        .size_full()
-        .min_h_0()
-        .track_focus(&book.section_focus)
-        .child(panel_header("Mission", None, cx))
-        .children(notices)
-        .child(div().flex_1().min_h_0().overflow_hidden().child(split))
+    v_flex().size_full().min_h_0().children(notices).child(
+        div()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .child(book.tree.clone()),
+    )
 }

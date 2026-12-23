@@ -3,7 +3,7 @@
 
 use gpui_kit::{
     Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
-    Styled, Window,
+    Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _,
@@ -12,14 +12,14 @@ use gpui_kit::{
     },
     div,
 };
-use ui::components::{escape_visible_text, panel_header};
+use ui::components::escape_visible_text;
 
 use crate::shell::MainWindow;
 use crate::workspace_files::is_python_name;
 
 /// The "Open folder" button in the Files header. Its label, tooltip and disabled state follow
 /// the same rules as the toolbar button it replaces.
-fn open_folder_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button {
+pub(crate) fn open_folder_button(view: &MainWindow, cx: &Context<MainWindow>) -> Button {
     let blocked = view.run_actions_blocked();
     Button::new("files-open-folder")
         .small()
@@ -35,7 +35,7 @@ fn open_folder_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button
 /// One row for a listed file. Choosing the name opens it (a `.script` or `.gmf` file becomes the
 /// mission; a `.py` file gets a tab). Edit opens a `.script` or `.gmf` file in a tab, and the
 /// mission stays as it is.
-fn file_row(rel: &str, ix: usize, cx: &mut Context<MainWindow>) -> impl IntoElement + use<> {
+fn file_row(rel: &str, ix: usize, cx: &Context<MainWindow>) -> impl IntoElement + use<> {
     let target = rel.to_owned();
     let edit_target = rel.to_owned();
     let label = escape_visible_text(rel).text;
@@ -108,10 +108,11 @@ fn status_lines(view: &MainWindow, cx: &Context<MainWindow>) -> Vec<gpui_kit::An
     lines
 }
 
-/// Renders the Files section: its header, the status lines and one row per listed file.
-pub(crate) fn render_files_section(
+/// Renders the Files section's body: the status lines and one row per listed file. The outline
+/// draws the header and its Folder button.
+pub(crate) fn render_files_body(
     view: &MainWindow,
-    cx: &mut Context<MainWindow>,
+    cx: &Context<MainWindow>,
 ) -> impl IntoElement + use<> {
     let rows: Vec<gpui_kit::AnyElement> = view
         .workspace
@@ -127,18 +128,13 @@ pub(crate) fn render_files_section(
         })
         .unwrap_or_default();
     let status = status_lines(view, cx);
-    let folder_button = open_folder_button(view, cx).into_any_element();
-    v_flex()
-        .size_full()
-        .min_h_0()
-        .child(panel_header("Files", Some(folder_button), cx))
-        .children(status)
-        .child(
-            div()
-                .id("workspace-files-list")
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .children(rows),
-        )
+    v_flex().size_full().min_h_0().children(status).child(
+        div()
+            .id("workspace-files-list")
+            .test_support()
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .children(rows),
+    )
 }
