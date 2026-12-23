@@ -43,6 +43,7 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `ScriptEditor` | GMAT script editing | text, diagnostics, completion source | synchronized, gui-modified, script-modified, unsynchronized, read-only | P1 | building |
 | `DiffReview` | Show a change before or after it lands | before, after | pending, applied, refused | P1 | planned |
 | `MessageList` | Engine messages by run | messages, filter | empty, streaming, filled | P1 | building |
+| `render_progress` | Solver iterations of the current run, above the messages (a function in `app-desktop`) | progress view | filled, failed-status | P4 | building |
 | `ReportViewer` | Report file as table | state with parsed text | loading, filled, too-large, missing | P1 | building |
 
 ### Resources and forms
@@ -73,6 +74,7 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `AgentPanel` | Conversation with the agent | session | empty, streaming, awaiting-approval, stopped, error | P1 | building |
 | `ToolCallRow` | One action the agent took | action, target, result | running, done, failed, refused | P1 | building |
 | `ApprovalCard` | Ask for permission | action, files, diff, risk | pending, allowed, refused | P1 | building |
+| `QuestionCard` | A question from the agent with choices and a typed answer | question, options | open, answered, expired | P1 | building |
 | `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | building |
 | `ModeMenu` | Choose permission mode | mode | read-only, ask, auto | P1 | building |
 | `ProviderSettings` | Keys and models | providers | empty, testing, ready, error | P1 | building |

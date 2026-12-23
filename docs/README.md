@@ -21,6 +21,7 @@ A macOS app that runs NASA's GMAT mission design engine behind a new Rust interf
 | `ui-registry.md` | Which components exist? |
 | `mobile.md` | What will the phone app do (v2)? |
 | `progress-tracker.md` | Where are we now, and what changed? |
+| `owner-questions.md` | What is waiting for the owner? |
 | `research/gmat-research-and-scope.md` | What did the first research find? (record; newer docs win) |
 
 ## Reading order
