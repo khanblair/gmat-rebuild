@@ -1,6 +1,7 @@
 #include "host.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +30,27 @@ std::string json_number_list(const std::vector<int>& values)
    }
    result << ']';
    return result.str();
+}
+
+// Keeps each GMAT error block, in order, and drops the start-up lines before them. The
+// client cuts long messages, so the error text has to come first.
+std::string error_blocks(const std::string& text)
+{
+   const std::string marker = "**** ERROR ****";
+   std::string result;
+   std::size_t start = text.find(marker);
+   while (start != std::string::npos) {
+      const std::size_t next = text.find(marker, start + marker.size());
+      std::string block = text.substr(start, next == std::string::npos ? std::string::npos
+                                                                       : next - start);
+      while (!block.empty() && std::isspace(static_cast<unsigned char>(block.back())))
+         block.pop_back();
+      if (!result.empty())
+         result += "\n";
+      result += block;
+      start = next;
+   }
+   return result;
 }
 
 void append_line_matches(const std::string& text, const std::regex& pattern,
@@ -345,8 +367,10 @@ void EngineHost::send_load_error()
 {
    const std::string text = receiver_.messages();
    const std::vector<int> lines = line_numbers(text);
+   const std::string errors = error_blocks(text);
+   const std::string message = errors.empty() ? text : errors;
    channel_.send(FrameType::LoadError,
-                 "{" + json_string("message", text) +
+                 "{" + json_string("message", message) +
                     ",\"lines\":" + json_number_list(lines) + "}");
 }
 

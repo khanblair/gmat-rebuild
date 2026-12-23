@@ -19,6 +19,15 @@ std::string solver_status_name(int status)
    }
 }
 
+// A Simulator makes measurements, and a Kalman filter or smoother runs over a fixed span.
+// None of them converges, so none is reported as a solver result. Differential correctors,
+// optimizers and the batch estimator (BatchEstimatorBase, a Solver) do report convergence.
+bool reports_convergence(const Solver* solver)
+{
+   return !solver->IsOfType("Simulator") && !solver->IsOfType("SeqEstimator") &&
+          !solver->IsOfType("SmootherBase");
+}
+
 void collect_failed_solver_blocks(GmatCommand* start,
                                   std::map<std::string, int>& failed,
                                   std::set<const GmatCommand*>& visited)
@@ -67,7 +76,7 @@ void EngineHost::send_solver_results()
    if (objects != nullptr) {
       for (const auto& entry : *objects) {
          auto* solver = dynamic_cast<Solver*>(entry.second);
-         if (solver == nullptr)
+         if (solver == nullptr || !reports_convergence(solver))
             continue;
          int status = GmatGlobal::Instance()->GetSolverStatus(entry.first);
          std::string source = "engine-status";

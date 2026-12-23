@@ -1,0 +1,7 @@
+Create Spacecraft Sat;
+Create Propagator Prop;
+Create GroundStation GS;
+GS.HorizonMaskFileName = 'missing_horizon_mask_file_for_test.txt';
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 1};
