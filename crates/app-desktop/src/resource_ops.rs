@@ -20,6 +20,7 @@ pub(crate) struct ResourceRecord {
 pub(crate) struct FieldRecord {
     pub(crate) path: String,
     pub(crate) value: String,
+    pub(crate) value_truncated: bool,
 }
 
 /// A resource with its header fields.
@@ -27,6 +28,7 @@ pub(crate) struct FieldRecord {
 pub(crate) struct ResourceDetail {
     pub(crate) record: ResourceRecord,
     pub(crate) fields: Vec<FieldRecord>,
+    pub(crate) fields_truncated: bool,
 }
 
 /// One write to the mission. Each maps to one `resource.*` action.
@@ -152,8 +154,10 @@ pub(crate) fn fetch_detail(
             .map(|field| FieldRecord {
                 path: field.path,
                 value: field.value,
+                value_truncated: field.value_truncated,
             })
             .collect(),
+        fields_truncated: found.fields_truncated,
     })
 }
 
@@ -175,21 +179,45 @@ pub(crate) fn run_writes(
     Ok(())
 }
 
-/// The tree group a resource type belongs to. A type not listed here goes to `Variables`.
+/// The tree group a resource type belongs to. Unknown script types stay under Variables.
 pub(crate) fn group_for_type(type_name: &str) -> ResourceGroup {
     match type_name {
         "Spacecraft" => ResourceGroup::Spacecraft,
         "Formation" => ResourceGroup::Formations,
         "GroundStation" => ResourceGroup::GroundStation,
-        "ChemicalTank" | "Thruster" => ResourceGroup::Hardware,
+        "ChemicalTank" | "ChemicalThruster" | "Thruster" | "ElectricTank" | "ElectricThruster"
+        | "SolarPowerSystem" | "NuclearPowerSystem" | "Plate" | "Imager" | "FieldOfView"
+        | "Antenna" | "Receiver" | "Transmitter" | "Transponder" => ResourceGroup::Hardware,
         "ImpulsiveBurn" | "FiniteBurn" => ResourceGroup::Burns,
         "Propagator" | "ForceModel" => ResourceGroup::Propagators,
-        "DifferentialCorrector" | "Newton" => ResourceGroup::Solvers,
-        "ReportFile" | "OrbitView" | "XYPlot" | "GroundTrackPlot" | "EphemerisFile" => {
-            ResourceGroup::Output
-        }
+        "SolarSystem"
+        | "CelestialBody"
+        | "Barycenter"
+        | "LibrationPoint"
+        | "PlanetographicRegion" => ResourceGroup::SolarSystem,
+        "DifferentialCorrector"
+        | "Newton"
+        | "Yukon"
+        | "FminconOptimizer"
+        | "SNOPT"
+        | "VF13ad"
+        | "BatchEstimator"
+        | "ExtendedKalmanFilter"
+        | "Smoother"
+        | "Simulator" => ResourceGroup::Solvers,
+        "ReportFile"
+        | "OrbitView"
+        | "XYPlot"
+        | "GroundTrack"
+        | "GroundTrackPlot"
+        | "EphemerisFile"
+        | "OpenFramesInterface"
+        | "DynamicDataDisplay" => ResourceGroup::Output,
+        "FileInterface" | "TrackingFileSet" | "ThrustHistoryFile" | "ThrustSegment"
+        | "ErrorModel" | "EstimatedParameter" | "ProcessNoiseModel" | "AcceptFilter"
+        | "RejectFilter" => ResourceGroup::Interfaces,
         "CoordinateSystem" => ResourceGroup::CoordinateSystems,
-        "ContactLocator" | "EclipseLocator" => ResourceGroup::EventLocators,
+        "ContactLocator" | "EclipseLocator" | "IntrusionLocator" => ResourceGroup::EventLocators,
         "GmatFunction" | "MatlabFunction" => ResourceGroup::Functions,
         _ => ResourceGroup::Variables,
     }
@@ -201,13 +229,16 @@ pub(crate) fn addable_types() -> Vec<(ResourceGroup, Vec<String>)> {
         (ResourceGroup::Spacecraft, &["Spacecraft"]),
         (ResourceGroup::Formations, &["Formation"]),
         (ResourceGroup::GroundStation, &["GroundStation"]),
-        (ResourceGroup::Hardware, &["ChemicalTank", "Thruster"]),
+        (
+            ResourceGroup::Hardware,
+            &["ChemicalTank", "ChemicalThruster"],
+        ),
         (ResourceGroup::Burns, &["ImpulsiveBurn", "FiniteBurn"]),
         (ResourceGroup::Propagators, &["Propagator", "ForceModel"]),
-        (ResourceGroup::Solvers, &["DifferentialCorrector", "Newton"]),
+        (ResourceGroup::Solvers, &["DifferentialCorrector"]),
         (
             ResourceGroup::Output,
-            &["ReportFile", "OrbitView", "XYPlot", "GroundTrackPlot"],
+            &["ReportFile", "OrbitView", "XYPlot", "GroundTrack"],
         ),
         (ResourceGroup::Variables, &["Variable", "Array"]),
         (ResourceGroup::CoordinateSystems, &["CoordinateSystem"]),
@@ -259,17 +290,28 @@ pub(crate) fn unique_fields(fields: &[FieldRecord]) -> Vec<FieldRecord> {
     let mut unique: Vec<FieldRecord> = Vec::new();
     for field in fields {
         match unique.iter_mut().find(|known| known.path == field.path) {
-            Some(known) => known.value.clone_from(&field.value),
+            Some(known) => {
+                known.value.clone_from(&field.value);
+                known.value_truncated = field.value_truncated;
+            }
             None => unique.push(field.clone()),
         }
     }
     unique
 }
 
+pub(crate) fn cut_value_names(detail: &ResourceDetail) -> Vec<String> {
+    unique_fields(&detail.fields)
+        .into_iter()
+        .filter(|field| field.value_truncated)
+        .map(|field| field.path)
+        .collect()
+}
+
 /// Panel fields for a resource. Every value is text: the engine's field types are not known
 /// to the window yet, so no field gets a typed control. Included resources are all read only.
 pub(crate) fn field_specs(detail: &ResourceDetail) -> Vec<FieldSpec> {
-    let read_only = detail.record.include.is_some();
+    let read_only = detail.record.include.is_some() || detail.fields_truncated;
     unique_fields(&detail.fields)
         .into_iter()
         .map(|field| FieldSpec {
@@ -278,7 +320,7 @@ pub(crate) fn field_specs(detail: &ResourceDetail) -> Vec<FieldSpec> {
             value: field.value,
             allowed: Vec::new(),
             unit: None,
-            read_only,
+            read_only: read_only || field.value_truncated,
             default: None,
         })
         .collect()

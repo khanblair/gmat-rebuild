@@ -8,6 +8,7 @@ use app_core::engine_catalog::{DescribeSource, EngineCatalog};
 use engine_client::{DescribeError, DescribeReport, LaunchConfig};
 use engine_protocol::{ResourceField, ResourceTypeFrame};
 use ui::components::FieldKind;
+use ui::components::{Control, ResourceForm};
 
 use crate::resource_catalog::{
     CatalogState, addable_types_for, engine_field_specs, field_specs_for,
@@ -82,8 +83,10 @@ fn detail(include: Option<&str>, fields: &[(&str, &str)]) -> ResourceDetail {
             .map(|(path, value)| FieldRecord {
                 path: (*path).to_owned(),
                 value: (*value).to_owned(),
+                value_truncated: false,
             })
             .collect(),
+        fields_truncated: false,
     }
 }
 
@@ -167,6 +170,74 @@ fn add_menu_lists_the_catalog_types_grouped() {
 }
 
 #[test]
+fn add_menu_omits_math_parameters_and_noncreatable_parity_types() {
+    let mut report = spacecraft_report();
+    for name in [
+        "Abs",
+        "Sin",
+        "SMA",
+        "UTCGregorian",
+        "CelestialBody",
+        "FieldOfView",
+        "SolarSystem",
+    ] {
+        report.resource_types.push(ResourceTypeFrame {
+            name: name.to_owned(),
+            fields: Vec::new(),
+            fields_truncated: false,
+            skipped_fields: 0,
+        });
+    }
+    let catalog = EngineCatalog::new(
+        Some(config()),
+        Arc::new(FakeSource {
+            report,
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        }),
+    );
+    let state = CatalogState::from_answer(catalog.catalog());
+
+    let groups = addable_types_for(&state);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].1, ["Spacecraft"]);
+}
+
+#[test]
+fn propagator_uses_prop_setup_fields_and_is_offered_by_its_script_name() {
+    let mut report = spacecraft_report();
+    report.resource_types.push(ResourceTypeFrame {
+        name: "PropSetup".to_owned(),
+        fields: ["Type", "FM", "InitialStepSize", "Accuracy"]
+            .into_iter()
+            .map(|name| field(name, "Real", None))
+            .collect(),
+        fields_truncated: false,
+        skipped_fields: 0,
+    });
+    let catalog = EngineCatalog::new(
+        Some(config()),
+        Arc::new(FakeSource {
+            report,
+            calls: std::sync::atomic::AtomicUsize::new(0),
+        }),
+    );
+    let state = CatalogState::from_answer(catalog.catalog());
+    let mut propagator = detail(None, &[("InitialStepSize", "60")]);
+    propagator.record.type_name = "Propagator".to_owned();
+
+    let groups = addable_types_for(&state);
+    assert!(groups.iter().any(|(group, types)| {
+        *group == ui::components::ResourceGroup::Propagators
+            && types.len() == 1
+            && types[0] == "Propagator"
+    }));
+    let specs = field_specs_for(&state, &propagator);
+    let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+    assert_eq!(names, ["Type", "FM", "InitialStepSize", "Accuracy"]);
+    assert_eq!(specs[2].value, "60");
+}
+
+#[test]
 fn no_engine_keeps_the_built_in_add_menu_and_the_script_fields() {
     let state = CatalogState::from_answer(
         EngineCatalog::new(
@@ -218,4 +289,47 @@ fn without_a_catalog_a_repeated_field_is_listed_once_with_its_last_value() {
     assert_eq!(specs.len(), 1);
     assert_eq!(specs[0].name, "SMA");
     assert_eq!(specs[0].value, "7100");
+}
+
+#[test]
+fn a_cut_value_cannot_be_edited_or_written_from_either_panel_view() {
+    let full = "x".repeat(1025);
+    let mut detail = detail(None, &[("ArrayValue", &full[..1024])]);
+    detail.fields[0].value_truncated = true;
+    let engine = spacecraft_report().resource_types[0].fields.clone();
+    let specs = engine_field_specs(&engine, &detail);
+    let index = specs
+        .iter()
+        .position(|field| field.name == "ArrayValue")
+        .expect("cut field");
+    assert!(specs[index].read_only);
+    let mut form = ResourceForm::ready("Sat", "Spacecraft", specs);
+    assert_eq!(
+        form.field(index).expect("field").control(),
+        Control::ReadOnly
+    );
+    assert!(!form.set_value(index, "shorter"));
+    assert!(form.changes().is_empty());
+
+    let specs = crate::resource_ops::field_specs(&detail);
+    assert!(specs[0].read_only);
+    let mut form = ResourceForm::ready("Sat", "Spacecraft", specs);
+    assert!(!form.set_value(0, "shorter"));
+    assert!(form.changes().is_empty());
+}
+
+#[test]
+fn omitted_later_assignments_disable_all_panel_edits() {
+    let mut detail = detail(None, &[("SMA", "7000")]);
+    detail.fields_truncated = true;
+    assert!(
+        engine_field_specs(&spacecraft_report().resource_types[0].fields, &detail)
+            .iter()
+            .all(|field| field.read_only)
+    );
+    assert!(
+        crate::resource_ops::field_specs(&detail)
+            .iter()
+            .all(|field| field.read_only)
+    );
 }

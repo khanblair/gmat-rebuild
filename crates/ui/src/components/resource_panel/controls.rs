@@ -128,10 +128,15 @@ impl ResourcePanel {
             field.value().to_owned()
         };
         let id = ElementId::Name(format!("resource-field-{index}-value").into());
-        div()
+        let cut = self.is_cut(index);
+        let value = div()
             .id(id)
             .test_support()
-            .aria_label(format!("{} (read only): {shown}", field.label()))
+            .aria_label(if cut {
+                format!("{} (read only): {shown}. Cut value. Open the script editor for the whole value.", field.label())
+            } else {
+                format!("{} (read only): {shown}", field.label())
+            })
             .track_focus(&focus)
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
@@ -144,8 +149,21 @@ impl ResourcePanel {
             .border_color(theme.border)
             .text_size(px(TYPE_DENSE_SIZE))
             .text_color(theme.foreground)
-            .child(shown)
-            .into_any_element()
+            .child(shown);
+        if cut {
+            gpui_kit::component::v_flex()
+                .w_full()
+                .child(value)
+                .child(
+                    div()
+                        .text_size(px(TYPE_DENSE_SIZE))
+                        .text_color(theme.muted_foreground)
+                        .child("Cut value. Open the script editor for the whole value."),
+                )
+                .into_any_element()
+        } else {
+            value.into_any_element()
+        }
     }
 
     /// The input for a text field. It is made the first time the field's row is built.

@@ -460,6 +460,11 @@ impl MainWindow {
                 self.resource_book.form_epoch = load.epoch;
                 panel.update(cx, |panel, cx| {
                     panel.set_form(form, window, cx);
+                    panel.set_truncation(
+                        crate::resource_ops::cut_value_names(&detail),
+                        detail.fields_truncated,
+                        cx,
+                    );
                     panel.set_errors(&errors, cx);
                 });
             }

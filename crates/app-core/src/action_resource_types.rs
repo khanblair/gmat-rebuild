@@ -101,6 +101,8 @@ pub struct FieldEntry {
     pub path: String,
     /// The value as written, without the `=` and the `;`.
     pub value: String,
+    /// True when the value is only a prefix of the script's value.
+    pub value_truncated: bool,
     /// 1-based line of the assignment.
     pub line: usize,
 }
@@ -116,5 +118,7 @@ pub struct ResourceGetOutput {
     pub include: Option<String>,
     pub line: usize,
     pub fields: Vec<FieldEntry>,
+    /// True when assignments were omitted after the field limit.
+    pub fields_truncated: bool,
     pub truncated: bool,
 }

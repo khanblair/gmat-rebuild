@@ -198,6 +198,33 @@ fn cut_chars(text: &str, max: usize) -> (String, bool) {
     (text.chars().take(max).collect(), cut)
 }
 
+/// Refuses a value copied from a cut `resource.get` reply for the same field.
+fn set_field_guarded(
+    text: &str,
+    model: &Model,
+    name: &str,
+    path: &str,
+    value: &str,
+) -> Result<String, Refusal> {
+    let copied_cut_prefix = model
+        .fields_of(name)
+        .into_iter()
+        .rev()
+        .find(|field| field.path == path)
+        .is_some_and(|field| {
+            let current = text[field.eq + 1..field.semi].trim();
+            let (prefix, cut) = cut_chars(current, MAX_RESOURCE_VALUE_CHARS);
+            cut && value.trim() == prefix.trim()
+        });
+    if copied_cut_prefix {
+        return Err(Refusal(
+            "The value matches a cut resource.get reply. Read the full value in the script before replacing it."
+                .to_string(),
+        ));
+    }
+    set_field(text, model, name, path, value)
+}
+
 /// Runs `resource.list`.
 pub(crate) fn run_resource_list(
     workspace: &Path,
@@ -248,9 +275,11 @@ pub(crate) fn run_resource_get(
     };
     let mut fields = Vec::new();
     let mut truncated = false;
+    let mut fields_truncated = false;
     for field in model.fields_of(&args.name) {
         if fields.len() == MAX_RESOURCE_FIELDS {
             truncated = true;
+            fields_truncated = true;
             break;
         }
         let raw = text[field.eq + 1..field.semi].trim();
@@ -259,6 +288,7 @@ pub(crate) fn run_resource_get(
         fields.push(FieldEntry {
             path: field.path.clone(),
             value,
+            value_truncated: cut,
             line: field.line,
         });
     }
@@ -272,6 +302,7 @@ pub(crate) fn run_resource_get(
         include: found.include,
         line: found.line,
         fields,
+        fields_truncated,
         truncated,
     }))
 }
@@ -314,7 +345,7 @@ pub(crate) fn prepare_resource_write(
             &a.name,
             a.clone_from.as_deref(),
         ),
-        ParsedArgs::ResourceSet(a) => set_field(&text, &model, &a.name, &a.field, &a.value),
+        ParsedArgs::ResourceSet(a) => set_field_guarded(&text, &model, &a.name, &a.field, &a.value),
         ParsedArgs::ResourceRename(a) => rename_resource(&text, &model, &a.name, &a.new_name),
         ParsedArgs::ResourceRemove(a) => remove_resource(&text, &model, &a.name),
         _ => {
@@ -364,5 +395,100 @@ pub(crate) fn run_user_resource(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod cut_value_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn get_marks_a_value_longer_than_the_reply_limit() {
+        let path = std::env::temp_dir().join(format!(
+            "gmat-resource-cut-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&path).expect("workspace");
+        let path = std::fs::canonicalize(&path).expect("canonical workspace");
+        let value = "x".repeat(MAX_RESOURCE_VALUE_CHARS + 1);
+        std::fs::write(
+            path.join("m.script"),
+            format!("Create Spacecraft Sat;\nGMAT Sat.Custom = '{value}';\n"),
+        )
+        .expect("mission");
+        let output = run_resource_get(
+            &path,
+            &ResourceGetArgs {
+                path: "m.script".into(),
+                name: "Sat".into(),
+            },
+        )
+        .expect("resource get");
+        let ActionOutput::ResourceGet(found) = output else {
+            panic!("wrong output")
+        };
+        assert!(found.truncated);
+        assert!(!found.fields_truncated);
+        assert_eq!(found.fields.len(), 1);
+        assert!(found.fields[0].value_truncated);
+        assert_eq!(
+            found.fields[0].value.chars().count(),
+            MAX_RESOURCE_VALUE_CHARS
+        );
+        std::fs::remove_dir_all(path).expect("clean workspace");
+    }
+
+    #[test]
+    fn set_refuses_a_copied_cut_prefix_but_allows_a_different_value() {
+        use crate::action_resource_types::ResourceSetArgs;
+
+        let path = std::env::temp_dir().join(format!(
+            "gmat-resource-set-cut-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&path).expect("workspace");
+        let path = std::fs::canonicalize(&path).expect("canonical workspace");
+        let value = "x".repeat(MAX_RESOURCE_VALUE_CHARS + 1);
+        std::fs::write(
+            path.join("m.script"),
+            format!("Create Spacecraft Sat;\nGMAT Sat.Custom = '{value}';\n"),
+        )
+        .expect("mission");
+        let ActionOutput::ResourceGet(found) = run_resource_get(
+            &path,
+            &ResourceGetArgs {
+                path: "m.script".into(),
+                name: "Sat".into(),
+            },
+        )
+        .expect("resource get") else {
+            panic!("wrong output")
+        };
+        let mut args = ResourceSetArgs {
+            path: "m.script".into(),
+            name: "Sat".into(),
+            field: "Custom".into(),
+            value: found.fields[0].value.clone(),
+        };
+        let refused = prepare_resource_write(&path, ParsedArgs::ResourceSet(args))
+            .expect_err("cut prefix must be refused");
+        assert!(
+            matches!(refused, ActionError::InvalidArguments { message, .. } if message.contains("cut resource.get reply"))
+        );
+        args = ResourceSetArgs {
+            path: "m.script".into(),
+            name: "Sat".into(),
+            field: "Custom".into(),
+            value: "1".into(),
+        };
+        let planned = prepare_resource_write(&path, ParsedArgs::ResourceSet(args))
+            .expect("different value is allowed");
+        assert!(planned.after_text.contains("GMAT Sat.Custom = 1;"));
+        std::fs::remove_dir_all(path).expect("clean workspace");
     }
 }

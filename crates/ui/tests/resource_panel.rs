@@ -105,6 +105,24 @@ fn read_only_value_is_a_tab_stop(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn cut_value_is_read_only_and_apply_has_no_changes(cx: &mut TestAppContext) {
+    let mut cut = spec("ArrayValue", FieldKind::Array, &"x".repeat(1024));
+    cut.read_only = true;
+    let (panel, cx) = open_panel(cx, ResourceForm::ready("Sat", "Spacecraft", vec![cut]));
+    cx.update(|_, app| {
+        panel.update(app, |panel, cx| {
+            panel.set_truncation(["ArrayValue".to_owned()], false, cx);
+        });
+    });
+    settle(cx);
+    let value = focus_of(cx, &panel, |p, _| p.option_focus(0, None).cloned());
+    assert!(tab_reaches(cx, &value));
+    cx.update(|_, app| panel.update(app, |p, cx| p.set_field_text(0, "short", cx)));
+    let changes = with_panel(cx, &panel, |p, _| p.form().changes());
+    assert!(changes.is_empty());
+}
+
+#[gpui_kit::test]
 fn choice_buttons_are_tab_stops_and_enter_picks_a_value(cx: &mut TestAppContext) {
     let (panel, cx) = open_panel(cx, sample_form());
     let second = focus_of(cx, &panel, |p, _| p.option_focus(1, Some(1)).cloned());

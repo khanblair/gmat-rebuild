@@ -1,7 +1,11 @@
 //! Property page for one GMAT resource: a search box, a virtualized field list and Apply,
 //! Revert and Show script. The page is built from the engine's field list.
 
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    rc::Rc,
+};
 
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
@@ -20,8 +24,8 @@ use gpui_kit::{
 
 use crate::{
     components::{
-        field_row::{FieldRowProps, GROUP_ROW_PX, field_row, field_row_height, group_header},
-        resource_form_model::{Control, FieldChange, FormField, FormRow, FormStatus, ResourceForm},
+        field_row::{FieldRowProps, field_row, group_header},
+        resource_form_model::{Control, FieldChange, FormRow, FormStatus, ResourceForm},
     },
     tokens::{
         CONTROL_HEIGHT, SPACE_1, SPACE_2, SPACE_3, SPACE_4, TYPE_BODY_SIZE, TYPE_DENSE_SIZE,
@@ -31,6 +35,7 @@ use crate::{
 
 mod controls;
 mod sections;
+mod truncation;
 
 /// Slot used in the option focus map for a read-only value. Choice buttons use their option index.
 const READ_ONLY_SLOT: usize = usize::MAX;
@@ -68,6 +73,8 @@ pub struct ResourcePanel {
     script_focus: FocusHandle,
     scroll: VirtualListScrollHandle,
     built_rows: usize,
+    cut_values: HashSet<String>,
+    fields_truncated: bool,
 }
 
 impl EventEmitter<ResourcePanelEvent> for ResourcePanel {}
@@ -89,6 +96,8 @@ impl ResourcePanel {
             script_focus: cx.focus_handle().tab_stop(true),
             scroll: VirtualListScrollHandle::new(),
             built_rows: 0,
+            cut_values: HashSet::new(),
+            fields_truncated: false,
         }
     }
 
@@ -103,6 +112,8 @@ impl ResourcePanel {
         self.form = form;
         self.inputs.clear();
         self.option_focus.clear();
+        self.cut_values.clear();
+        self.fields_truncated = false;
         self.search
             .update(cx, |input, cx| input.set_value("", window, cx));
         cx.notify();
@@ -224,16 +235,6 @@ impl ResourcePanel {
         if matches!(event, InputEvent::Change) {
             let text = input.read(cx).value().to_string();
             self.set_field_text(index, &text, cx);
-        }
-    }
-
-    /// Height of one row. Group headings and field rows differ, and an engine message adds lines.
-    fn row_height(&self, row: FormRow) -> f32 {
-        match row {
-            FormRow::Group(_) | FormRow::Section(_) => GROUP_ROW_PX,
-            FormRow::Field(index) => {
-                field_row_height(self.form.field(index).and_then(FormField::error))
-            }
         }
     }
 
@@ -365,16 +366,6 @@ impl ResourcePanel {
             .text_size(px(TYPE_DENSE_SIZE))
     }
 
-    fn render_message(&self, text: String, theme: &Theme) -> impl IntoElement + use<> {
-        div()
-            .w_full()
-            .p(px(SPACE_4))
-            .whitespace_normal()
-            .text_size(px(TYPE_BODY_SIZE))
-            .text_color(theme.muted_foreground)
-            .child(text)
-    }
-
     fn render_list(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let rows = self.form.rows();
         if rows.is_empty() {
@@ -422,6 +413,7 @@ impl ResourcePanel {
             .gap(px(SPACE_1))
             .p(px(SPACE_2))
             .child(search)
+            .children(self.fields_truncated.then(|| self.fields_limit_note(theme)))
             .child(list)
             .into_any_element()
     }
