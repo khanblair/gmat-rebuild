@@ -192,6 +192,31 @@ fn move_refuses_crossing_an_else_marker() {
     assert!(move_command(MISSION, &script, 7, Some(8)).is_err());
 }
 
+/// A `Report` inside a `For` that sits in the body of an `If`, and a `Report` in its `Else`.
+const NESTED: &str = "Create Spacecraft Sat;\nBeginMissionSequence;\nIf Sat.X > 1;\n   For i = 1:1:2;\n      Report r Sat.X;\n   EndFor;\nElse;\n   Report r 0;\nEndIf;\n";
+
+#[test]
+fn move_refuses_a_nested_command_across_an_else_either_way() {
+    let script = parse(NESTED);
+    // From the body of the If, through the For, to the Else branch.
+    assert!(move_command(NESTED, &script, 5, Some(7)).is_err());
+    // From the Else branch to a place inside the For in the body of the If.
+    assert!(move_command(NESTED, &script, 8, Some(5)).is_err());
+}
+
+#[test]
+fn move_out_of_a_for_still_works() {
+    let script = parse(NESTED);
+    // Out of the For, still inside the If body (after the For, before the Else).
+    let inside = move_command(NESTED, &script, 5, Some(4)).expect("move inside the If body");
+    assert!(inside.contains("EndFor;\n   Report r Sat.X;\nElse;"));
+    // Out of the For and the If, to after the EndIf.
+    let outside = move_command(NESTED, &script, 5, Some(3)).expect("move after the EndIf");
+    assert!(outside.contains("EndIf;\nReport r Sat.X;\n"));
+    // Out of the Else branch to the top of the sequence.
+    assert!(move_command(NESTED, &script, 8, None).is_ok());
+}
+
 #[test]
 fn insert_and_move_after_a_block_use_its_end() {
     let script = parse(MISSION);

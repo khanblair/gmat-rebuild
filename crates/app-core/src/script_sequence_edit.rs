@@ -264,12 +264,28 @@ fn whole_lines(text: &str, script: &Script, cmd: &Command) -> Result<(usize, usi
     Ok((start, end))
 }
 
-fn sibling_markers(cmds: &[Command], line: usize) -> Option<&[Command]> {
-    if cmds.iter().any(|cmd| cmd.line == line) {
-        return Some(cmds);
+/// The branch of an `If` that byte offset `at` sits in: the number of its `Else` and
+/// `ElseIf` markers that start before `at`.
+fn branch_index(cmd: &Command, script: &Script, at: usize) -> usize {
+    let is_passed_marker =
+        |child: &&Command| child.class == Class::Else && script.statements[child.stmt].start < at;
+    cmd.children.iter().filter(is_passed_marker).count()
+}
+
+/// The `If` blocks that hold byte offset `at`, outermost first. Each pair is the statement
+/// index of the `If` and the branch that `at` sits in: 0 for the body before its first
+/// `Else` or `ElseIf`, 1 after the first, and so on. Blocks that do not hold `at` are left out.
+fn branches_at(cmds: &[Command], script: &Script, at: usize) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    for cmd in cmds {
+        let open = script.statements[cmd.stmt].start;
+        let close = script.statements[cmd.end_stmt].start;
+        if cmd.class == Class::Open(Block::If) && open < at && at <= close {
+            found.push((cmd.stmt, branch_index(cmd, script, at)));
+        }
+        found.extend(branches_at(&cmd.children, script, at));
     }
-    cmds.iter()
-        .find_map(|cmd| sibling_markers(&cmd.children, line))
+    found
 }
 
 /// Replaces the text of one command with `new_text`. The new text must be one command of
@@ -359,12 +375,13 @@ pub(crate) fn move_command(
             cmd.kind
         ));
     }
-    let crossed = sibling_markers(&cmds, line).is_some_and(|siblings| {
-        siblings.iter().any(|marker| {
-            let at = script.statements[marker.stmt].start;
-            marker.class == Class::Else
-                && ((start < at && place.at > at) || (place.at <= at && start > at))
-        })
+    // Refuse when the source and the destination sit in different branches of one
+    // enclosing `If`, at any depth. A move out of every branch is allowed.
+    let from = branches_at(&cmds, script, script.statements[cmd.stmt].start);
+    let to = branches_at(&cmds, script, place.at);
+    let crossed = from.iter().any(|(block, branch)| {
+        to.iter()
+            .any(|(other, target)| other == block && target != branch)
     });
     if crossed {
         return refuse("a command cannot move across Else or ElseIf; edit the script directly");
