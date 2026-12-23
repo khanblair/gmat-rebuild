@@ -1,5 +1,5 @@
 //! Collapsed "Thinking" row for the reasoning a model streams. The text is plain: it is
-//! escaped and wrapped like agent text, and it is never parsed as markup or instructions.
+//! escaped like agent text, and it is never parsed as markup or instructions.
 
 use gpui_kit::{
     Context, EventEmitter, FocusHandle, IntoElement, ParentElement, Render, Styled, Window,
@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::agent_panel_rows::escape_and_wrap,
+    components::safe_text::escape_layout_text,
     tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE},
 };
 
@@ -47,7 +47,6 @@ pub enum ThinkingRowEvent {
 /// One collapsed or expanded reasoning row.
 pub struct ThinkingRow {
     text: String,
-    wrapped_lines: Vec<String>,
     expanded: bool,
     focus: FocusHandle,
 }
@@ -56,10 +55,8 @@ impl EventEmitter<ThinkingRowEvent> for ThinkingRow {}
 
 impl ThinkingRow {
     pub fn new(text: String, cx: &mut Context<Self>) -> Self {
-        let wrapped_lines = escape_and_wrap(&text).1;
         Self {
             text,
-            wrapped_lines,
             expanded: false,
             focus: cx.focus_handle().tab_stop(true),
         }
@@ -80,7 +77,6 @@ impl ThinkingRow {
     /// Adds streamed reasoning text and redraws the row.
     pub fn append(&mut self, delta: &str, cx: &mut Context<Self>) {
         push_thinking_text(&mut self.text, delta);
-        self.wrapped_lines = escape_and_wrap(&self.text).1;
         cx.notify();
     }
 
@@ -98,11 +94,11 @@ impl ThinkingRow {
             .pl(px(SPACE_2))
             .text_size(px(TYPE_DENSE_SIZE))
             .text_color(theme.muted_foreground);
-        for line in &self.wrapped_lines {
-            body = body.child(div().w_full().min_w_0().child(line.clone()));
-        }
-        if self.wrapped_lines.is_empty() {
+        if self.text.is_empty() {
             body = body.child(div().child("No reasoning text."));
+        } else {
+            let shown = escape_layout_text(&self.text).text;
+            body = body.child(div().w_full().min_w_0().whitespace_normal().child(shown));
         }
         body
     }

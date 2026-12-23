@@ -87,8 +87,7 @@ pub use agent_model::{
 };
 pub use agent_panel::AgentPanel;
 pub use agent_panel_rows::{
-    AGENT_CLOSE_DOCKED_TOOLTIP, AGENT_CLOSE_OVERLAY_TOOLTIP, AGENT_TEXT_WRAP_COLS,
-    AgentConversationRow, AgentEntryView,
+    AGENT_CLOSE_DOCKED_TOOLTIP, AGENT_CLOSE_OVERLAY_TOOLTIP, AgentConversationRow, AgentEntryView,
 };
 pub use approval_card::ApprovalCard;
 pub use command_form_model::{CommandField, CommandForm, CommandLayout};
@@ -165,8 +164,8 @@ pub use run_toolbar::{
     render_run_status,
 };
 pub use safe_text::{
-    EscapedText, MAX_DIFF_BYTES, MAX_DIFF_LINE_BYTES, MAX_FIELD_BYTES, escape_str,
-    escape_visible_text, is_control_or_direction_char, wrap_text_columns,
+    EscapedText, MAX_DIFF_BYTES, MAX_DIFF_LINE_BYTES, MAX_FIELD_BYTES, escape_layout_text,
+    escape_str, escape_visible_text, is_control_or_direction_char, layout_rows, wrap_text_columns,
 };
 pub use script_editor::{
     ScriptBarControl, ScriptCommand, ScriptEditor, ScriptEditorEvent, command_for_key,

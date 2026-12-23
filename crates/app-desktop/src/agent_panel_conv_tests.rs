@@ -93,6 +93,26 @@ fn streaming_text_appends_to_single_message_and_escapes_untrusted_chars(cx: &mut
 }
 
 #[gpui_kit::test]
+fn streamed_carriage_return_then_line_feed_is_one_line_break(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+    let panel = cx.update(|_, cx| shell.read(cx).agent_panel().clone());
+
+    cx.update(|_, cx| {
+        panel.update(cx, |this, cx| {
+            this.append_agent_text("a\r", cx);
+            this.append_agent_text("\nb", cx);
+        });
+    });
+    settle(cx);
+
+    cx.update(|window, cx| {
+        assert_eq!(panel.read(cx).row_count(), 1);
+        let msg = window.find("agent-msg-agent-stream-1");
+        assert_eq!(msg.label().expect("streamed msg label"), "Agent: a\nb");
+    });
+}
+
+#[gpui_kit::test]
 fn approval_card_inside_conversation_emits_decision(cx: &mut TestAppContext) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
     let (events, _sub) = subscribe_events(&shell, cx);

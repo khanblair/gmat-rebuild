@@ -281,10 +281,38 @@ fn messages_escape_control_and_direction_characters(cx: &mut TestAppContext) {
 
         let row_el = window.find("message-row-1");
         let row = row_el.label().expect("row label");
-        assert!(row.contains("Bad\\u{202E}\\u{200F}\\n\\t\\u{001B}[31mtext"));
+        assert!(row.contains("Bad\\u{202E}\\u{200F}\n    \\u{001B}[31mtext"));
         assert!(row.contains("control characters escaped"));
         assert!(!row.contains('\u{202E}'));
         assert!(!row.contains('\x1b'));
+    });
+}
+
+#[gpui_kit::test]
+fn message_ending_in_line_feed_shows_no_escape_notice(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+    let runs = vec![MessageRun {
+        id: "r1".to_owned(),
+        mission_name: "Done.script".to_owned(),
+        started_at: "2026-12-22T12:00:00Z".to_owned(),
+        messages: vec![EngineMessage {
+            level: MessageLevel::Info,
+            text: "Mission completed\n".to_owned(),
+            line: None,
+        }],
+    }];
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.set_messages_state(MessageListState::Filled(runs), cx);
+        });
+    });
+    settle(cx);
+
+    cx.update(|window, _| {
+        assert!(window.try_find("messages-escaped-notice").is_none());
+        let row_el = window.find("message-row-1");
+        let row = row_el.label().expect("row label");
+        assert_eq!(row, "Info: Mission completed\n");
     });
 }
 

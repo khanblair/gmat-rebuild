@@ -14,7 +14,7 @@ use crate::{
         message_list::MessageList,
         message_model::{MessageCounts, MessageFilter, MessageLevel, MessageListRow},
         panel_placeholder,
-        safe_text::wrap_text_columns,
+        safe_text::layout_rows,
     },
     tokens::{
         ICON_SMALL, MIN_TARGET_SIZE, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_LINE,
@@ -274,7 +274,7 @@ pub(crate) fn render_message_row_content(
     else {
         return h_flex().into_any_element();
     };
-    let wrapped = wrap_text_columns(text, wrap_cols);
+    let wrapped = layout_rows(text, wrap_cols);
     let text_col = v_flex()
         .flex_1()
         .min_w_0()

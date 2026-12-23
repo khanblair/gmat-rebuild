@@ -257,6 +257,12 @@ impl ScriptEditor {
         self.editor.read(cx).presentation().is_readonly()
     }
 
+    /// Window-pixel bounds of the text area. Tests use it to check the editor's height.
+    #[doc(hidden)]
+    pub fn text_area_bounds(&self, cx: &gpui_kit::App) -> gpui_kit::Bounds<gpui_kit::Pixels> {
+        self.editor.read(cx).input_bounds()
+    }
+
     /// Focus handle for a toolbar command, for keyboard tests and focus order.
     pub fn command_focus(&self, command: ScriptCommand) -> Option<&FocusHandle> {
         self.command_focus
@@ -371,7 +377,11 @@ impl Render for ScriptEditor {
                 .w_full()
                 // The Editor element resets the text widget's read-only flag to its own
                 // builder value on every render, so the flag must be passed here.
-                .child(Editor::new(&self.editor).readonly(self.is_read_only())),
+                .child(
+                    Editor::new(&self.editor)
+                        .readonly(self.is_read_only())
+                        .size_full(),
+                ),
         );
         column.child(rows::render_status(self, cx)).px(px(SPACE_2))
     }

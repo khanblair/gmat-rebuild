@@ -26,12 +26,13 @@ use crate::{
         agent_panel_question::{fill_question_cards, question_cards_in},
         agent_panel_rows::{
             AgentConversationRow, AgentEntryView, AgentHeaderProps, CloseCallback,
-            agent_close_tooltip, escape_and_wrap, render_agent_header, render_composer_frame,
+            agent_close_tooltip, render_agent_header, render_composer_frame,
             render_conversation_row, render_empty_state, render_turn_state_bar,
         },
         mode_menu::ModeMenu,
         permission_rule_list::PermissionRuleRow,
         question_card::QuestionCard,
+        safe_text::escape_layout_text,
         session_allowance_model::SessionAllowanceRow,
         thinking_effort::ThinkingEffort,
         thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
@@ -293,17 +294,9 @@ impl AgentPanel {
 
     /// Appends streaming text to the trailing agent text message, or starts a new one.
     pub fn append_agent_text(&mut self, delta: &str, cx: &mut Context<Self>) {
-        if let Some(AgentConversationRow::AgentText {
-            raw,
-            escaped,
-            wrapped_lines,
-            ..
-        }) = self.rows.last_mut()
-        {
+        if let Some(AgentConversationRow::AgentText { raw, escaped, .. }) = self.rows.last_mut() {
             raw.push_str(delta);
-            let (new_escaped, new_wrapped) = escape_and_wrap(raw);
-            *escaped = new_escaped;
-            *wrapped_lines = new_wrapped;
+            *escaped = escape_layout_text(raw);
             let last = self.rows.len() - 1;
             self.scroller_state.update(cx, |s, cx| {
                 s.remeasure_items(last..last + 1, cx);
@@ -314,12 +307,10 @@ impl AgentPanel {
 
         let id = format!("agent-stream-{}", self.next_message_id);
         self.next_message_id += 1;
-        let (escaped, wrapped_lines) = escape_and_wrap(delta);
         self.rows.push(AgentConversationRow::AgentText {
             id,
             raw: delta.to_owned(),
-            escaped,
-            wrapped_lines,
+            escaped: escape_layout_text(delta),
         });
         self.scroller_state.update(cx, |s, cx| {
             s.append(1, cx);

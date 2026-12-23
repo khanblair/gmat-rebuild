@@ -3,7 +3,7 @@
 use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
 use crate::{
-    components::safe_text::{escape_visible_text, wrap_text_columns},
+    components::safe_text::{escape_layout_text, escape_visible_text, layout_rows},
     tokens::{SPACE_2, TYPE_DENSE_LINE},
 };
 
@@ -269,13 +269,10 @@ pub struct FlattenedMessages {
     pub had_escaped: bool,
 }
 
-/// Counts how many visual lines `escaped_text` takes at `max_cols`.
+/// Counts how many visual lines `escaped_text` takes at `max_cols`, using the same rows
+/// that the message row draws.
 pub fn wrapped_line_count(escaped_text: &str, max_cols: usize) -> usize {
-    let limit = max_cols.max(2);
-    if escaped_text.is_empty() || (escaped_text.is_ascii() && escaped_text.len() <= limit) {
-        return 1;
-    }
-    wrap_text_columns(escaped_text, limit).len()
+    layout_rows(escaped_text, max_cols).len()
 }
 
 /// Returns references to `runs` sorted newest first by `started_at`.
@@ -327,7 +324,7 @@ pub fn flatten_message_rows(
         });
 
         for msg in matching {
-            let escaped = escape_visible_text(&msg.text);
+            let escaped = escape_layout_text(&msg.text);
             let line_count = wrapped_line_count(&escaped.text, wrap_cols);
             result.had_escaped |= escaped.had_escaped;
             result.rows.push(MessageListRow::Message {
@@ -472,7 +469,7 @@ mod tests {
         assert!(matches!(
             &flat.rows[1],
             MessageListRow::Message { text, had_escaped: true, .. }
-                if text == "line1\\nline2\\t\\u{001B}[31mred\\u{200F}"
+                if text == "line1\nline2    \\u{001B}[31mred\\u{200F}"
         ));
     }
 

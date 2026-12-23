@@ -76,6 +76,80 @@ pub fn escape_str(input: &str) -> String {
     escape_visible_text(input).text
 }
 
+/// Escapes text that is drawn with its line breaks kept. CRLF becomes LF, LF is kept and
+/// a tab becomes four spaces; none of those sets `had_escaped`. A lone CR and every other
+/// control or direction character are escaped as `escape_visible_text` escapes them.
+pub fn escape_layout_text(input: &str) -> EscapedText {
+    let mut text = String::with_capacity(input.len());
+    let mut had_escaped = false;
+    let mut chars = input.chars().peekable();
+
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' => text.push('\n'),
+            '\t' => text.push_str("    "),
+            '\r' => {
+                text.push_str("\\r");
+                had_escaped = true;
+            }
+            other if is_control_or_direction_char(other) => {
+                use std::fmt::Write as _;
+                let _ = write!(text, "\\u{{{:04X}}}", other as u32);
+                had_escaped = true;
+            }
+            normal => text.push(normal),
+        }
+    }
+
+    EscapedText { text, had_escaped }
+}
+
+/// Splits `text` into drawn rows of at most `max_cols` display columns. Each line feed
+/// starts a row. A row breaks after a space when the next word does not fit, and the
+/// space stays at the end of its row, and a space that ends a row may pass the limit
+/// because it is not drawn. A word longer than a row breaks inside the word.
+/// Trailing line feeds are dropped, and empty input gives one empty row. The rows joined
+/// equal `text` without its line feeds.
+pub fn layout_rows(text: &str, max_cols: usize) -> Vec<String> {
+    let limit = max_cols.max(2);
+    let mut rows = Vec::new();
+    for line in text.trim_end_matches('\n').split('\n') {
+        layout_line(line, limit, &mut rows);
+    }
+    rows
+}
+
+fn layout_line(line: &str, limit: usize, rows: &mut Vec<String>) {
+    let mut current = String::new();
+    let mut cols = 0usize;
+    // Byte end and column count just after the last space in `current`.
+    let mut after_space: Option<(usize, usize)> = None;
+
+    for ch in line.chars() {
+        let width = char_display_cols(ch);
+        if ch != ' ' && cols > 0 && cols + width > limit {
+            match after_space.take() {
+                Some((byte_end, space_cols)) => {
+                    let rest = current.split_off(byte_end);
+                    rows.push(std::mem::replace(&mut current, rest));
+                    cols -= space_cols;
+                }
+                None => {
+                    rows.push(std::mem::take(&mut current));
+                    cols = 0;
+                }
+            }
+        }
+        current.push(ch);
+        cols += width;
+        if ch == ' ' {
+            after_space = Some((current.len(), cols));
+        }
+    }
+    rows.push(current);
+}
+
 fn char_display_cols(ch: char) -> usize {
     if ch.is_ascii() { 1 } else { 2 }
 }
@@ -194,5 +268,53 @@ mod tests {
         let wrapped_wide = wrap_text_columns(wide, 6);
         assert_eq!(wrapped_wide.concat(), wide);
         assert!(wrapped_wide.iter().all(|chunk| chunk.chars().count() <= 3));
+    }
+
+    #[test]
+    fn escape_layout_text_keeps_line_feeds_and_turns_tabs_into_spaces() {
+        let escaped = escape_layout_text("a\r\nb\tc");
+        assert_eq!(escaped.text, "a\nb    c");
+        assert!(!escaped.had_escaped);
+    }
+
+    #[test]
+    fn escape_layout_text_still_escapes_lone_cr_and_direction_characters() {
+        let lone_cr = escape_layout_text("a\rb");
+        assert_eq!(lone_cr.text, "a\\rb");
+        assert!(lone_cr.had_escaped);
+
+        let bidi = escape_layout_text("x\u{202E}y");
+        assert_eq!(bidi.text, "x\\u{202E}y");
+        assert!(bidi.had_escaped);
+    }
+
+    #[test]
+    fn layout_rows_breaks_at_spaces_and_keeps_every_character() {
+        assert_eq!(
+            layout_rows("alpha beta gamma", 11),
+            vec!["alpha beta ".to_owned(), "gamma".to_owned()]
+        );
+
+        let text = "one two\nthree\u{00E9}four five six seven";
+        let rows = layout_rows(text, 8);
+        assert_eq!(rows.concat(), text.replace('\n', ""));
+        assert!(
+            rows.iter()
+                .all(|row| row.trim_end_matches(' ').chars().count() <= 8)
+        );
+    }
+
+    #[test]
+    fn layout_rows_breaks_long_words_and_drops_trailing_newlines() {
+        assert_eq!(
+            layout_rows("abcdefgh", 3),
+            vec!["abc".to_owned(), "def".to_owned(), "gh".to_owned()]
+        );
+        assert_eq!(layout_rows("done\n\n", 20), vec!["done".to_owned()]);
+        assert_eq!(layout_rows("", 20), vec![String::new()]);
+        assert_eq!(
+            layout_rows("a\n\nb", 20),
+            vec!["a".to_owned(), String::new(), "b".to_owned()]
+        );
     }
 }

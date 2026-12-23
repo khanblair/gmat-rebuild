@@ -26,7 +26,7 @@ use crate::{
         plan_card::PlanCard,
         question_card::QuestionCard,
         question_model::QuestionRequest,
-        safe_text::{EscapedText, escape_visible_text, wrap_text_columns},
+        safe_text::{EscapedText, escape_layout_text},
         thinking_menu::ThinkingMenu,
         thinking_row::ThinkingRow,
         tool_call_row::ToolCallRow,
@@ -36,9 +36,6 @@ use crate::{
         TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
     },
 };
-
-/// Wrap limit for conversation text so unbroken strings fit inside the narrowest 320 px panel.
-pub const AGENT_TEXT_WRAP_COLS: usize = 28;
 
 /// Header close button tooltip when the panel is shown as a compact overlay.
 pub const AGENT_CLOSE_OVERLAY_TOOLTIP: &str = "Close agent overlay (Esc)";
@@ -171,13 +168,11 @@ pub enum AgentConversationRow {
     UserMessage {
         id: String,
         escaped: EscapedText,
-        wrapped_lines: Vec<String>,
     },
     AgentText {
         id: String,
         raw: String,
         escaped: EscapedText,
-        wrapped_lines: Vec<String>,
     },
     /// Streamed reasoning. The row toggles its own text.
     Thinking(Entity<ThinkingRow>),
@@ -193,48 +188,29 @@ pub enum AgentConversationRow {
     EndLine {
         kind: TurnEnd,
         detail: Option<EscapedText>,
-        wrapped_detail: Vec<String>,
     },
 }
 
 pub(crate) fn prepare_end_line(kind: TurnEnd, detail: Option<String>) -> AgentConversationRow {
-    let (escaped_detail, wrapped_detail) = match detail {
-        Some(raw) => {
-            let (e, w) = escape_and_wrap(&raw);
-            (Some(e), w)
-        }
-        None => (None, Vec::new()),
-    };
     AgentConversationRow::EndLine {
         kind,
-        detail: escaped_detail,
-        wrapped_detail,
+        detail: detail.map(|raw| escape_layout_text(&raw)),
     }
 }
 
 pub(crate) fn prepare_user_message(id: String, text: String) -> AgentConversationRow {
-    let (escaped, wrapped_lines) = escape_and_wrap(&text);
     AgentConversationRow::UserMessage {
         id,
-        escaped,
-        wrapped_lines,
+        escaped: escape_layout_text(&text),
     }
 }
 
 pub(crate) fn prepare_agent_text(id: String, text: String) -> AgentConversationRow {
-    let (escaped, wrapped_lines) = escape_and_wrap(&text);
     AgentConversationRow::AgentText {
         id,
+        escaped: escape_layout_text(&text),
         raw: text,
-        escaped,
-        wrapped_lines,
     }
-}
-
-pub(crate) fn escape_and_wrap(raw: &str) -> (EscapedText, Vec<String>) {
-    let escaped = escape_visible_text(raw);
-    let wrapped = wrap_text_columns(&escaped.text, AGENT_TEXT_WRAP_COLS);
-    (escaped, wrapped)
 }
 
 pub(crate) fn render_empty_state(cx: &App) -> impl IntoElement {
@@ -306,26 +282,22 @@ fn render_escaped_notice(theme: &Theme) -> impl IntoElement {
         )
 }
 
-fn render_wrapped_lines(lines: &[String], theme: &Theme) -> impl IntoElement {
-    v_flex()
+/// Draws chat text as one element. GPUI keeps its line feeds and wraps it at words to the
+/// panel width.
+fn render_chat_text(text: &str, theme: &Theme) -> impl IntoElement + use<> {
+    div()
         .w_full()
         .min_w_0()
-        .children(lines.iter().map(|chunk| {
-            div()
-                .w_full()
-                .min_w_0()
-                .whitespace_normal()
-                .line_height(px(TYPE_DENSE_LINE))
-                .text_size(px(TYPE_DENSE_SIZE))
-                .text_color(theme.foreground)
-                .child(chunk.clone())
-        }))
+        .whitespace_normal()
+        .line_height(px(TYPE_DENSE_LINE))
+        .text_size(px(TYPE_DENSE_SIZE))
+        .text_color(theme.foreground)
+        .child(text.to_owned())
 }
 
 pub(crate) fn render_user_message_row(
     id: &str,
     escaped: &EscapedText,
-    wrapped_lines: &[String],
     theme: &Theme,
 ) -> impl IntoElement {
     let mut box_el = v_flex()
@@ -352,13 +324,12 @@ pub(crate) fn render_user_message_row(
     if escaped.had_escaped {
         box_el = box_el.child(render_escaped_notice(theme));
     }
-    box_el.child(render_wrapped_lines(wrapped_lines, theme))
+    box_el.child(render_chat_text(&escaped.text, theme))
 }
 
 pub(crate) fn render_agent_text_row(
     id: &str,
     escaped: &EscapedText,
-    wrapped_lines: &[String],
     theme: &Theme,
 ) -> impl IntoElement {
     let mut box_el = v_flex()
@@ -385,14 +356,13 @@ pub(crate) fn render_agent_text_row(
     if escaped.had_escaped {
         box_el = box_el.child(render_escaped_notice(theme));
     }
-    box_el.child(render_wrapped_lines(wrapped_lines, theme))
+    box_el.child(render_chat_text(&escaped.text, theme))
 }
 
 pub(crate) fn render_end_line_row(
     ix: usize,
     kind: TurnEnd,
     detail: Option<&EscapedText>,
-    wrapped_detail: &[String],
     theme: &Theme,
 ) -> impl IntoElement {
     let color = kind.color(theme);
@@ -438,8 +408,8 @@ pub(crate) fn render_end_line_row(
     if had_escaped {
         row = row.child(render_escaped_notice(theme));
     }
-    if !wrapped_detail.is_empty() {
-        row = row.child(render_wrapped_lines(wrapped_detail, theme));
+    if let Some(detail) = detail {
+        row = row.child(render_chat_text(&detail.text, theme));
     }
     row
 }
@@ -453,17 +423,12 @@ pub(crate) fn render_conversation_row(
         return div().into_any_element();
     };
     let inner = match row {
-        AgentConversationRow::UserMessage {
-            id,
-            escaped,
-            wrapped_lines,
-        } => render_user_message_row(id, escaped, wrapped_lines, theme).into_any_element(),
-        AgentConversationRow::AgentText {
-            id,
-            escaped,
-            wrapped_lines,
-            ..
-        } => render_agent_text_row(id, escaped, wrapped_lines, theme).into_any_element(),
+        AgentConversationRow::UserMessage { id, escaped } => {
+            render_user_message_row(id, escaped, theme).into_any_element()
+        }
+        AgentConversationRow::AgentText { id, escaped, .. } => {
+            render_agent_text_row(id, escaped, theme).into_any_element()
+        }
         AgentConversationRow::Thinking(entity) => entity.clone().into_any_element(),
         AgentConversationRow::ToolCall(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Approval(entity) => entity.clone().into_any_element(),
@@ -472,12 +437,9 @@ pub(crate) fn render_conversation_row(
             card: Some(entity), ..
         } => entity.clone().into_any_element(),
         AgentConversationRow::Question { card: None, .. } => div().into_any_element(),
-        AgentConversationRow::EndLine {
-            kind,
-            detail,
-            wrapped_detail,
-        } => render_end_line_row(ix, *kind, detail.as_ref(), wrapped_detail, theme)
-            .into_any_element(),
+        AgentConversationRow::EndLine { kind, detail } => {
+            render_end_line_row(ix, *kind, detail.as_ref(), theme).into_any_element()
+        }
     };
 
     div()
