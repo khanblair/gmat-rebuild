@@ -6,42 +6,87 @@
 use gpui_kit::{Context, Window};
 use ui::components::{CommandSummaryEvent, CommandSummaryState};
 
+use crate::documents::DocKind;
+use crate::mission_ops::listed_at;
 use crate::shell::MainWindow;
+use crate::summary_book::{SUMMARY_KEY, summary_title};
 use crate::summary_ops::{
     HOST_CLOSED, NO_RUN, STILL_RUNNING, SummaryAnswer, coordinate_systems, fetch_summary,
     newest_run_id, script_changed, state_for,
 };
 
 impl MainWindow {
-    /// Opens the summary panel for the command at `path` (`None` for no command) and shows it.
-    pub(crate) fn summary_open(
-        &mut self,
-        path: Option<Vec<usize>>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.mission_book.summary.open = true;
-        self.mission_book.summary.selected = path;
-        self.summary_sync_systems(cx);
-        self.summary_load(window, cx);
-    }
-
-    /// Opens the panel for the command at `path`, or closes it when it already shows that command.
+    /// Shows the command at `path` (`None` for no command) in the summary tab, and focuses the tab.
+    /// Closes the tab instead when it is focused and already shows that command.
     pub(crate) fn summary_toggle(
         &mut self,
         path: Option<Vec<usize>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let focused = self
+            .documents
+            .focused()
+            .is_some_and(|tab| tab.kind == DocKind::Command && tab.key == SUMMARY_KEY);
         let summary = &self.mission_book.summary;
-        if summary.open && summary.selected == path {
+        if summary.open && focused && summary.selected == path {
             self.summary_close();
+            cx.notify();
         } else {
             self.summary_open(path, window, cx);
         }
     }
 
-    /// Moves the open panel to another command. Does nothing while the panel is closed.
+    /// Shows the command at `path` (`None` for no command) in the summary tab and focuses it,
+    /// opening the tab if needed.
+    pub(crate) fn summary_open(
+        &mut self,
+        path: Option<Vec<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.summary_show(path, true, window, cx);
+    }
+
+    /// Shows the command at `path` in the summary tab, opening the tab if needed. The tab takes
+    /// the focus when `focus` is true, or when it is opened.
+    fn summary_show(
+        &mut self,
+        path: Option<Vec<usize>>,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let title = self.summary_tab_title(path.as_deref());
+        self.mission_book.summary.open = true;
+        self.mission_book.summary.selected = path;
+        if self
+            .documents
+            .position(DocKind::Command, SUMMARY_KEY)
+            .is_some()
+        {
+            self.documents
+                .set_title(DocKind::Command, SUMMARY_KEY, &title);
+            if focus {
+                self.documents.focus(DocKind::Command, SUMMARY_KEY);
+            }
+        } else {
+            self.documents.open(DocKind::Command, SUMMARY_KEY, &title);
+        }
+        self.sync_shown_script();
+        cx.notify();
+        self.summary_sync_systems(cx);
+        self.summary_load(window, cx);
+    }
+
+    /// The summary tab's title for the command at `path`.
+    fn summary_tab_title(&self, path: Option<&[usize]>) -> String {
+        let command = path.and_then(|path| listed_at(&self.mission_book.listing.commands, path));
+        summary_title(command.map(|command| (command.kind.as_str(), command.name.as_deref())))
+    }
+
+    /// Moves the open summary tab to another command, without taking the focus. Does nothing
+    /// while the tab is closed.
     pub(crate) fn summary_select(
         &mut self,
         path: Option<Vec<usize>>,
@@ -49,20 +94,24 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) {
         if self.mission_book.summary.open {
-            self.summary_open(path, window, cx);
+            self.summary_show(path, false, window, cx);
         }
     }
 
-    /// Hides the panel and drops any read still running.
+    /// Closes the summary tab and drops any read still running. The tab's close control and the
+    /// toggle both come here. The caller redraws.
     pub(crate) fn summary_close(&mut self) {
         let summary = &mut self.mission_book.summary;
         summary.open = false;
         summary.selected = None;
         summary.task = None;
         summary.generation = summary.generation.wrapping_add(1);
+        self.documents.remove(DocKind::Command, SUMMARY_KEY);
+        self.sync_shown_script();
     }
 
-    /// Forgets the answer and any read in progress when the mission changes.
+    /// Forgets the answer and any read in progress when the mission changes. An open tab stays
+    /// open and shows no command.
     pub(crate) fn summary_mission_changed(&mut self, cx: &mut Context<Self>) {
         let summary = &mut self.mission_book.summary;
         summary.answer = None;
@@ -70,6 +119,14 @@ impl MainWindow {
         summary.selected = None;
         summary.generation = summary.generation.wrapping_add(1);
         let generation = summary.generation;
+        if self
+            .documents
+            .position(DocKind::Command, SUMMARY_KEY)
+            .is_some()
+        {
+            self.documents
+                .set_title(DocKind::Command, SUMMARY_KEY, &summary_title(None));
+        }
         self.summary_update_in_window(cx, move |this, window, cx| {
             if this.mission_book.summary.generation == generation {
                 this.summary_set(CommandSummaryState::Empty, window, cx);

@@ -181,7 +181,12 @@ impl MainWindow {
                 self.sync_shown_script();
                 cx.notify();
             }
-            DocKind::Plot | DocKind::Report | DocKind::Command => {
+            DocKind::Command => {
+                // Closing the summary tab stops any read in progress, as closing the panel did.
+                self.summary_close();
+                cx.notify();
+            }
+            DocKind::Plot | DocKind::Report => {
                 self.documents.remove(kind, key);
                 self.sync_shown_script();
                 cx.notify();

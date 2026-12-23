@@ -12,10 +12,9 @@
 /// Window width, in pixels, from which the tabs split into two groups.
 pub const WIDE_WIDTH_PX: f32 = 1600.0;
 
-/// The kinds of document a tab can show. `Command` is for the command summary, which becomes a
-/// tab in a later task; until then nothing opens one.
+/// The kinds of document a tab can show. `Command` is the command summary, one tab that shows the
+/// selected command's summary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum DocKind {
     Script,
     Resource,
@@ -229,6 +228,18 @@ impl Documents {
         match self.position(kind, key) {
             Some(index) => {
                 self.tabs[index].unsaved = unsaved;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Changes a tab's title and keeps its place, key and focus. Returns false if the tab is not
+    /// open.
+    pub fn set_title(&mut self, kind: DocKind, key: &str, title: &str) -> bool {
+        match self.position(kind, key) {
+            Some(index) => {
+                self.tabs[index].title = title.to_string();
                 true
             }
             None => false,

@@ -360,3 +360,36 @@ fn a_remembered_group_tab_that_closed_falls_back_to_the_first_in_group() {
     let right = docs.group_selected(Group::Right, 1600.0).unwrap();
     assert_eq!(docs.tabs()[right].key, "p1");
 }
+
+#[test]
+fn a_summary_tab_is_retitled_and_keeps_its_place_and_focus() {
+    let mut docs = Documents::new();
+    docs.open(DocKind::Script, "s", "s");
+    docs.open(DocKind::Command, "summary", "Summary: Propagate");
+    docs.open(DocKind::Plot, "p", "Plot");
+    assert!(docs.set_title(DocKind::Command, "summary", "Summary: Maneuver"));
+    assert_eq!(docs.tabs()[1].key, "summary");
+    assert_eq!(docs.tabs()[1].title, "Summary: Maneuver");
+    assert_eq!(focused_key(&docs), Some("p"));
+    assert!(!docs.set_title(DocKind::Command, "other", "Summary: x"));
+}
+
+#[test]
+fn a_summary_tab_opened_again_is_focused_not_duplicated() {
+    let mut docs = Documents::new();
+    docs.open(DocKind::Script, "s", "s");
+    docs.open(DocKind::Command, "summary", "Summary");
+    docs.focus(DocKind::Script, "s");
+    docs.open(DocKind::Command, "summary", "Summary");
+    assert_eq!(keys(&docs), ["s", "summary"]);
+    assert_eq!(focused_key(&docs), Some("summary"));
+}
+
+#[test]
+fn a_summary_tab_sits_in_the_right_group_from_1600() {
+    let mut docs = Documents::new();
+    docs.open(DocKind::Script, "s", "s");
+    docs.open(DocKind::Command, "summary", "Summary");
+    assert_eq!(docs.tabs_in_group(Group::Right, 1600.0), [1]);
+    assert_eq!(docs.tabs_in_group(Group::Left, 1600.0), [0]);
+}

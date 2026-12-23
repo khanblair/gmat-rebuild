@@ -12,6 +12,7 @@ use crate::actions::{
     PrevTab, Quit, RunMission, SaveScript, StopRun, ToggleAgentPanel, ToggleLeftPanel,
     ToggleMessagesPanel, ZoomWindow,
 };
+use crate::documents::DocKind;
 use crate::panels::work_area::WorkTab;
 use crate::shell::MainWindow;
 
@@ -124,6 +125,14 @@ impl MainWindow {
         let work = self.work_focus();
         if !work.contains_focused(window, cx) || self.mission_name().is_none() {
             return None;
+        }
+        // The summary tab has its own GMAT page. It shows where the script view does.
+        if self
+            .documents
+            .focused()
+            .is_some_and(|tab| tab.kind == DocKind::Command)
+        {
+            return Some("CommandSummary".to_owned());
         }
         match self.active_tab() {
             WorkTab::Script => Some("ScriptEditor".to_owned()),

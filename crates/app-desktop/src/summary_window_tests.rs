@@ -11,10 +11,12 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 use ui::components::CommandSummaryState;
 
 use crate::{
+    documents::DocKind,
     run_test_support::{
         FakePlan, LiveEnv, ScriptedLauncher, open_window, pump_until, settle, start_via_click,
     },
     shell::MainWindow,
+    summary_book::SUMMARY_KEY,
     summary_ops::{NO_RUN, STILL_RUNNING},
 };
 
@@ -93,6 +95,61 @@ fn view_state(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) -> Command
 
 fn is_open(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) -> bool {
     cx.update(|_, cx| shell.read(cx).mission_book.summary.open)
+}
+
+/// The summary tabs as (title, is focused). The summary is one document tab in the work area.
+fn summary_tabs(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) -> Vec<(String, bool)> {
+    cx.update(|_, cx| {
+        let view = shell.read(cx);
+        let focused = view
+            .documents
+            .focused()
+            .map(|tab| (tab.kind, tab.key.clone()));
+        view.documents
+            .tabs()
+            .iter()
+            .filter(|tab| tab.kind == DocKind::Command)
+            .map(|tab| {
+                let is_focused = focused.as_ref() == Some(&(tab.kind, tab.key.clone()));
+                (tab.title.clone(), is_focused)
+            })
+            .collect()
+    })
+}
+
+#[gpui_kit::test]
+fn show_summary_opens_one_focused_tab_named_for_the_command(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("summary-tab-open");
+    let (shell, cx) = open(cx, &env, FakePlan::Complete);
+    ready(cx, &shell);
+    open_summary(cx, &shell, vec![0]);
+    assert_eq!(
+        summary_tabs(cx, &shell),
+        vec![("Summary: P1".to_string(), true)]
+    );
+}
+
+#[gpui_kit::test]
+fn selecting_another_command_renames_the_tab_and_closing_it_closes_the_summary(
+    cx: &mut TestAppContext,
+) {
+    let env = LiveEnv::new("summary-tab-rename");
+    let (shell, cx) = open(cx, &env, FakePlan::Complete);
+    ready(cx, &shell);
+    open_summary(cx, &shell, vec![0]);
+    select_summary(cx, &shell, vec![1]);
+    assert_eq!(
+        summary_tabs(cx, &shell),
+        vec![("Summary: P2".to_string(), true)]
+    );
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| {
+            this.close_doc(DocKind::Command, SUMMARY_KEY, window, cx)
+        })
+    });
+    settle(cx);
+    assert!(!is_open(cx, &shell));
+    assert!(summary_tabs(cx, &shell).is_empty());
 }
 
 #[gpui_kit::test]
@@ -206,4 +263,18 @@ fn closing_the_panel_hides_it(cx: &mut TestAppContext) {
     cx.update(|_, cx| shell.update(cx, |this, _| this.summary_close()));
     settle(cx);
     assert!(!is_open(cx, &shell));
+}
+
+#[gpui_kit::test]
+fn help_in_the_summary_tab_is_the_command_summary_page(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("summary-tab-help");
+    let (shell, cx) = open(cx, &env, FakePlan::Complete);
+    ready(cx, &shell);
+    open_summary(cx, &shell, vec![0]);
+    settle(cx);
+    let work = cx.update(|_, cx| shell.read(cx).work_focus().clone());
+    cx.update(|window, cx| work.focus(window, cx));
+    settle(cx);
+    let page = cx.update(|window, cx| shell.read(cx).focused_help_page(window, cx));
+    assert_eq!(page.as_deref(), Some("CommandSummary"));
 }

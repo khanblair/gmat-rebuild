@@ -1,6 +1,5 @@
 //! Left side panel: the outline of four sections, and under it a resizable pane with the command
-//! panel and the command summary. The pane shows only while a command is selected or the summary
-//! is open.
+//! panel. The pane shows only while a command is selected. The command summary is a document tab.
 
 use gpui_kit::{
     AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, Styled,
@@ -16,31 +15,22 @@ use gpui_kit::{
 
 use crate::panels::outline::render_outline;
 use crate::shell::MainWindow;
-use crate::summary_book::render_summary_panel;
 
-/// The command panel and the summary, stacked, or nothing when neither is shown.
+/// The command panel, or nothing when no command is selected. The summary is a document tab.
 fn render_detail(view: &MainWindow, cx: &App) -> Option<AnyElement> {
     let book = &view.mission_book;
     let command_selected = book.tree.read(cx).selected().is_some();
-    if !command_selected && !book.summary.open {
+    if !command_selected {
         return None;
     }
-    let mut split = v_resizable("left-detail-split");
-    if command_selected {
-        split = split.child(
-            resizable_panel().child(
-                div()
-                    .size_full()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(book.panel.clone()),
-            ),
-        );
-    }
-    if book.summary.open {
-        split = split.child(resizable_panel().child(render_summary_panel(&book.summary)));
-    }
-    Some(split.into_any_element())
+    Some(
+        div()
+            .size_full()
+            .min_h_0()
+            .overflow_hidden()
+            .child(book.panel.clone())
+            .into_any_element(),
+    )
 }
 
 /// Renders the left sidebar: the outline, and the detail pane under it when one is shown.

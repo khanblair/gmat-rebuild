@@ -14,6 +14,7 @@ use ui::components::panel_placeholder;
 use crate::documents::{DocKind, Documents, Group};
 use crate::panels::doc_tabs::render_tab_row;
 use crate::shell::MainWindow;
+use crate::summary_book::render_summary_panel;
 
 /// The views the work area's tabs show. Each tab takes the one it needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,8 +155,9 @@ fn render_doc_body(
         Some((DocKind::Report, _)) => view
             .report_viewer()
             .map(|viewer| viewer.clone().into_any_element()),
+        Some((DocKind::Command, _)) => Some(render_summary_panel(&view.mission_book.summary)),
         None if empty == Some(DocKind::Plot) => Some(plot_body(view)),
-        Some((DocKind::Command, _)) | None => None,
+        None => None,
     };
     let content = content.unwrap_or_else(|| {
         let (icon, title, description) = match doc.map(|doc| doc.kind) {

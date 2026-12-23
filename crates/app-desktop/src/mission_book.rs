@@ -43,7 +43,7 @@ pub(crate) struct MissionBook {
     pub(crate) busy: bool,
     pub(crate) write_task: Option<Task<()>>,
     pub(crate) list_task: Option<Task<()>>,
-    /// The command summary panel, shown under the tree and the panel while it is open.
+    /// The command summary. It is drawn in the summary tab while that tab is open.
     pub(crate) summary: SummaryBook,
     _subs: Vec<Subscription>,
 }
@@ -91,7 +91,7 @@ impl MissionBook {
 }
 
 /// Renders the Mission section's body: the notice lines and the command tree. The outline draws
-/// the header. The command panel and the summary show under the outline.
+/// the header. The command panel shows under the outline; the summary is a document tab.
 pub(crate) fn render_mission_body(view: &MainWindow, cx: &App) -> impl IntoElement {
     let book = &view.mission_book;
     let muted = cx.theme().muted_foreground;
