@@ -9,7 +9,7 @@ use gpui_kit::{
     component::{ActiveTheme as _, h_resizable, resizable_panel, v_flex},
     div,
 };
-use ui::components::panel_placeholder;
+use ui::components::{PlaceholderAction, panel_placeholder, panel_placeholder_with_actions};
 
 use crate::documents::{DocKind, Documents, Group};
 use crate::panels::doc_tabs::render_tab_row;
@@ -159,24 +159,7 @@ fn render_doc_body(
         None if empty == Some(DocKind::Plot) => Some(plot_body(view)),
         None => None,
     };
-    let content = content.unwrap_or_else(|| {
-        let (icon, title, description) = match doc.map(|doc| doc.kind) {
-            Some(DocKind::Report) => {
-                let (title, description) = WorkTab::Report.placeholder();
-                (WorkTab::Report.icon(), title, description)
-            }
-            Some(DocKind::Resource) => {
-                let (title, description) = WorkTab::Resource.placeholder();
-                (WorkTab::Resource.icon(), title, description)
-            }
-            _ => (
-                LucideIcon::FileText,
-                "Nothing open",
-                "Open a script or select a resource to start.",
-            ),
-        };
-        panel_placeholder(icon, title, description, cx).into_any_element()
-    });
+    let content = content.unwrap_or_else(|| empty_body(doc.map(|doc| doc.kind), cx));
     div()
         .flex_1()
         .min_h_0()
@@ -184,4 +167,32 @@ fn render_doc_body(
         .overflow_hidden()
         .child(content)
         .into_any_element()
+}
+
+/// The placeholder for a tab with nothing to show. The report placeholder offers a run. The
+/// resource placeholder has no step the app can do here.
+fn empty_body(kind: Option<DocKind>, cx: &Context<MainWindow>) -> AnyElement {
+    match kind {
+        Some(DocKind::Report) => {
+            let (title, description) = WorkTab::Report.placeholder();
+            let weak = cx.entity().downgrade();
+            let run = PlaceholderAction::new("work-area-run", "Run mission", move |window, cx| {
+                let _ = weak.update(cx, |this, cx| this.run_from_window(window, cx));
+            });
+            let icon = WorkTab::Report.icon();
+            panel_placeholder_with_actions(icon, title, description, vec![run], cx)
+                .into_any_element()
+        }
+        Some(DocKind::Resource) => {
+            let (title, description) = WorkTab::Resource.placeholder();
+            panel_placeholder(WorkTab::Resource.icon(), title, description, cx).into_any_element()
+        }
+        _ => panel_placeholder(
+            LucideIcon::FileText,
+            "Nothing open",
+            "Open a script or select a resource to start.",
+            cx,
+        )
+        .into_any_element(),
+    }
 }

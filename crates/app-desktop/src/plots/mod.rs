@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use app_core::actions::ActionSession;
 
+use crate::actions::RunMission;
 use crate::script_pane::SessionHold;
 use app_core::run_plots::{PlotPoint, PlotSample, PlotSummary};
 use engine_protocol::{PlotEndFrame, PlotKind, PlotOpenFrame, PlotPointsFrame};
@@ -12,7 +13,7 @@ use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Subscription, Task,
     Window, assets::IconName as LucideIcon, div,
 };
-use ui::components::panel_placeholder;
+use ui::components::{PlaceholderAction, panel_placeholder_with_actions};
 use viz::{
     AreaPanel, DynamicDataView, GroundTrackView, OrbitPlotView, ViewArea, ViewAreaEvent, XyPlotView,
 };
@@ -358,8 +359,18 @@ impl Render for PlotWorkspace {
                 .into_any_element();
         }
         if self.entries.is_empty() {
-            return panel_placeholder(LucideIcon::Globe, EMPTY_TITLE, EMPTY_DESCRIPTION, cx)
-                .into_any_element();
+            // The run is the step that fills the plots, so the button runs the mission.
+            let action = PlaceholderAction::new("plot-run", "Run mission", |window, cx| {
+                window.dispatch_action(Box::new(RunMission), cx);
+            });
+            return panel_placeholder_with_actions(
+                LucideIcon::Globe,
+                EMPTY_TITLE,
+                EMPTY_DESCRIPTION,
+                vec![action],
+                cx,
+            )
+            .into_any_element();
         }
         self.area.clone().into_any_element()
     }

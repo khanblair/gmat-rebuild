@@ -1,15 +1,18 @@
 //! The line above the script text. It shows the pane's message, and while a choice is pending
 //! the controls for it: keep or use the file text when the file changed on disk, and the
 //! "Show changes" or "Hide changes" toggle. With nothing to say and nothing pending, there is
-//! no line at all.
+//! no line at all. With no mission open the pane shows only the ways to get one.
 
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement, Styled,
+    AnyElement, App, Context, IntoElement, ParentElement, Styled,
+    assets::IconName as LucideIcon,
     component::{ActiveTheme as _, Disableable as _, Sizable as _, button::Button, h_flex},
     div,
 };
+use ui::components::{PlaceholderAction, panel_placeholder_with_actions};
 
 use super::{PaneState, ScriptPane};
+use crate::actions::{NewMission, OpenMission};
 
 impl ScriptPane {
     /// The line above the text, or `None` when it has nothing to show.
@@ -68,4 +71,22 @@ impl ScriptPane {
         }
         Some(row.into_any_element())
     }
+}
+
+/// What the mission's script tab shows with no mission open: the two ways to get one.
+pub(super) fn render_no_mission(cx: &App) -> AnyElement {
+    let open = PlaceholderAction::new("empty-open-mission", "Open mission", |window, cx| {
+        window.dispatch_action(Box::new(OpenMission), cx);
+    });
+    let new = PlaceholderAction::new("empty-new-mission", "New mission", |window, cx| {
+        window.dispatch_action(Box::new(NewMission), cx);
+    });
+    panel_placeholder_with_actions(
+        LucideIcon::FileText,
+        "No mission is open",
+        "Open a mission, or start a new one.",
+        vec![open, new],
+        cx,
+    )
+    .into_any_element()
 }

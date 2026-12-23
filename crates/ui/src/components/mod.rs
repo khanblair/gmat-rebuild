@@ -135,7 +135,7 @@ pub use output_model::{
 };
 pub use output_tree::OutputTree;
 pub use panel_header::panel_header;
-pub use panel_placeholder::panel_placeholder;
+pub use panel_placeholder::{PlaceholderAction, panel_placeholder, panel_placeholder_with_actions};
 pub use permission_rule_list::{ChangeRule, PermissionRuleRow, render_permission_rules};
 pub use plan_card::PlanCard;
 pub use plan_model::{PlanCardEvent, PlanRequest, PlanStatus};

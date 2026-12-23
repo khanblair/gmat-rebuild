@@ -47,6 +47,8 @@ mod completion_live_tests;
 mod documents;
 #[cfg(test)]
 mod documents_window_tests;
+#[cfg(test)]
+mod empty_state_tests;
 // Wired to runs, help and textures by task P7-09b, which removes this allow.
 #[allow(dead_code)]
 mod gmat_install;

@@ -465,9 +465,12 @@ impl Render for ScriptPane {
                 None => self.show_empty(window, cx),
             }
         }
+        if self.save_error.is_none() && self.state == PaneState::Empty {
+            return actions::render_no_mission(cx).into_any_element();
+        }
         let message = match (&self.save_error, &self.state) {
             (Some(error), _) => error.clone(),
-            (None, PaneState::Empty) => "No mission is open.".to_string(),
+            (None, PaneState::Empty) => String::new(),
             (None, PaneState::Loading) => "Loading the script...".to_string(),
             (None, PaneState::Ready) => String::new(),
             (None, PaneState::Unsynchronized) => {
@@ -479,6 +482,6 @@ impl Render for ScriptPane {
         if let Some(line) = self.render_message_line(message, cx) {
             column = column.child(line);
         }
-        column.child(self.render_body(cx))
+        column.child(self.render_body(cx)).into_any_element()
     }
 }
