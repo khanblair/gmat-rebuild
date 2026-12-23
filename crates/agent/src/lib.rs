@@ -11,6 +11,7 @@ mod evaluation_run;
 mod plan;
 mod question;
 mod session;
+mod view;
 
 use std::time::Duration;
 
@@ -36,6 +37,10 @@ pub use question::{
 pub use session::{
     DEFAULT_SYSTEM_PROMPT, EndReason, Limit, SessionConfig, SessionEvent, SessionLink,
     SessionOutcome, SessionState, StopHandle, run_session,
+};
+pub use view::{
+    VIEW_ARRANGE_TOOL, VIEW_OPEN_TOOL, VIEW_SNAPSHOT_TOOL, ViewAnswer, ViewCall, ViewDesk,
+    ViewKind, ViewRequest,
 };
 
 pub(crate) const MAX_RETRY_WAIT: Duration = Duration::from_secs(60);

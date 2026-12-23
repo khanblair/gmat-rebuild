@@ -6,6 +6,7 @@
 
 mod format;
 mod run_wait;
+mod views;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -22,14 +23,17 @@ use crate::plan::{PLAN_SENT_TEXT, PROPOSE_PLAN_TOOL, parse_plan, plan_definition
 use crate::question::{
     ASK_USER_TOOL, NO_USER_MESSAGE, answer_content, ask_user_definition, parse_ask,
 };
+use crate::view::{is_view_tool, view_definitions};
 use crate::{
     ApprovalDecision, ApprovalDesk, CallStart, PendingCall, PendingQuestion, QuestionDesk,
-    StopHandle, ToolError, Tools,
+    StopHandle, ToolError, Tools, ViewDesk,
 };
 use format::{error_text, output_text};
 
 /// Longest time a `run.start` call waits for its run to end.
 pub const DEFAULT_RUN_WAIT: Duration = Duration::from_secs(60);
+/// Longest time a view call waits for the window's answer.
+const DEFAULT_VIEW_WAIT: Duration = Duration::from_secs(60);
 /// Time between two `run.status` polls while a run is waited on.
 pub const DEFAULT_RUN_POLL: Duration = Duration::from_millis(250);
 
@@ -47,6 +51,10 @@ pub struct ActionTools {
     started: Mutex<Vec<String>>,
     /// Where `ask_user` waits for the answer. Without one, no user can answer.
     questions: Option<QuestionDesk>,
+    /// Where the view tools wait for the window's answer. Without one, no window answers.
+    views: Option<ViewDesk>,
+    /// Longest wait for the window's answer.
+    view_wait: Duration,
     /// Set once `propose_plan` stored a plan in this value's turn.
     plan_sent: AtomicBool,
 }
@@ -61,6 +69,8 @@ impl ActionTools {
             run_poll: DEFAULT_RUN_POLL,
             started: Mutex::new(Vec::new()),
             questions: None,
+            views: None,
+            view_wait: DEFAULT_VIEW_WAIT,
             plan_sent: AtomicBool::new(false),
         }
     }
@@ -68,6 +78,18 @@ impl ActionTools {
     /// Lets `ask_user` wait for the user's answer on this desk.
     pub fn with_questions(mut self, questions: QuestionDesk) -> Self {
         self.questions = Some(questions);
+        self
+    }
+
+    /// Lets the view tools wait for the window's answers on this desk.
+    pub fn with_views(mut self, views: ViewDesk) -> Self {
+        self.views = Some(views);
+        self
+    }
+
+    /// Changes how long a view call waits for the window's answer.
+    pub fn with_view_wait(mut self, wait: Duration) -> Self {
+        self.view_wait = wait;
         self
     }
 
@@ -113,6 +135,9 @@ impl ActionTools {
         }
         if call.name == PROPOSE_PLAN_TOOL {
             return self.start_plan(call).await;
+        }
+        if is_view_tool(&call.name) {
+            return self.start_view(call);
         }
         match self.invoke(&call.name, call.arguments.clone()).await {
             Err(err) => CallStart::Run(Box::pin(async move { Err(err) })),
@@ -217,6 +242,7 @@ impl Tools for ActionTools {
             .collect();
         defs.push(ask_user_definition());
         defs.push(plan_definition());
+        defs.extend(view_definitions());
         defs
     }
 

@@ -330,9 +330,13 @@ fn definitions_come_from_the_action_table() {
         .into_iter()
         .map(|spec| spec.tool_name.to_string())
         .collect();
-    // The ask tool and the plan tool are not actions. ActionTools adds them after the action table.
+    // The ask tool, the plan tool and the view tools are not actions. ActionTools adds them after
+    // the action table. Without a view desk the view tools answer that there is no window.
     expected.push(agent::ASK_USER_TOOL.to_string());
     expected.push(agent::PROPOSE_PLAN_TOOL.to_string());
+    expected.push(agent::VIEW_OPEN_TOOL.to_string());
+    expected.push(agent::VIEW_ARRANGE_TOOL.to_string());
+    expected.push(agent::VIEW_SNAPSHOT_TOOL.to_string());
     assert_eq!(names, expected);
     assert!(names.iter().any(|name| name == "run_start"));
 }
