@@ -240,6 +240,7 @@ fn orbit_model() -> OrbitPlotModel {
         object: object.to_owned(),
         position: [x, 0.0, 0.0],
         velocity: [0.0; 3],
+        reference: None,
     };
     let mut model = OrbitPlotModel::from_open(&frame);
     model.append(vec![
@@ -264,6 +265,7 @@ fn level_camera() -> OrbitCamera {
         pan: [0.0, 0.0],
         extent: 1.0,
         frame: None,
+        distance: None,
     }
 }
 
@@ -321,6 +323,7 @@ fn the_orbit_timeline_is_sorted_and_skips_non_finite_epochs() {
         object: "A".to_owned(),
         position: [1.0, 0.0, 0.0],
         velocity: [0.0; 3],
+        reference: None,
     };
     model.append(vec![frame_row]);
     assert_eq!(model.timeline(), [0.0, 1.0, 1.5, 2.0, 3.0, 4.0]);

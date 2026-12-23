@@ -72,6 +72,8 @@ pub struct OrbitCamera {
     pub extent: f32,
     /// Set for a script camera with another up or target. None for the turntable around the origin.
     pub frame: Option<ViewFrame>,
+    /// Resolved eye to target distance from the script, or automatic fit.
+    pub distance: Option<f32>,
 }
 
 impl Default for OrbitCamera {
@@ -83,6 +85,7 @@ impl Default for OrbitCamera {
             pan: [0.0, 0.0],
             extent: 1.0,
             frame: None,
+            distance: None,
         }
     }
 }
@@ -107,6 +110,7 @@ impl OrbitCamera {
         self.zoom = 1.0;
         self.pan = [0.0, 0.0];
         self.frame = None;
+        self.distance = None;
     }
 
     /// Turns the view by `dyaw` and `dpitch` radians.
@@ -139,12 +143,20 @@ impl OrbitCamera {
 
     /// Pixels per data unit at the scene centre, for a view `width` by `height`.
     pub fn centre_scale(&self, width: f32, height: f32) -> f32 {
-        self.focal(width, height) / (DISTANCE_FACTOR * self.extent)
+        self.focal(width, height) / self.eye_distance()
     }
 
     /// Pixels per data unit at the scene centre, for a body of `body_radius`, in pixels.
     pub fn body_pixel_radius(&self, width: f32, height: f32, body_radius: f32) -> f32 {
-        body_radius * self.centre_scale(width, height)
+        let body = self
+            .frame
+            .map_or([0.0; 3], |frame| frame.to_frame([0.0; 3]));
+        let (_, _, toward) = self.turn(body);
+        let depth = self.eye_distance() - toward;
+        if depth <= 0.05 * self.eye_distance() {
+            return 0.0;
+        }
+        disc_radius(body_radius, depth, self.focal(width, height))
     }
 
     /// Projects a point. Returns None when the point is at or past the camera.
@@ -157,7 +169,7 @@ impl OrbitCamera {
     ) -> Option<Projected> {
         let q = self.frame.map_or(p, |frame| frame.to_frame(p));
         let (sx, sy, toward) = self.turn(q);
-        let distance = DISTANCE_FACTOR * self.extent;
+        let distance = self.eye_distance();
         let depth = distance - toward;
         if depth <= 0.05 * distance {
             return None;
@@ -169,13 +181,18 @@ impl OrbitCamera {
             .frame
             .map_or([0.0; 3], |frame| frame.to_frame([0.0; 3]));
         let (bx, by, body_toward) = self.turn(body);
-        let (dx, dy) = (sx - bx, sy - by);
-        let body_r2 = body_radius * body_radius;
+        let body_depth = distance - body_toward;
+        let body_scale = self.focal(width, height) / body_depth;
+        let dx = sx * scale - bx * body_scale;
+        let dy = sy * scale - by * body_scale;
+        let body_r = disc_radius(body_radius, body_depth, self.focal(width, height));
         Some(Projected {
             x: width * 0.5 + self.pan[0] * half + sx * scale,
             y: height * 0.5 + self.pan[1] * half - sy * scale,
             toward,
-            hidden: toward - body_toward < 0.0 && dx * dx + dy * dy < body_r2,
+            hidden: body_depth > 0.05 * distance
+                && toward < body_toward
+                && dx * dx + dy * dy < body_r * body_r,
         })
     }
 
@@ -195,6 +212,20 @@ impl OrbitCamera {
     fn focal(&self, width: f32, height: f32) -> f32 {
         FIT_SHARE * width.min(height) * self.zoom * (DISTANCE_FACTOR - 1.0)
     }
+
+    fn eye_distance(&self) -> f32 {
+        self.distance.unwrap_or(DISTANCE_FACTOR * self.extent)
+    }
+}
+
+/// Pixel radius of a sphere whose centre is `depth` from the eye. Its limb is where a ray from the
+/// eye touches it, so a near sphere looks larger than its radius at the centre's depth. Zero when
+/// the eye is inside the sphere.
+fn disc_radius(radius: f32, depth: f32, focal: f32) -> f32 {
+    if depth <= radius {
+        return 0.0;
+    }
+    radius * focal / (depth * depth - radius * radius).sqrt()
 }
 
 #[cfg(test)]

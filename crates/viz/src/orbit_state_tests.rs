@@ -26,6 +26,7 @@ fn orbit_point(epoch: f64) -> OrbitPoint {
         object: "Sat".to_owned(),
         position: [7000.0, 0.0, 0.0],
         velocity: [0.0, 7.5, 0.0],
+        reference: None,
     }
 }
 

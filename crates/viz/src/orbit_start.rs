@@ -24,7 +24,7 @@ pub fn start_camera(state: &OrbitPlotState) -> Option<OrbitCamera> {
     from_script(camera)
 }
 
-/// The camera for a script camera, in the plot's frame. The fit still sets the distance.
+/// The camera for a script camera, in the plot's frame.
 pub fn from_script(camera: ViewCamera) -> Option<OrbitCamera> {
     let (eye, target, up) = (camera.eye, camera.target, camera.up);
     if ![eye, target, up].iter().flatten().all(|v| v.is_finite()) {
@@ -34,6 +34,7 @@ pub fn from_script(camera: ViewCamera) -> Option<OrbitCamera> {
     let distance = length(to_eye);
     let up_length = length(up);
     if !distance.is_finite()
+        || !(distance as f32).is_finite()
         || !up_length.is_finite()
         || distance <= EPSILON
         || up_length <= EPSILON
@@ -63,6 +64,7 @@ pub fn from_script(camera: ViewCamera) -> Option<OrbitCamera> {
         yaw: yaw as f32,
         pitch: pitch as f32,
         frame,
+        distance: Some(distance as f32),
         ..OrbitCamera::default()
     };
     start.clamp();

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use engine_protocol::{OrbitPoint, PlotOpenFrame, ViewOptions};
+use engine_protocol::{OrbitPoint, OrbitReference, PlotOpenFrame, ViewOptions};
 
 use crate::model::format_value;
 
@@ -18,6 +18,7 @@ pub struct OrbitRow {
     pub object: usize,
     pub epoch: f64,
     pub position: [f64; 3],
+    pub reference: Option<OrbitReference>,
 }
 
 impl OrbitRow {
@@ -138,6 +139,7 @@ impl OrbitPlotModel {
                 object,
                 epoch: point.epoch,
                 position: point.position,
+                reference: point.reference,
             };
             if row.position_is_finite() {
                 let radius = row.position.iter().map(|v| v * v).sum::<f64>().sqrt();

@@ -43,6 +43,16 @@ fn the_target_is_the_centre_of_the_view() {
 }
 
 #[test]
+fn script_eye_distance_controls_zoom_after_fit() {
+    let near_eye = fitted(camera([0.0, -30_000.0, 0.0], [0.0; 3], [0.0, 0.0, 1.0]));
+    let far_eye = fitted(camera([0.0, -300_000.0, 0.0], [0.0; 3], [0.0, 0.0, 1.0]));
+    let point = [1_000.0, 0.0, 0.0];
+    let near_offset = near_eye.project(point, W, H, 0.0).unwrap().x - W / 2.0;
+    let far_offset = far_eye.project(point, W, H, 0.0).unwrap().x - W / 2.0;
+    assert!(near_offset > far_offset * 5.0);
+}
+
+#[test]
 fn a_turntable_camera_keeps_no_frame_and_reads_its_angles_from_the_eye() {
     // Eye on the -Y axis, up Z, target at the origin: yaw 0 and pitch 0, with no frame.
     let start = fitted(camera([0.0, -4.0, 0.0], [0.0; 3], [0.0, 0.0, 1.0]));

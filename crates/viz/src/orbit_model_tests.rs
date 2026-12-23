@@ -24,6 +24,7 @@ fn sample(object: &str, epoch: f64, position: [f64; 3]) -> OrbitPoint {
         object: object.to_owned(),
         position,
         velocity: [0.0; 3],
+        reference: None,
     }
 }
 

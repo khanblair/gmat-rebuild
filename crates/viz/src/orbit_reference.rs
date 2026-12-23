@@ -1,12 +1,8 @@
 //! Reference lines of the orbit view: the axes, the XY plane, the ecliptic plane and the
 //! Sun line. Each is drawn only when the script switches it on.
 //!
-//! The planes and axes are centred on the origin of the plot's frame, and their half size is
-//! the camera's fit extent. The ecliptic plane is the plane of the Sun's positions, which
-//! lie in it for an Earth-centred view, so it needs two Sun rows that are not in one line.
-//! The Sun line runs from the origin towards the Sun, at the fit extent. Without Sun rows
-//! there is no ecliptic plane and no Sun line. The plane and the Sun are not drawn from the
-//! Sun's velocity, because the rows hold positions only.
+//! The planes and axes are centred on the origin of the plot's frame. GMAT sends the Sun
+//! position and ecliptic normal at each update epoch, in that same frame.
 
 use crate::orbit_camera::Projected;
 use crate::orbit_model::OrbitPlotModel;
@@ -15,9 +11,6 @@ use crate::playback::shows;
 
 /// Samples along one straight line, so the part behind the body can be cut out.
 const LINE_SAMPLES: usize = 32;
-/// Two Sun positions count as not in one line when their cross product is this share of
-/// the product of their lengths.
-const NON_PARALLEL: f32 = 1e-4;
 
 /// What a reference line shows. Each kind has its own dash, so the kinds differ by more than colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,16 +67,15 @@ pub fn reference_lines(
         let corners = square([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], extent);
         push_polygon(&mut lines, ReferenceKind::XyPlane, &corners, &project);
     }
-    let sun = sun_positions(model);
     if switches.ecliptic_plane
-        && let Some(normal) = ecliptic_normal(&sun)
+        && let Some(normal) = reference_vector(model, cursor, |reference| reference.ecliptic_normal)
     {
         let (u, v) = basis(normal);
         let corners = square(u, v, extent);
         push_polygon(&mut lines, ReferenceKind::Ecliptic, &corners, &project);
     }
     if switches.sun_line
-        && let Some(direction) = sun_direction(model, cursor)
+        && let Some(direction) = reference_vector(model, cursor, |reference| reference.sun)
     {
         let tip = scale(direction, extent);
         push_line(&mut lines, ReferenceKind::SunLine, [0.0; 3], tip, &project);
@@ -91,42 +83,25 @@ pub fn reference_lines(
     lines
 }
 
-/// Positions of the Sun, in row order, from the object named "Sun" in the model. Empty when
-/// the view does not follow the Sun.
-fn sun_positions(model: &OrbitPlotModel) -> Vec<[f32; 3]> {
-    let Some(sun) = model.objects().iter().position(|name| name == "Sun") else {
-        return Vec::new();
-    };
+/// The last usable reference at or before the cursor. The source is optional on old frames.
+fn reference_vector(
+    model: &OrbitPlotModel,
+    cursor: Option<f64>,
+    select: impl Fn(engine_protocol::OrbitReference) -> Option<[f64; 3]>,
+) -> Option<[f32; 3]> {
     model
         .rows()
         .iter()
-        .filter(|row| row.object == sun && row.position_is_finite())
-        .map(|row| row.position.map(|v| v as f32))
-        .collect()
-}
-
-/// The unit normal of the plane through the origin and the Sun's positions: the first
-/// position and the first one not in its line. None when there is no such pair.
-fn ecliptic_normal(sun: &[[f32; 3]]) -> Option<[f32; 3]> {
-    let first = *sun.iter().find(|p| norm(**p) > 0.0)?;
-    let first_length = norm(first);
-    sun.iter()
-        .filter_map(|&other| {
-            let c = cross(first, other);
-            (norm(c) > NON_PARALLEL * first_length * norm(other)).then_some(c)
+        .rev()
+        .filter(|row| shows(cursor, row.key()))
+        .find_map(|row| {
+            let vector = select(row.reference?)?;
+            vector
+                .iter()
+                .all(|v| v.is_finite())
+                .then(|| vector.map(|v| v as f32))
+                .and_then(unit)
         })
-        .find_map(unit)
-}
-
-/// The unit direction from the origin to the Sun at the cursor's time: the last Sun position
-/// at or before the cursor. None when there is none, or it is at the origin.
-fn sun_direction(model: &OrbitPlotModel, cursor: Option<f64>) -> Option<[f32; 3]> {
-    let sun = model.objects().iter().position(|name| name == "Sun")?;
-    let row =
-        model.rows().iter().rev().find(|row| {
-            row.object == sun && row.position_is_finite() && shows(cursor, row.key())
-        })?;
-    unit(row.position.map(|v| v as f32))
 }
 
 /// Two unit vectors that, with `normal`, make a right-handed frame: they span the plane.

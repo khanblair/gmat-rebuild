@@ -20,6 +20,7 @@ fn level() -> OrbitCamera {
         pan: [0.0, 0.0],
         extent: 1.0,
         frame: None,
+        distance: None,
     }
 }
 
@@ -136,9 +137,47 @@ fn zero_body_hides_nothing() {
 
 #[test]
 fn body_pixel_radius_follows_the_centre_scale() {
-    // Body radius 1 at depth 4 is 33.75 pixels.
+    // Body radius 1 at depth 4: the limb is seen at 135 / sqrt(16 - 1) pixels.
     let camera = level();
-    assert!(near(camera.body_pixel_radius(W, H, 1.0), 33.75));
+    assert!(near(
+        camera.body_pixel_radius(W, H, 1.0),
+        135.0 / 15f32.sqrt()
+    ));
+}
+
+#[test]
+fn body_disc_reaches_the_limb_of_a_near_sphere() {
+    // Radius 2 at depth 4 covers a half angle of 30 degrees, not 2 over 4.
+    let camera = level();
+    assert!(near(
+        camera.body_pixel_radius(W, H, 2.0),
+        135.0 * 30f32.to_radians().tan()
+    ));
+}
+
+#[test]
+fn body_disc_uses_body_depth_when_target_is_displaced() {
+    let mut camera = level();
+    camera.frame = Some(ViewFrame {
+        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        target: [0.0, -2.0, 0.0],
+    });
+    // The body is 2 units behind the target, hence 6 units from the eye.
+    assert!(near(
+        camera.body_pixel_radius(W, H, 1.0),
+        135.0 / 35f32.sqrt()
+    ));
+}
+
+#[test]
+fn displaced_body_occludes_at_its_projected_disc() {
+    let mut camera = level();
+    camera.frame = Some(ViewFrame {
+        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        target: [2.0, -2.0, 0.0],
+    });
+    // This point is outside the body's radius in world X, but projects inside its disc.
+    assert!(project(&camera, [-1.1, 1.0, 0.0], 1.0).hidden);
 }
 
 #[test]

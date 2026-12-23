@@ -16,6 +16,7 @@ fn level() -> OrbitCamera {
         pan: [0.0, 0.0],
         extent: 1.0,
         frame: None,
+        distance: None,
     }
 }
 
@@ -44,6 +45,7 @@ fn at(index: usize, position: [f64; 3]) -> OrbitPoint {
         object: "Sat".to_owned(),
         position,
         velocity: [0.0; 3],
+        reference: None,
     }
 }
 
@@ -129,7 +131,8 @@ fn there_is_no_marker_when_the_last_point_is_hidden() {
 #[test]
 fn the_body_is_drawn_at_the_middle_with_its_pixel_radius() {
     let plan = plan(&model_with(Vec::new()), &level(), W, H, 1.0);
-    assert_eq!(plan.body, (50.0, 50.0, 33.75));
+    let camera = level();
+    assert_eq!(plan.body, (50.0, 50.0, camera.body_pixel_radius(W, H, 1.0)));
 }
 
 #[test]
@@ -161,6 +164,7 @@ fn orbit_points(total: usize, orbits: usize) -> Vec<OrbitPoint> {
                 object: format!("Sat{k}"),
                 position: [a * angle.cos(), a * 0.9 * angle.sin(), 300.0 * angle.sin()],
                 velocity: [0.0; 3],
+                reference: None,
             }
         })
         .collect()

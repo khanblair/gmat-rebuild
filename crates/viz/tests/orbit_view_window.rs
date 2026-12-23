@@ -38,6 +38,7 @@ fn points(from: usize, to: usize) -> PlotPointsFrame {
                     object: "Sat".to_owned(),
                     position: [7000.0 * angle.cos(), 7000.0 * angle.sin(), 0.0],
                     velocity: [0.0; 3],
+                    reference: None,
                 }
             })
             .collect(),

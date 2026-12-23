@@ -60,6 +60,7 @@ fn orbit_points() -> PlotPointsFrame {
                 object: "Sat".to_owned(),
                 position: [7000.0, i as f64, 0.0],
                 velocity: [0.0; 3],
+                reference: None,
             })
             .collect(),
     }
