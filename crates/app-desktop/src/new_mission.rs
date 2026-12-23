@@ -6,6 +6,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use app_core::actions::check_workspace_root;
 use gpui_kit::{Context, Window};
 
 use crate::script_gate::AfterConfirm;
@@ -50,12 +51,58 @@ pub fn write_starter_script(path: &Path) -> Result<(), String> {
     })
 }
 
-/// The folder the save panel starts in: the open mission's folder, else the home folder.
-fn start_folder(open_mission: Option<PathBuf>) -> PathBuf {
-    open_mission
-        .and_then(|file| file.parent().map(Path::to_path_buf))
-        .or_else(|| env::var_os("HOME").map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("/"))
+/// The home folder from `HOME`, canonical when it exists.
+pub(crate) fn current_home() -> Option<PathBuf> {
+    let home = env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)?;
+    Some(fs::canonicalize(&home).unwrap_or(home))
+}
+
+/// Refuses a folder the workspace rule does not allow: `/`, the home folder, any folder above
+/// it, or every folder when there is no home folder. `folder` must be canonical.
+pub(crate) fn folder_refusal(folder: &Path, home: Option<&Path>) -> Result<(), String> {
+    check_workspace_root(folder, home).map_err(|_| {
+        format!(
+            "Cannot save in {}: choose a folder inside your home folder, such as Documents. The home folder and the folders above it are not allowed.",
+            folder.display()
+        )
+    })
+}
+
+/// Checks the folder a chosen file would be written in. Run it before anything is written.
+pub(crate) fn check_save_folder(dest: &Path) -> Result<(), String> {
+    let parent = dest
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let folder = fs::canonicalize(parent)
+        .map_err(|err| format!("Could not save ({}): {err}.", dest.display()))?;
+    folder_refusal(&folder, current_home().as_deref())
+}
+
+/// Where a save panel starts, for an explicit home folder. The open mission's folder comes
+/// first when the rule allows it, then `Documents` inside the home folder, then the home folder.
+pub(crate) fn save_start_folder_for(open_folder: Option<&Path>, home: Option<&Path>) -> PathBuf {
+    if let Some(folder) = open_folder.filter(|folder| folder_refusal(folder, home).is_ok()) {
+        return folder.to_path_buf();
+    }
+    match home {
+        Some(home) => {
+            let documents = home.join("Documents");
+            if documents.is_dir() {
+                documents
+            } else {
+                home.to_path_buf()
+            }
+        }
+        None => PathBuf::from("/"),
+    }
+}
+
+/// Where a save panel starts, for the current home folder.
+pub(crate) fn save_start_folder(open_folder: Option<PathBuf>) -> PathBuf {
+    save_start_folder_for(open_folder.as_deref(), current_home().as_deref())
 }
 
 impl MainWindow {
@@ -80,11 +127,12 @@ impl MainWindow {
         if self.run_actions_blocked() {
             return;
         }
-        let open_mission = self
+        let open_folder = self
             .runner
             .as_ref()
-            .and_then(|runner| runner.mission_file_path());
-        let folder = start_folder(open_mission);
+            .and_then(|runner| runner.mission_file_path())
+            .and_then(|file| file.parent().map(Path::to_path_buf));
+        let folder = save_start_folder(open_folder);
         let receiver = cx.prompt_for_new_path(&folder, Some(SUGGESTED_NAME));
         cx.spawn_in(window, async move |this, cx| {
             let reply = receiver.await;
@@ -122,7 +170,11 @@ impl MainWindow {
         cx.spawn_in(window, async move |this, cx| {
             let job = path.clone();
             let written = bg
-                .spawn(async move { write_starter_script(&job).map(|()| job) })
+                .spawn(async move {
+                    check_save_folder(&job)
+                        .and_then(|()| write_starter_script(&job))
+                        .map(|()| job)
+                })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match written {
                 Ok(path) => this.request_open_mission(path, window, cx),

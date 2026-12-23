@@ -3,8 +3,12 @@
 //! file reads as an empty list, and a file that no longer exists is left out when the list is
 //! shown.
 
-use std::fs;
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use gpui_kit::Context;
 
@@ -98,14 +102,62 @@ pub fn save_recent(path: &Path, list: &[PathBuf]) -> Result<(), String> {
         ));
     }
     let temp = path.with_extension("json.tmp");
-    fs::write(&temp, text)
-        .and_then(|()| fs::rename(&temp, path))
-        .map_err(|err| {
+    // A leftover temp file or link is removed by its own name; remove_file does not follow a link.
+    if fs::symlink_metadata(&temp).is_ok() {
+        fs::remove_file(&temp).map_err(|err| {
             format!(
-                "Could not save the recent missions list ({}): {err}.",
-                path.display()
+                "Could not clear the recent missions temp file ({}): {err}.",
+                temp.display()
             )
-        })
+        })?;
+    }
+    // create_new never opens an existing path, so nothing can be written through a link that
+    // appears after the removal above.
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut file| file.write_all(text.as_bytes()));
+    if let Err(err) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(format!(
+            "Could not save the recent missions list ({}): {err}.",
+            path.display()
+        ));
+    }
+    fs::rename(&temp, path).map_err(|err| {
+        let _ = fs::remove_file(&temp);
+        format!(
+            "Could not save the recent missions list ({}): {err}.",
+            path.display()
+        )
+    })
+}
+
+/// The last request number handed out. Each save takes the next one, in the order the opens
+/// happened.
+static RECENT_REQUESTS: AtomicU64 = AtomicU64::new(0);
+/// The request number of the list last written to each file. A save with an older number is
+/// skipped, so a slow older save cannot put back an older list.
+static RECENT_WRITTEN: Mutex<BTreeMap<PathBuf, u64>> = Mutex::new(BTreeMap::new());
+
+/// The number for the next save request.
+pub fn next_recent_request() -> u64 {
+    RECENT_REQUESTS.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Saves the list unless a newer request already wrote this file. The lock is held for the
+/// write, so two saves to one file never interleave.
+pub fn save_recent_in_order(path: &Path, list: &[PathBuf], request: u64) -> Result<(), String> {
+    let mut written = RECENT_WRITTEN
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if written.get(path).is_some_and(|last| *last > request) {
+        return Ok(());
+    }
+    save_recent(path, list)?;
+    written.insert(path.to_path_buf(), request);
+    Ok(())
 }
 
 impl MainWindow {
@@ -136,9 +188,10 @@ impl MainWindow {
             return;
         };
         let list = self.recent_missions.clone();
+        let request = next_recent_request();
         let bg = cx.background_executor().clone();
         bg.spawn(async move {
-            if let Err(err) = save_recent(&file, &list) {
+            if let Err(err) = save_recent_in_order(&file, &list, request) {
                 eprintln!("{err}");
             }
         })

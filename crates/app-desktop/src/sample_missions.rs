@@ -3,13 +3,12 @@
 //! save panel, writes only that copy, then opens it through the same path as Open, so unsaved
 //! script text is asked about the same way. The engine folder is only read.
 
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{Context, Window};
 
-use crate::new_mission::mission_path_for_choice;
+use crate::new_mission::{check_save_folder, mission_path_for_choice, save_start_folder};
 use crate::shell::MainWindow;
 
 /// The folder inside the engine folder that holds the sample missions.
@@ -132,13 +131,6 @@ pub fn copy_sample(source: &Path, engine_dir: &Path, dest: &Path) -> Result<(), 
         .map_err(|err| format!("Could not save the copy ({}): {err}.", dest.display()))
 }
 
-/// The folder the save panel starts in: the home folder, else the root.
-fn home_folder() -> PathBuf {
-    env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
-}
-
 /// What a copy needs once the user has picked a path.
 struct SampleRequest {
     source: PathBuf,
@@ -175,7 +167,7 @@ impl MainWindow {
             }
         };
         self.close_help(window, cx);
-        let receiver = cx.prompt_for_new_path(&home_folder(), Some(file_name.as_str()));
+        let receiver = cx.prompt_for_new_path(&save_start_folder(None), Some(file_name.as_str()));
         let request = SampleRequest { source, engine };
         cx.spawn_in(window, async move |this, cx| {
             let reply = receiver.await;
@@ -218,9 +210,11 @@ impl MainWindow {
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
             let job = dest.clone();
-            let written =
-                bg.spawn(async move {
-                    copy_sample(&request.source, &request.engine, &job).map(|()| job)
+            let written = bg
+                .spawn(async move {
+                    check_save_folder(&job)
+                        .and_then(|()| copy_sample(&request.source, &request.engine, &job))
+                        .map(|()| job)
                 })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match written {

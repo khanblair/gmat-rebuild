@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process;
 
 use crate::recent_missions::{
-    RECENT_LIMIT, load_recent, parse_recent, push_recent, save_recent, visible_recent,
-    visible_recent_with,
+    RECENT_LIMIT, load_recent, next_recent_request, parse_recent, push_recent, save_recent,
+    save_recent_in_order, visible_recent, visible_recent_with,
 };
 
 /// An empty scratch folder for one test, removed first so old runs do not leak in.
@@ -113,4 +113,44 @@ fn save_refuses_a_link_in_place_of_the_list_file() {
     assert!(save_recent(&file, &[mission(1)]).is_err());
     assert!(load_recent(&file).is_empty());
     assert_eq!(fs::read_to_string(&target).expect("read target"), "[]");
+}
+
+#[test]
+fn an_older_save_that_finishes_last_does_not_put_back_an_older_list() {
+    let dir = scratch("ordered");
+    let file = dir.join("recent-missions.json");
+    let older = next_recent_request();
+    let newer = next_recent_request();
+    save_recent_in_order(&file, &[mission(2), mission(1)], newer).expect("newer save");
+    save_recent_in_order(&file, &[mission(1)], older).expect("older save");
+    assert_eq!(load_recent(&file), vec![mission(2), mission(1)]);
+}
+
+#[test]
+fn ordered_saves_in_request_order_write_the_newest_list() {
+    let dir = scratch("ordered-in-order");
+    let file = dir.join("recent-missions.json");
+    let first = next_recent_request();
+    let second = next_recent_request();
+    save_recent_in_order(&file, &[mission(1)], first).expect("first save");
+    save_recent_in_order(&file, &[mission(2), mission(1)], second).expect("second save");
+    assert_eq!(load_recent(&file), vec![mission(2), mission(1)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn save_does_not_write_through_a_link_at_the_temp_path() {
+    let dir = scratch("temp-link");
+    let target = dir.join("elsewhere.txt");
+    fs::write(&target, "keep").expect("write target");
+    let file = dir.join("recent-missions.json");
+    let temp = file.with_extension("json.tmp");
+    std::os::unix::fs::symlink(&target, &temp).expect("make temp link");
+    save_recent(&file, &[mission(1)]).expect("save list");
+    assert_eq!(fs::read_to_string(&target).expect("read target"), "keep");
+    assert_eq!(load_recent(&file), vec![mission(1)]);
+    assert!(
+        fs::symlink_metadata(&temp).is_err(),
+        "temp file left behind"
+    );
 }
