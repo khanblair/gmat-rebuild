@@ -4,8 +4,8 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Render, Role, StatefulInteractiveElement as _, Styled,
-    Subscription, TestSupportExt as _, Window,
+    IntoElement, ParentElement, Render, Role, StatefulInteractiveElement as _, StyleRefinement,
+    Styled, Subscription, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
         ActiveTheme as _, Disableable as _, Sizable as _, Theme,
@@ -27,7 +27,7 @@ use crate::{
         agent_panel_rows::{
             AgentConversationRow, AgentEntryView, AgentHeaderProps, CloseCallback,
             agent_close_tooltip, render_agent_header, render_composer_frame,
-            render_conversation_row, render_empty_state, render_turn_state_bar,
+            render_conversation_row, render_empty_state, render_working_line, tool_edges,
         },
         mode_menu::ModeMenu,
         permission_rule_list::PermissionRuleRow,
@@ -272,8 +272,16 @@ impl AgentPanel {
         }
         let count = self.rows.len();
         self.scroller_state.update(cx, |s, cx| {
+            // A reset follows the tail again, so remember a place the user scrolled up to.
+            let scrolled_up = !s.is_following_tail();
+            let place = s.logical_scroll_top();
             s.reset(count, cx);
-            if count > 0 {
+            if count == 0 {
+                return;
+            }
+            if scrolled_up {
+                s.scroll_to_offset(place, cx);
+            } else {
                 s.scroll_to_end(cx);
             }
         });
@@ -346,9 +354,13 @@ impl AgentPanel {
             move |ix, _, cx| {
                 rendered_indices.borrow_mut().insert(ix);
                 let theme = cx.theme().clone();
-                render_conversation_row(ix, entity.read(cx).rows.get(ix), &theme)
+                let panel = entity.read(cx);
+                let edges = tool_edges(&panel.rows, ix);
+                render_conversation_row(ix, panel.rows.get(ix), edges, &theme)
             },
         )
+        // Each row brings its own gap, so grouped tool call rows can touch.
+        .with_row_style(StyleRefinement::default().pb_0())
         .with_jump_button_label("Jump to latest")
         .size_full();
 
@@ -429,7 +441,10 @@ impl Render for AgentPanel {
             },
             cx,
         );
-        let state_bar = render_turn_state_bar(self.turn_state, &theme);
+        let working = self
+            .turn_state
+            .is_running()
+            .then(|| render_working_line(&theme));
         let token_total = tokens::render_token_total(self.reported_tokens, &theme);
         let body = self.render_body(cx);
         let allowances = self.render_allowances(&theme, cx);
@@ -451,7 +466,6 @@ impl Render for AgentPanel {
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
             .child(header)
-            .child(state_bar)
             .children(token_total)
             .child(
                 div()
@@ -461,6 +475,7 @@ impl Render for AgentPanel {
                     .overflow_hidden()
                     .child(body),
             )
+            .children(working)
             .children(allowances)
             .children(rules_problem)
             .children(bypass_notice)

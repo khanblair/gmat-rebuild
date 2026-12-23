@@ -89,8 +89,9 @@ fn empty_state_describes_agent_and_every_turn_state_shows_as_text(cx: &mut TestA
     cx.update(|window, _| {
         assert!(window.try_find("agent-panel-empty").is_some());
         assert!(window.try_find("agent-entry-list").is_none());
-        let badge = window.find("agent-turn-state");
-        assert_eq!(badge.label(), Some("Idle"));
+        // Idle draws no state bar and no working line.
+        assert!(window.try_find("agent-turn-state").is_none());
+        assert!(window.try_find("agent-working").is_none());
         assert!(window.try_find("agent-stop").is_none());
     });
 
@@ -113,9 +114,15 @@ fn empty_state_describes_agent_and_every_turn_state_shows_as_text(cx: &mut TestA
         );
 
         cx.update(|window, _| {
-            let badge = window.find("agent-turn-state");
-            assert_eq!(badge.label(), Some(state.label()));
             assert_eq!(window.try_find("agent-stop").is_some(), state.is_running());
+            // While a turn runs, a "Working" spinner line is drawn; it is gone once the turn ends.
+            match window.try_find("agent-working") {
+                Some(line) => {
+                    assert!(state.is_running(), "working line shown for {state:?}");
+                    assert_eq!(line.label(), Some("Working"));
+                }
+                None => assert!(!state.is_running(), "no working line for {state:?}"),
+            }
             if let AgentTurnState::Ended(kind @ (TurnEnd::Stopped | TurnEnd::Error)) = state {
                 let end_line = window.find("agent-end-line-0");
                 let label = end_line.label().expect("end line label");

@@ -21,9 +21,7 @@ use crate::{
         diff_view::DiffView,
         safe_text::escape_visible_text,
     },
-    tokens::{
-        ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
-    },
+    tokens::{ICON_SMALL, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE},
 };
 
 struct EscapedToolFields {
@@ -184,6 +182,19 @@ impl ToolCallRow {
                 theme,
             ));
         }
+        // The header cuts a long target, so the details show all of it.
+        if !self.escaped.target.is_empty() {
+            container = container.child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_size(px(TYPE_LABEL_SIZE))
+                    .text_color(theme.muted_foreground)
+                    .child(self.escaped.target.clone()),
+            );
+        }
         if let Some(detail) = &self.escaped.detail {
             container = container.child(
                 div()
@@ -300,25 +311,25 @@ fn build_diff_view(
     }
 }
 
+/// The action and its target on one line. A long target is cut with an ellipsis.
 fn render_header_summary(action: &str, target: &str, theme: &Theme) -> impl IntoElement {
-    v_flex()
+    h_flex()
         .flex_1()
         .min_w_0()
+        .items_center()
         .gap(px(SPACE_1))
         .child(
             div()
-                .w_full()
-                .min_w_0()
-                .whitespace_normal()
+                .flex_shrink_0()
                 .text_size(px(TYPE_DENSE_SIZE))
                 .text_color(theme.foreground)
                 .child(action.to_owned()),
         )
         .child(
             div()
-                .w_full()
+                .flex_1()
                 .min_w_0()
-                .whitespace_normal()
+                .truncate()
                 .font_family(theme.mono_font_family.clone())
                 .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(theme.muted_foreground)
@@ -412,15 +423,12 @@ impl Render for ToolCallRow {
         let theme = cx.theme().clone();
         let details = self.item.expanded.then(|| self.render_details(&theme));
 
+        // The frame around the row comes from the list it sits in (`agent_panel_rows`).
         v_flex()
             .id(ElementId::Name(format!("tool-row-{}", self.item.id).into()))
             .test_support()
             .w_full()
             .min_w_0()
-            .rounded(px(RADIUS_CONTROL))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.background)
             .overflow_hidden()
             .child(self.render_header(&theme, cx))
             .children(self.render_undo(&theme, cx))

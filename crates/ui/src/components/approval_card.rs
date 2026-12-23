@@ -294,17 +294,20 @@ impl ApprovalCard {
                 this.emit_decision(generation, ApprovalDecision::Refuse, cx);
             }));
 
+        // An external action is allowed once; the warning color marks it.
+        let external = self.request.risk == RiskClass::External;
+        let allow_label = if external { "Allow once" } else { "Allow" };
         let allow_base = Button::new(ElementId::Name(format!("approval-allow-{id}").into()))
             .small()
-            .label("Allow")
-            .accessibility_label("Allow")
+            .label(allow_label)
+            .accessibility_label(allow_label)
             .track_focus(&self.allow_focus)
             .tab_stop(true)
             .disabled(!allow_enabled)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.emit_decision(generation, ApprovalDecision::Allow, cx);
             }));
-        let allow_btn = if self.request.risk == RiskClass::External {
+        let allow_btn = if external {
             allow_base.warning()
         } else {
             allow_base.primary()
@@ -313,7 +316,7 @@ impl ApprovalCard {
         let session_btn = show_session.then(|| {
             Button::new(ElementId::Name(format!("approval-session-{id}").into()))
                 .small()
-                .outline()
+                .link()
                 .label("Allow edits for this session")
                 .accessibility_label("Allow edits for this session")
                 .track_focus(&self.session_focus)

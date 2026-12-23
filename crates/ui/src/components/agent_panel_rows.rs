@@ -13,12 +13,12 @@ use gpui_kit::{
         spinner::Spinner,
         v_flex,
     },
-    div, px,
+    div, px, relative,
 };
 
 use crate::{
     components::{
-        agent_conversation_model::{AgentTurnState, TurnEnd},
+        agent_conversation_model::TurnEnd,
         approval_card::ApprovalCard,
         mode_menu::ModeMenu,
         panel_header::panel_header,
@@ -32,10 +32,13 @@ use crate::{
         tool_call_row::ToolCallRow,
     },
     tokens::{
-        CONTROL_HEIGHT, ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_LINE,
-        TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
+        CONTROL_HEIGHT, ICON_SMALL, RADIUS_COMPOSER, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3,
+        SPACE_4, TYPE_DENSE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
     },
 };
+
+/// Widest share of the panel that one of your messages fills.
+pub const USER_BUBBLE_MAX_WIDTH: f32 = 0.85;
 
 /// Header close button tooltip when the panel is shown as a compact overlay.
 pub const AGENT_CLOSE_OVERLAY_TOOLTIP: &str = "Close agent overlay (Esc)";
@@ -210,38 +213,30 @@ pub(crate) fn render_empty_state(cx: &App) -> impl IntoElement {
         ))
 }
 
-pub(crate) fn render_turn_state_bar(state: AgentTurnState, theme: &Theme) -> impl IntoElement {
-    let color = state.color(theme);
-    let icon = if state.uses_spinner() {
-        Spinner::new().xsmall().color(color).into_any_element()
-    } else {
-        Icon::new(state.icon())
-            .with_size(px(ICON_SMALL))
-            .text_color(color)
-            .into_any_element()
-    };
-
+/// The spinner line shown at the end of the conversation while a turn runs.
+pub(crate) fn render_working_line(theme: &Theme) -> impl IntoElement + use<> {
     h_flex()
-        .id("agent-turn-state")
+        .id("agent-working")
         .test_support()
         .role(Role::Status)
-        .aria_label(state.label())
+        .aria_label("Working")
         .w_full()
         .flex_shrink_0()
         .items_center()
         .gap(px(SPACE_2))
         .px(px(SPACE_3))
         .py(px(SPACE_1))
-        .bg(theme.background)
-        .border_b_1()
-        .border_color(theme.border)
-        .child(icon)
+        .child(
+            Spinner::new()
+                .xsmall()
+                .color(theme.muted_foreground)
+                .into_any_element(),
+        )
         .child(
             div()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color)
-                .child(state.label()),
+                .text_size(px(TYPE_DENSE_SIZE))
+                .text_color(theme.muted_foreground)
+                .child("Working"),
         )
 }
 
@@ -284,63 +279,50 @@ pub(crate) fn render_user_message_row(
     escaped: &EscapedText,
     theme: &Theme,
 ) -> impl IntoElement {
-    let mut box_el = v_flex()
+    // A right-aligned bubble. Its label is for screen readers only; no "You" text is drawn.
+    let mut bubble = v_flex()
         .id(ElementId::Name(format!("agent-msg-{id}").into()))
         .test_support()
         .role(Role::Group)
         .aria_label(format!("You: {}", escaped.text))
-        .w_full()
+        .max_w(relative(USER_BUBBLE_MAX_WIDTH))
         .min_w_0()
-        .p(px(SPACE_2))
+        .overflow_hidden()
+        .px(px(SPACE_3))
+        .py(px(SPACE_2))
         .gap(px(SPACE_1))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.muted)
-        .child(
-            div()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.muted_foreground)
-                .child("You"),
-        );
+        .rounded(px(RADIUS_COMPOSER))
+        .bg(theme.muted);
 
     if escaped.had_escaped {
-        box_el = box_el.child(render_escaped_notice(theme));
+        bubble = bubble.child(render_escaped_notice(theme));
     }
-    box_el.child(render_chat_text(&escaped.text, theme))
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .justify_end()
+        .child(bubble.child(render_chat_text(&escaped.text, theme)))
 }
 
+/// Agent answers are plain text: no box and no label. The accessibility label keeps "Agent".
 pub(crate) fn render_agent_text_row(
     id: &str,
     escaped: &EscapedText,
     theme: &Theme,
 ) -> impl IntoElement {
-    let mut box_el = v_flex()
+    let mut text_el = v_flex()
         .id(ElementId::Name(format!("agent-msg-{id}").into()))
         .test_support()
         .role(Role::Group)
         .aria_label(format!("Agent: {}", escaped.text))
         .w_full()
         .min_w_0()
-        .p(px(SPACE_2))
-        .gap(px(SPACE_1))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background)
-        .child(
-            div()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.muted_foreground)
-                .child("Agent"),
-        );
+        .gap(px(SPACE_1));
 
     if escaped.had_escaped {
-        box_el = box_el.child(render_escaped_notice(theme));
+        text_el = text_el.child(render_escaped_notice(theme));
     }
-    box_el.child(render_chat_text(&escaped.text, theme))
+    text_el.child(render_chat_text(&escaped.text, theme))
 }
 
 pub(crate) fn render_end_line_row(
@@ -356,51 +338,94 @@ pub(crate) fn render_end_line_row(
     };
     let had_escaped = detail.is_some_and(|d| d.had_escaped);
 
-    let mut row = v_flex()
+    // One line: icon, word, then the cause. The cause wraps under the word when it is long.
+    let line = h_flex()
         .id(ElementId::Name(format!("agent-end-line-{ix}").into()))
         .test_support()
         .role(Role::Status)
         .aria_label(label)
         .w_full()
         .min_w_0()
-        .px(px(SPACE_2))
-        .py(px(SPACE_2))
-        .gap(px(SPACE_1))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(color)
-        .bg(theme.background)
+        .items_start()
+        .gap(px(SPACE_2))
+        .py(px(SPACE_1))
         .child(
-            h_flex()
-                .w_full()
-                .items_center()
-                .gap(px(SPACE_2))
-                .child(
-                    Icon::new(kind.icon())
-                        .with_size(px(ICON_SMALL))
-                        .text_color(color),
-                )
-                .child(
-                    div()
-                        .text_size(px(TYPE_LABEL_SIZE))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(color)
-                        .child(kind.label()),
-                ),
-        );
+            Icon::new(kind.icon())
+                .with_size(px(ICON_SMALL))
+                .text_color(color),
+        )
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(TYPE_LABEL_SIZE))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(color)
+                .child(kind.label()),
+        )
+        .children(detail.map(|d| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .whitespace_normal()
+                .text_size(px(TYPE_DENSE_SIZE))
+                .line_height(px(TYPE_DENSE_LINE))
+                .text_color(theme.muted_foreground)
+                .child(d.text.clone())
+        }));
 
-    if had_escaped {
-        row = row.child(render_escaped_notice(theme));
+    v_flex()
+        .w_full()
+        .min_w_0()
+        .child(line)
+        .children(had_escaped.then(|| render_escaped_notice(theme)))
+}
+
+/// Where a tool call row sits among its neighbours. Tool call rows that follow each other form
+/// one bordered list: they touch, and only the first and last rows carry the outer edges.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ToolEdges {
+    pub(crate) joins_above: bool,
+    pub(crate) joins_below: bool,
+}
+
+/// The edges of row `ix`. A row that is not a tool call has no edges to join.
+pub(crate) fn tool_edges(rows: &[AgentConversationRow], ix: usize) -> ToolEdges {
+    let is_tool =
+        |row: Option<&AgentConversationRow>| matches!(row, Some(AgentConversationRow::ToolCall(_)));
+    if !is_tool(rows.get(ix)) {
+        return ToolEdges::default();
     }
-    if let Some(detail) = detail {
-        row = row.child(render_chat_text(&detail.text, theme));
+    ToolEdges {
+        joins_above: ix > 0 && is_tool(rows.get(ix - 1)),
+        joins_below: is_tool(rows.get(ix + 1)),
     }
-    row
+}
+
+/// Frames one tool call row. Each row has a top rule, which is also the divider between grouped
+/// rows; the list's outer corners and bottom rule belong to its first and last row.
+fn render_tool_frame(child: impl IntoElement, edges: ToolEdges, theme: &Theme) -> impl IntoElement {
+    let mut frame = div()
+        .w_full()
+        .min_w_0()
+        .overflow_hidden()
+        .border_l_1()
+        .border_r_1()
+        .border_t_1()
+        .border_color(theme.border)
+        .bg(theme.background);
+    if !edges.joins_above {
+        frame = frame.rounded_t(px(RADIUS_CONTROL));
+    }
+    if !edges.joins_below {
+        frame = frame.border_b_1().rounded_b(px(RADIUS_CONTROL));
+    }
+    frame.child(child)
 }
 
 pub(crate) fn render_conversation_row(
     ix: usize,
     row: Option<&AgentConversationRow>,
+    edges: ToolEdges,
     theme: &Theme,
 ) -> impl IntoElement + use<> {
     let Some(row) = row else {
@@ -414,7 +439,9 @@ pub(crate) fn render_conversation_row(
             render_agent_text_row(id, escaped, theme).into_any_element()
         }
         AgentConversationRow::Thinking(entity) => entity.clone().into_any_element(),
-        AgentConversationRow::ToolCall(entity) => entity.clone().into_any_element(),
+        AgentConversationRow::ToolCall(entity) => {
+            render_tool_frame(entity.clone(), edges, theme).into_any_element()
+        }
         AgentConversationRow::Approval(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Plan(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Question {
@@ -426,11 +453,13 @@ pub(crate) fn render_conversation_row(
         }
     };
 
+    // Grouped tool call rows touch: only a row with no tool call below it leaves a gap.
+    let pad_bottom = if edges.joins_below { 0.0 } else { SPACE_4 };
     div()
         .w_full()
         .min_w_0()
         .px(px(SPACE_3))
-        .py(px(SPACE_1))
+        .pb(px(pad_bottom))
         .child(inner)
         .into_any_element()
 }

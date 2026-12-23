@@ -8,7 +8,7 @@ use gpui_kit::{
     Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     Render, Role, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _,
+        ActiveTheme as _, Disableable as _, Sizable as _, Theme,
         button::{Button, ButtonVariants as _},
         h_flex, v_flex,
     },
@@ -114,6 +114,38 @@ impl PlanCard {
     }
 }
 
+/// Whether a plan line starts with its own list marker: `1.`, `1)`, `-` or `*`.
+fn has_own_marker(line: &str) -> bool {
+    let line = line.trim_start();
+    if line.starts_with("- ") || line.starts_with("* ") {
+        return true;
+    }
+    let rest = line.trim_start_matches(|ch: char| ch.is_ascii_digit());
+    rest.len() < line.len() && (rest.starts_with(". ") || rest.starts_with(") "))
+}
+
+/// One step of the plan: its number in a fixed column, then the text, which wraps.
+fn plan_step(number: Option<usize>, text: &str, theme: &Theme) -> impl IntoElement + use<> {
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .items_start()
+        .gap(px(SPACE_2))
+        .children(number.map(|number| {
+            div()
+                .flex_shrink_0()
+                .text_color(theme.muted_foreground)
+                .child(format!("{number}."))
+        }))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .whitespace_normal()
+                .child(text.to_owned()),
+        )
+}
+
 impl Render for PlanCard {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -124,7 +156,7 @@ impl Render for PlanCard {
             .is_open()
             .then(|| self.render_actions(cx));
 
-        // The plan is plain text. Each line is its own row, so line breaks show.
+        // The plan is plain text. Each non-empty line is one numbered step.
         let body = v_flex()
             .w_full()
             .min_w_0()
@@ -136,7 +168,15 @@ impl Render for PlanCard {
                 self.request
                     .text
                     .lines()
-                    .map(|line| div().w_full().min_w_0().child(line.to_owned())),
+                    .filter(|line| !line.trim().is_empty())
+                    .scan(0, |step, line| {
+                        // A line that brings its own marker is shown as written.
+                        let number = (!has_own_marker(line)).then(|| {
+                            *step += 1;
+                            *step
+                        });
+                        Some(plan_step(number, line, &theme))
+                    }),
             );
 
         let header = h_flex()
@@ -171,5 +211,25 @@ impl Render for PlanCard {
             .child(header)
             .child(body)
             .children(actions)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_own_marker;
+
+    #[test]
+    fn a_line_with_its_own_marker_is_not_numbered_again() {
+        for line in ["1. Raise apogee", " 12) Burn", "- Check", "* Run"] {
+            assert!(has_own_marker(line), "{line}");
+        }
+        for line in [
+            "Raise apogee",
+            "2 burns are needed",
+            "-0.5 km/s",
+            "1.5 orbits",
+        ] {
+            assert!(!has_own_marker(line), "{line}");
+        }
     }
 }
