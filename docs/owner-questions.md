@@ -6,7 +6,7 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 
 | # | Question | What happens until you answer |
 | --- | --- | --- |
-| A1 | Open a pull request and merge `feat/p1-actions-agent-run-wiring` into `main`? CI runs only on pull requests and on `main`, so pushes to this branch are checked on this Mac only. | Progress is pushed to the branch. No pull request, no merge. |
+| A1 | Open a pull request and merge `feat/p1-actions-agent-run-wiring` into `main`? CI runs only on pull requests and on `main`, so pushes to this branch are not checked there (the full CI checks passed once on `5f6bc5a`, through a release dry run). | Progress is pushed to the branch. No pull request, no merge. |
 | A2 | Add a small lock script (`scripts/one-at-a-time`) and a rule in `AGENTS.md`, so two workers can never build or test at once? Today only the briefs forbid it. | The briefs forbid it; nothing enforces it. |
 | Q1 | Product name? `gmat-rebuild` is a working name. | The working name stays. |
 | Q7 | Must the agent evaluation pass on every provider, or only the default model (proposed)? | Only the default model is planned. |

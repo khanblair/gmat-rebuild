@@ -1,0 +1,217 @@
+#!/bin/sh
+# Times stock GMAT runs through GmatConsole and through app-cli (engine host),
+# alternating the two, and prints the medians and the overhead of the app.
+#
+# Usage: sh scripts/measure-run [--repeats N] [--timeout SECONDS]
+#
+# Needs a built engine (scripts/build-engine), the engine host
+# (build/engine-host/engine-host) and the release app-cli (cargo build --release -p
+# app-cli). app-cli runs against build/engine/gmat itself, as the app does. The
+# sandboxed host loads GMAT libraries by an absolute path into build/engine, so a
+# copy of the engine cannot be used for app-cli.
+# GmatConsole runs use one temporary copy of the engine, made once and reused; its
+# output folder is emptied before each run. A fresh copy per run would make macOS
+# check the new binaries again and bias the console time.
+# Each sample gets one untimed warm-up run per tool before the timed pairs.
+# app-cli writes run records into a workspace, so it runs on a copy of the sample
+# script in a temporary "samples" folder, not in build/engine. GMAT resolves paths
+# like ../samples/SupportFiles from the script folder, so that folder is copied too.
+# Set MEASURE_RUN_TMP to a folder to keep the temporary files; otherwise they are
+# removed. Time from click to engine running is not measured: the run record has no
+# engine-ready time.
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+exec python3 -I - "$project_root" "$@" <<'PY'
+import argparse
+import json
+import os
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+# Stock samples with no OpenFrames objects that complete in a few seconds or more.
+# Shorter samples finish in well under a second and are too noisy to time.
+SAMPLES = [
+    "Tut_Orbit_Estimation_using_DSN_Range_and_Doppler_Data.script",
+    "Tut_Simulate_DSN_Range_and_Doppler_Data_3_weeks.script",
+    "Tut_Inter_Spacecraft_Tracking.script",
+    "Ex_Contact_Location_Station_Mask.script",
+    "Ex_MarsExponentialAtmosphere.script",
+    "Ex_Propagate_Covariance.script",
+    "Ex_SchattenFile_NominalCycle_Mean.script",
+    "Ex_GMATFunction_Math.script",
+]
+RUN_OVERHEAD_BUDGET = 0.10  # app at most 10 percent slower than GmatConsole
+
+
+def parse_args(root):
+    parser = argparse.ArgumentParser(description="Time GmatConsole against app-cli run.")
+    parser.add_argument("--repeats", type=int, default=3, help="pairs of runs per sample")
+    parser.add_argument("--timeout", type=int, default=600, help="seconds per run")
+    parser.add_argument("--engine", default=str(root / "build/engine/gmat"))
+    parser.add_argument("--host", default=str(root / "build/engine-host/engine-host"))
+    parser.add_argument("--app-cli", default=str(root / "target/release/app-cli"))
+    return parser.parse_args(sys.argv[2:])
+
+
+def clone_engine(engine, destination):
+    try:
+        subprocess.run(["cp", "-cR", str(engine), str(destination)], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.CalledProcessError):
+        if destination.exists():
+            shutil.rmtree(destination)
+        shutil.copytree(engine, destination, symlinks=True)
+
+
+def clear_output(engine_copy):
+    """Empties the output folder so each console run starts with no GmatLog.txt."""
+    output = engine_copy / "output"
+    output.mkdir(exist_ok=True)
+    for path in output.rglob("*"):
+        if path.is_file() and not path.is_symlink():
+            path.unlink()
+
+
+def run_console(console_copy, mission, timeout):
+    """Returns (seconds, completed)."""
+    clear_output(console_copy)
+    started = time.monotonic()
+    done = subprocess.run([str(console_copy / "bin/GmatConsole"), "--run", str(mission)],
+                          cwd=console_copy, stdin=subprocess.DEVNULL, capture_output=True,
+                          text=True, errors="replace", timeout=timeout)
+    elapsed = time.monotonic() - started
+    ok = done.returncode == 0 and "Mission run completed." in done.stdout + done.stderr
+    return elapsed, ok, "" if ok else (done.stdout + done.stderr).strip()[-200:]
+
+
+def run_app(args, engine, workspace, mission):
+    """Returns (seconds, completed, detail). detail is the outcome and reason on failure."""
+    command = [args.app_cli, "run", str(mission), "--workspace", str(workspace),
+               "--host", args.host, "--engine", str(engine),
+               "--timeout", str(args.timeout), "--json"]
+    started = time.monotonic()
+    done = subprocess.run(command, cwd=workspace, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, errors="replace",
+                          timeout=args.timeout + 60)
+    elapsed = time.monotonic() - started
+    try:
+        record = json.loads(done.stdout)
+    except ValueError:
+        return elapsed, False, done.stderr.strip()[:200]
+    outcome = record.get("outcome")
+    # "unverified" and "not-converged" runs finished too: they describe solver
+    # status, which does not change the time GMAT took.
+    finished = outcome in ("completed", "unverified", "not-converged")
+    if finished and record.get("engine_status") == 1:
+        return elapsed, True, ""
+    return elapsed, False, f"outcome {outcome}: {str(record.get('reason') or '')[:200]}"
+
+
+def median(values):
+    """Median of the values that are not None, or None when there are none."""
+    values = [value for value in values if value is not None]
+    return statistics.median(values) if values else None
+
+
+def time_once(args, paths, tool, name):
+    """Runs one sample with one tool. Returns (seconds or None, detail)."""
+    if tool == "console":
+        elapsed, ok, detail = run_console(paths["console"], paths["console"] / "samples" / name,
+                                          args.timeout)
+        return (elapsed if ok else None), f"console: {detail}"
+    elapsed, ok, detail = run_app(args, paths["engine"], paths["workspace"],
+                                  paths["workspace"] / "samples" / name)
+    return (elapsed if ok else None), f"app {detail}"
+
+
+def warm_up(args, paths, name):
+    """One untimed run per tool, so first-run costs stay out of the timings."""
+    time_once(args, paths, "console", name)
+    time_once(args, paths, "app", name)
+
+
+def time_pair(args, paths, name, repeat):
+    """One timed console run and one timed app run, in alternating order."""
+    order = ("console", "app") if repeat % 2 == 0 else ("app", "console")
+    timings, failures = {}, []
+    for tool in order:
+        elapsed, detail = time_once(args, paths, tool, name)
+        timings[tool] = elapsed
+        if elapsed is None:
+            failures.append(f"{detail} (repeat {repeat})")
+    return timings, failures
+
+
+def measure(args, paths):
+    """Returns {sample: (console median, app median, failures)}; a median is None if no run completed."""
+    results = {}
+    source, staged = paths["engine"] / "samples", paths["workspace"] / "samples"
+    shutil.copytree(source / "SupportFiles", staged / "SupportFiles", dirs_exist_ok=True)
+    for name in SAMPLES:
+        shutil.copy2(source / name, staged / name)
+        warm_up(args, paths, name)
+        console_times, app_times, failures = [], [], []
+        for repeat in range(args.repeats):
+            timings, problems = time_pair(args, paths, name, repeat)
+            console_times.append(timings["console"])
+            app_times.append(timings["app"])
+            failures.extend(problems)
+        results[name] = (median(console_times), median(app_times), failures)
+    return results
+
+
+def report(results, repeats):
+    print(f"repeats per sample: {repeats} (medians in seconds, completed runs only)")
+    print(f"{'sample':<60} {'console':>9} {'app':>9} {'overhead':>9}")
+    overheads = []
+    for name, (console, app, failures) in results.items():
+        if console is None or app is None:
+            print(f"{name:<60} {'-' if console is None else f'{console:.2f}':>9} "
+                  f"{'-' if app is None else f'{app:.2f}':>9} {'n/a':>9}")
+        else:
+            overhead = (app - console) / console
+            overheads.append((overhead, name, console, app))
+            print(f"{name:<60} {console:9.2f} {app:9.2f} {overhead:8.1%}")
+        for failure in failures:
+            print(f"  not completed: {failure}")
+    if not overheads:
+        print("overhead: not measured, no sample completed under both tools")
+        return
+    values = [item[0] for item in overheads]
+    print(f"median overhead across samples: {statistics.median(values):.1%} "
+          f"(budget {RUN_OVERHEAD_BUDGET:.0%}, most overhead {max(values):.1%})")
+    print("run start: not measured (the run record has no engine-ready time)")
+
+
+def main():
+    root = Path(sys.argv[1])
+    args = parse_args(root)
+    engine = Path(args.engine)
+    for required in (engine / "bin/GmatConsole", Path(args.host), Path(args.app_cli)):
+        if not required.exists():
+            sys.exit(f"missing {required}: see the script header for what to build first")
+    keep = os.environ.get("MEASURE_RUN_TMP")
+    workdir = Path(keep) if keep else Path(tempfile.mkdtemp(prefix="measure-run-"))
+    workdir.mkdir(parents=True, exist_ok=True)
+    try:
+        console = workdir / "console-engine"
+        clone_engine(engine, console)
+        workspace = workdir / "workspace"
+        workspace.mkdir(exist_ok=True)
+        paths = {"engine": engine, "console": console, "workspace": workspace}
+        results = measure(args, paths)
+    finally:
+        if not keep:
+            shutil.rmtree(workdir, ignore_errors=True)
+    report(results, args.repeats)
+
+
+main()
+PY

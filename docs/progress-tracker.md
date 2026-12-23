@@ -47,11 +47,12 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-08 | Haiku, lead | Done | `tests/parity/tolerances.json`, measured from the baseline, with a reason per type and per sensitive sample; reviewed twice |
 | P5-03 | Haiku, lead | Done | The build includes the Python and external force model plugins for an installed Python; the Python samples match stock; a missing Python is named to the user and the agent |
+| P7-04 | Haiku, lead | Partly done | Run time budget met; editor model far inside its budget (`architecture.md`). Open: frame, input, app start and click-to-running times in the window |
 | P7-01 | Haiku, lead | Partly done | Our arm64 build matches stock on all 162 samples within tolerance; 15 noisy ones are not judged on numbers, 3 checked by hand (`tests/parity/baseline/README.md`). Open: x86_64 pass of our build |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
 | P0-13 | agy (Gemini), lead | Partly done | Tool loop passes on all five against mock servers; live calls are the owner's (spend) |
-| P0-16 | Codex, lead | Done | `release.yml` and `scripts/package-release`; manual dry run passed, nothing published |
+| P0-16 | Codex, lead | Done | `release.yml` and `scripts/package-release`; nothing published. Dry run on `5f6bc5a`: CI checks pass, packaging stops on missing licence texts (A4, O5; GMAT and Xerces texts are not on the runner) |
 | P1-01 | agy (Gemini), Haiku, lead | Done | Host and client tests pass; sandboxed live runs pass; gaps: deleted-plot drop count untested; the host stops when the app dies (checked by killing `app-cli` mid run) |
 | P1-02 | agy (Gemini), Haiku, lead | Done | Every action of the P1 groups built and tested (mission, script, run, results); run actions checked on the real engine; results reads reviewed |
 | P1-03 | Haiku, Codex, lead | Done | Reviewed and fixed; app-core tests and the live run test pass |
@@ -142,9 +143,8 @@ Answered questions: [archive/questions.md](archive/questions.md).
 
 | Date | Change |
 | --- | --- |
-| 2026-12-23 | Parity result of our build in the baseline README; view tools noted in `architecture.md` |
+| 2026-12-23 | Measured budgets and the engine host library path limit added to `architecture.md` |
 
 ## Notes for later
 
 - Yukon gave a worse lunar flyby answer than NASA's printed VF13ad one (-0.1446 against -0.0915 km/s). Its own step 5 reached -0.0878 under one more limit, so test starting guesses and tighter settings, then IPOPT, before building the stand-ins (P5-04).
-- GMAT-Qt and GMAT-mcp cover parts of this idea; read their code before P1.

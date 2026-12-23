@@ -359,3 +359,7 @@ impl DiagnosticList {
         self.items.iter().any(|d| d.line == line)
     }
 }
+
+#[cfg(test)]
+#[path = "script_editor_perf_tests.rs"]
+mod script_editor_perf_tests;

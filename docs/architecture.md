@@ -177,6 +177,8 @@ Events: `run.state`, `run.message`, `run.plot_data`, `mission.changed`, `approva
 
 The host sets GMAT's output path to the run folder. Backups are the user's (git recommended for missions).
 
+The app bundle is not built yet (the release package holds `app-cli` only). `engine-host` and `openframes-save` hold an absolute library path into `build/engine`, so the bundle step must rewrite it.
+
 ## Performance budgets (proposed)
 
 | Path | Metric | Budget | Measured by |
@@ -185,9 +187,19 @@ The host sets GMAT's output path to the run folder. Backups are the user's (git 
 | Input | Longest block | 100 ms | Frame timing log |
 | App start | Time to usable window | 2 s | Timed cold start |
 | Run start | Click to engine running | 500 ms (the console adds about 0.3 s) | Run record |
-| Run time | Against `GmatConsole` | At most 10 percent slower | Parity suite |
+| Run time | Against `GmatConsole` | At most 10 percent slower | `scripts/measure-run` |
 | Editor | Keystroke to screen, 10,000 lines | 16.7 ms | Editor benchmark |
 | Plots | Points drawn at 60 frames per second | Set in spike C | Plot benchmark |
+
+Measured on 2026-12-23 (Apple M3, release build):
+
+| Path | Result | Limit of the measurement |
+| --- | --- | --- |
+| Run time | Median of 8 samples 1.0 percent faster than `GmatConsole`, worst 4.5 percent slower. Met | `app-cli`, not the window; 3 runs per tool |
+| Run start | The shortest sample takes 0.13 s from start to end in `app-cli`, so the engine starts well within 500 ms from the command line | Click to engine running in the app is not measured |
+| Editor, 10,000 lines | Text change for one keystroke under 2 microseconds; a line lookup near the end about 70 microseconds | Model only; layout and drawing are not timed |
+
+Not yet measured in the app: late frames, paint time, longest input block, app start time.
 
 ## Key decisions and trade-offs
 

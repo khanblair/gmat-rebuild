@@ -34,3 +34,4 @@ Moved out of [progress-tracker.md](../progress-tracker.md), which keeps the newe
 | 2026-12-22 | Ignore two unmaintained notices (`paste`, `ttf-parser`) | Both come through GPUI with no safe upgrade | deny.toml |
 
 - Checked on 2026-12-22 (`codex` 0.179.0, `agy` 1.6.1): both read `AGENTS.md` and refuse writes outside the work folder. Codex's sandbox has no network. `agy` with an allowed shell command does reach the network. `cargo build` works in both for a crate with no dependencies.
+- GMAT-Qt and GMAT-mcp cover parts of this idea; read their code before P1.
