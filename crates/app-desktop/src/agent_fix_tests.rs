@@ -18,6 +18,7 @@ use ui::{
 use crate::{actions, panels::agent_panel::AgentEntryView, shell::MainWindow};
 
 fn open_window(cx: &mut TestAppContext) -> (Entity<MainWindow>, &mut VisualTestContext) {
+    cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
         ui::init_theme(cx).expect("embedded theme loads");

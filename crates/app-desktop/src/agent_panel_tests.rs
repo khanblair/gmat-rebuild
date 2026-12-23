@@ -18,6 +18,7 @@ pub(crate) fn open_window(
     width: f32,
     height: f32,
 ) -> (Entity<MainWindow>, &mut VisualTestContext) {
+    cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
         ui::init_theme(cx).expect("embedded theme loads");

@@ -21,6 +21,7 @@ const ACHIEVE_HTML: &str = "<html><head><title>Achieve</title></head><body>\
 <pre>Achieve.Element1 = 5</pre></body></html>";
 
 fn open_main_window(cx: &mut TestAppContext) -> (Entity<MainWindow>, &mut VisualTestContext) {
+    cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
         ui::init_theme(cx).expect("embedded theme loads");

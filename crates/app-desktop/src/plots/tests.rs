@@ -61,6 +61,7 @@ fn orbit_point(number: u64) -> PlotPoint {
 }
 
 fn open_workspace(cx: &mut TestAppContext) -> (Entity<PlotWorkspace>, &mut VisualTestContext) {
+    cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
         ui::init_theme(cx).expect("embedded theme loads");

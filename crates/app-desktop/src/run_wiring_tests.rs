@@ -136,6 +136,7 @@ fn open_wired_window(
     cx: &mut TestAppContext,
     config: RunAppConfig,
 ) -> (Entity<MainWindow>, &mut VisualTestContext) {
+    cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);
         ui::init_theme(cx).expect("embedded theme loads");
