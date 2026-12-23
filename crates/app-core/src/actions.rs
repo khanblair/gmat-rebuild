@@ -8,10 +8,10 @@ use serde_json::Value;
 
 use crate::action_dispatch::{
     AskCall, AuditCtx, SessionState, StoredRequest, args_digest, authorize_approval,
-    bounded_json_bytes, digest_json, handle_allow, handle_ask, mode_label, parse_args,
-    validate_call,
+    bounded_json_bytes, digest_json, handle_allow, handle_ask, mode_label, validate_call,
 };
 use crate::action_fs::{run_mission_open, run_script_read, validate_mission_path};
+use crate::action_resource::run_user_resource;
 use crate::action_results::{read_action, read_action_audited};
 pub use crate::action_run::StartedRun;
 use crate::action_run::{RunHandles, RunWork, check_start, run_direct, run_status, run_work};
@@ -25,7 +25,7 @@ pub use crate::action_types::{
 };
 use crate::action_types::{ParsedArgs, find_action};
 use crate::action_user_write::{
-    approve_write, is_user_write, run_user_mission_new, run_user_script_edit, user_write_failed,
+    approve_write, parse_user_args, run_user_mission_new, run_user_script_edit, user_write_failed,
 };
 use crate::audit::{Actor, ArgumentDigest, AuditEntry, AuditError, AuditLog, AuditResult};
 use crate::permissions::{
@@ -284,19 +284,7 @@ impl ActionSession {
         })?;
         let arg_digest = digest_json(&args);
         let mut state = self.lock()?;
-        let parsed = match parse_args(def, args) {
-            Ok(parsed) => parsed,
-            Err(err) if is_user_write(def.name) => {
-                return Err(user_write_failed(
-                    &state,
-                    def.name,
-                    &arg_digest,
-                    (Decision::Refuse, AuditResult::Refused),
-                    err,
-                ));
-            }
-            Err(err) => return Err(err),
-        };
+        let parsed = parse_user_args(&state, def, &arg_digest, args)?;
         let workspace = state.undo.workspace_root().to_path_buf();
         let refused = parsed
             .path()
@@ -335,6 +323,7 @@ impl ActionSession {
                 drop(state);
                 read_action(&self.runs, parsed)
             }
+            other => run_user_resource(&mut state, &workspace, def.name, &arg_digest, other),
         }
     }
 

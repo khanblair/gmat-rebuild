@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::action_resource::RESOURCE_ACTIONS;
+use crate::action_resource_types::{
+    ResourceAddArgs, ResourceGetArgs, ResourceGetOutput, ResourceListArgs, ResourceListOutput,
+    ResourceRemoveArgs, ResourceRenameArgs, ResourceSetArgs,
+};
 use crate::action_results_types::{
     ResultsListArgs, ResultsListOutput, ResultsProgressArgs, ResultsProgressOutput,
     ResultsReadArgs, ResultsReadOutput, RunListArgs, RunListOutput, results_list_schema,
@@ -64,6 +69,12 @@ pub enum ActionKind {
     ResultsList,
     ResultsRead,
     ResultsProgress,
+    ResourceList,
+    ResourceGet,
+    ResourceAdd,
+    ResourceSet,
+    ResourceRename,
+    ResourceRemove,
 }
 
 /// Static table entry describing one action.
@@ -73,7 +84,7 @@ pub struct ActionDef {
     pub tool_name: &'static str,
     pub description: &'static str,
     pub risk: RiskClass,
-    schema_fn: fn() -> Value,
+    pub(crate) schema_fn: fn() -> Value,
 }
 
 impl ActionDef {
@@ -198,16 +209,19 @@ pub(crate) const ACTIONS: &[ActionDef] = &[
     },
 ];
 
+/// Every registered action: the table above, then the resource actions.
+fn all_actions() -> impl Iterator<Item = &'static ActionDef> {
+    ACTIONS.iter().chain(RESOURCE_ACTIONS.iter())
+}
+
 /// Returns all registered actions with their JSON Schemas.
 pub fn list_actions() -> Vec<ActionSpec> {
-    ACTIONS.iter().map(ActionDef::to_spec).collect()
+    all_actions().map(ActionDef::to_spec).collect()
 }
 
 /// Looks up an action by its `group.verb` name or its `group_verb` tool name.
 pub fn find_action(name_or_tool: &str) -> Option<&'static ActionDef> {
-    ACTIONS
-        .iter()
-        .find(|def| def.name == name_or_tool || def.tool_name == name_or_tool)
+    all_actions().find(|def| def.name == name_or_tool || def.tool_name == name_or_tool)
 }
 
 #[derive(Debug, Deserialize)]
@@ -263,6 +277,12 @@ pub(crate) enum ParsedArgs {
     ResultsList(ResultsListArgs),
     ResultsRead(ResultsReadArgs),
     ResultsProgress(ResultsProgressArgs),
+    ResourceList(ResourceListArgs),
+    ResourceGet(ResourceGetArgs),
+    ResourceAdd(ResourceAddArgs),
+    ResourceSet(ResourceSetArgs),
+    ResourceRename(ResourceRenameArgs),
+    ResourceRemove(ResourceRemoveArgs),
 }
 
 impl ParsedArgs {
@@ -275,6 +295,12 @@ impl ParsedArgs {
             Self::ScriptRead(a) => Some(&a.path),
             Self::ScriptEdit(a) => Some(&a.path),
             Self::RunStart(a) => Some(&a.path),
+            Self::ResourceList(a) => Some(&a.path),
+            Self::ResourceGet(a) => Some(&a.path),
+            Self::ResourceAdd(a) => Some(&a.path),
+            Self::ResourceSet(a) => Some(&a.path),
+            Self::ResourceRename(a) => Some(&a.path),
+            Self::ResourceRemove(a) => Some(&a.path),
             Self::ScriptSearch(_)
             | Self::RunStop(_)
             | Self::RunStatus(_)
@@ -347,6 +373,8 @@ pub enum ActionOutput {
     ResultsList(ResultsListOutput),
     ResultsRead(ResultsReadOutput),
     ResultsProgress(ResultsProgressOutput),
+    ResourceList(ResourceListOutput),
+    ResourceGet(ResourceGetOutput),
 }
 
 /// Request returned to the caller when an action needs user approval.

@@ -3,13 +3,16 @@
 
 use std::path::Path;
 
-use crate::action_dispatch::{AuditCtx, SessionState};
+use crate::action_dispatch::{AuditCtx, SessionState, parse_args};
 use crate::action_fs::{
     PlannedWrite, prepare_mission_new, prepare_script_edit, validate_mission_path,
 };
-use crate::action_types::{ActionError, ActionOutput, MissionNewArgs, ScriptEditArgs};
+use crate::action_types::{
+    ActionDef, ActionError, ActionOutput, MissionNewArgs, ParsedArgs, ScriptEditArgs,
+};
 use crate::audit::{Actor, ArgumentDigest, AuditResult};
 use crate::permissions::Decision;
+use serde_json::Value;
 
 /// Creates a mission as the user through the audited write path.
 pub(crate) fn run_user_mission_new(
@@ -61,7 +64,15 @@ pub(crate) fn approve_write(
 /// Actions the user can write to a mission from the window. Their refusals and failures are
 /// always audited, including the ones before the write starts.
 pub(crate) fn is_user_write(action: &str) -> bool {
-    matches!(action, "mission.new" | "script.edit")
+    matches!(
+        action,
+        "mission.new"
+            | "script.edit"
+            | "resource.add"
+            | "resource.set"
+            | "resource.rename"
+            | "resource.remove"
+    )
 }
 
 /// Records a refused or failed user write (`outcome` is its decision and result) and returns
@@ -103,5 +114,25 @@ pub(crate) fn run_user_script_edit(
             state.record_audit(&ctx, Decision::Allow, AuditResult::Failed)?;
             Err(err)
         }
+    }
+}
+
+/// Parses a user's action arguments. A failed user write is audited as refused.
+pub(crate) fn parse_user_args(
+    state: &SessionState,
+    def: &'static ActionDef,
+    arg_digest: &ArgumentDigest,
+    args: Value,
+) -> Result<ParsedArgs, ActionError> {
+    match parse_args(def, args) {
+        Ok(parsed) => Ok(parsed),
+        Err(err) if is_user_write(def.name) => Err(user_write_failed(
+            state,
+            def.name,
+            arg_digest,
+            (Decision::Refuse, AuditResult::Refused),
+            err,
+        )),
+        Err(err) => Err(err),
     }
 }

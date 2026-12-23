@@ -211,7 +211,7 @@ pub(crate) fn run_script_read(
     })
 }
 
-fn read_mission_text(path: &ValidatedPath) -> Result<(String, String), ActionError> {
+pub(crate) fn read_mission_text(path: &ValidatedPath) -> Result<(String, String), ActionError> {
     let bytes = match fs::read(&path.resolved) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -281,7 +281,7 @@ fn check_existing_file_limits(path: &Path, relative: &str) -> Result<(), ActionE
     ensure_size_limit(meta.len(), relative)
 }
 
-fn ensure_size_limit(size_bytes: u64, relative: &str) -> Result<(), ActionError> {
+pub(crate) fn ensure_size_limit(size_bytes: u64, relative: &str) -> Result<(), ActionError> {
     if size_bytes > MAX_FILE_BYTES {
         return Err(ActionError::FileTooLarge {
             path: relative.to_string(),

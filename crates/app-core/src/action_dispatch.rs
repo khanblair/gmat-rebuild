@@ -13,6 +13,7 @@ use crate::action_fs::{
     validate_mission_path,
 };
 pub(crate) use crate::action_pending::StoredRequest;
+use crate::action_resource::{parse_resource_args, prepare_resource_write, run_resource_read};
 use crate::action_run::{RunHandles, prepare_start, prepare_stop, run_files, run_status};
 use crate::action_search::run_script_search;
 use crate::action_types::{
@@ -320,15 +321,18 @@ pub(crate) fn handle_allow(
     state.audit.ensure_writable()?;
     let workspace = state.undo.workspace_root().to_path_buf();
     let output = match parsed {
-        ParsedArgs::MissionNew(_) | ParsedArgs::ScriptEdit(_) => {
-            match prepare_write(&workspace, parsed) {
-                Ok(planned) => state.apply_audited_write(ctx, &planned),
-                Err(err) => {
-                    state.record_audit(ctx, Decision::Allow, AuditResult::Failed)?;
-                    Err(err)
-                }
+        ParsedArgs::MissionNew(_)
+        | ParsedArgs::ScriptEdit(_)
+        | ParsedArgs::ResourceAdd(_)
+        | ParsedArgs::ResourceSet(_)
+        | ParsedArgs::ResourceRename(_)
+        | ParsedArgs::ResourceRemove(_) => match prepare_write(&workspace, parsed) {
+            Ok(planned) => state.apply_audited_write(ctx, &planned),
+            Err(err) => {
+                state.record_audit(ctx, Decision::Allow, AuditResult::Failed)?;
+                Err(err)
             }
-        }
+        },
         ParsedArgs::MissionOpen(a) => {
             run_audited_read(state, ctx, || run_mission_open(&workspace, &a))
         }
@@ -339,6 +343,9 @@ pub(crate) fn handle_allow(
             run_audited_read(state, ctx, || run_script_search(&workspace, &a))
         }
         ParsedArgs::RunStatus(a) => run_audited_read(state, ctx, || run_status(runs, &a.run_id)),
+        ParsedArgs::ResourceList(_) | ParsedArgs::ResourceGet(_) => {
+            run_audited_read(state, ctx, || run_resource_read(&workspace, parsed))
+        }
         // The caller sends run start and stop through `run_direct`, which
         // releases the session lock before the registry call.
         ParsedArgs::RunStart(_)
@@ -392,10 +399,7 @@ pub(crate) fn prepare_write(
     match parsed {
         ParsedArgs::MissionNew(a) => prepare_mission_new(workspace, &a),
         ParsedArgs::ScriptEdit(a) => prepare_script_edit(workspace, &a),
-        _ => Err(ActionError::InvalidArguments {
-            action: "write".to_string(),
-            message: "expected a write action".to_string(),
-        }),
+        _ => prepare_resource_write(workspace, parsed),
     }
 }
 
@@ -413,6 +417,7 @@ pub(crate) fn parse_args(def: &'static ActionDef, args: Value) -> Result<ParsedA
         ActionKind::ResultsList => decode_args(def.name, args).map(ParsedArgs::ResultsList),
         ActionKind::ResultsRead => decode_args(def.name, args).map(ParsedArgs::ResultsRead),
         ActionKind::ResultsProgress => decode_args(def.name, args).map(ParsedArgs::ResultsProgress),
+        _ => parse_resource_args(def, args),
     }
 }
 
