@@ -42,6 +42,24 @@ pub(crate) enum CompactSide {
     Agent,
 }
 
+/// Focus handles of parts that have no book of their own. Each is tracked on the part's root, so
+/// focus anywhere inside the part maps to its help page. None of them is a Tab stop.
+pub(crate) struct PartFocus {
+    /// The Output section, with its output list.
+    pub(crate) output: FocusHandle,
+    /// The Plot pane of the wide split.
+    pub(crate) plot: FocusHandle,
+}
+
+impl PartFocus {
+    fn new(cx: &Context<MainWindow>) -> Self {
+        Self {
+            output: cx.focus_handle(),
+            plot: cx.focus_handle(),
+        }
+    }
+}
+
 /// Root view of the desktop application.
 pub struct MainWindow {
     pub(crate) left_visible: bool,
@@ -56,6 +74,7 @@ pub struct MainWindow {
     agent_focus: FocusHandle,
     messages_focus: FocusHandle,
     pub(crate) output_tree: Entity<OutputTree>,
+    pub(crate) part_focus: PartFocus,
     pub(crate) output: OutputState,
     pub(crate) message_list: Entity<MessageList>,
     pub(crate) report_viewer: Option<Entity<ReportViewer>>,
@@ -125,7 +144,6 @@ impl MainWindow {
     /// Creates the main window state and subscribes to system appearance changes.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         ui::sync_system_theme(Some(window), cx);
-        let appearance_sub = Self::watch_appearance(window, cx);
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         let resources = Self::initial_resources(tier, window, cx);
         let work_focus = Self::initial_work_focus(window, cx);
@@ -143,6 +161,7 @@ impl MainWindow {
             agent_focus: resources.agent_panel.read(cx).panel_focus().clone(),
             messages_focus: cx.focus_handle(),
             output_tree: resources.output_tree,
+            part_focus: PartFocus::new(cx),
             output: resources.output,
             message_list: resources.message_list,
             report_viewer: None,
@@ -181,7 +200,7 @@ impl MainWindow {
             agent_entries: Vec::new(),
             _agent_panel_sub: resources.agent_panel_sub,
             _provider_settings_sub: resources.provider_settings_sub,
-            _appearance_sub: appearance_sub,
+            _appearance_sub: Self::watch_appearance(window, cx),
             _script_sub: script_sub,
         }
     }

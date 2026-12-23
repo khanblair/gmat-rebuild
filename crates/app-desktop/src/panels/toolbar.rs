@@ -134,16 +134,6 @@ fn build_save_button(view: &MainWindow, cx: &mut Context<MainWindow>) -> Button 
         .on_click(cx.listener(|this, _, window, cx| this.save_from_toolbar(window, cx)))
 }
 
-fn build_help_button(cx: &mut Context<MainWindow>) -> Button {
-    Button::new("tb-help")
-        .small()
-        .ghost()
-        .label("Open help")
-        .tooltip("Open help (F1)")
-        .accessibility_label("Open help")
-        .on_click(cx.listener(|this, _, window, cx| this.open_help_index(window, cx)))
-}
-
 fn panel_toggle_button(
     id: &'static str,
     label: &'static str,
@@ -233,7 +223,6 @@ fn render_left_actions(
         .child(build_open_button(view, cx))
         .child(build_recent_button(view, cx))
         .child(build_save_button(view, cx))
-        .child(build_help_button(cx))
         .child(run_controls)
 }
 

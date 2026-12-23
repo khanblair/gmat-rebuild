@@ -5,8 +5,8 @@
 use std::collections::BTreeMap;
 
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement, Styled, Subscription,
-    Task, Window,
+    AnyElement, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement, Styled, Subscription, Task, Window,
     component::{ActiveTheme as _, resizable_panel, v_flex, v_resizable},
     div,
 };
@@ -15,7 +15,6 @@ use ui::components::{
 };
 
 use crate::mission_ops::{Listing, PathErrors};
-use crate::panels::help_button::help_button;
 use crate::resource_book::NO_MISSION;
 use crate::shell::MainWindow;
 use crate::summary_book::{SummaryBook, render_summary_panel};
@@ -24,6 +23,9 @@ use crate::summary_book::{SummaryBook, render_summary_panel};
 pub(crate) struct MissionBook {
     pub(crate) tree: Entity<MissionTree>,
     pub(crate) panel: Entity<CommandPanel>,
+    /// Tracked on the Mission section's root, so focus anywhere in the section, search and
+    /// filters included, maps to its help page. It is not a Tab stop.
+    pub(crate) section_focus: FocusHandle,
     /// The open mission's commands and the digest that the next write must quote.
     pub(crate) listing: Listing,
     /// Why the tree is empty, such as no mission or a mission that does not parse.
@@ -70,6 +72,7 @@ impl MissionBook {
         Self {
             tree,
             panel,
+            section_focus: cx.focus_handle(),
             listing: Listing::default(),
             notice: Some(NO_MISSION.to_string()),
             read_only_notice: None,
@@ -93,7 +96,6 @@ pub(crate) fn render_mission_section(
     cx: &Context<MainWindow>,
 ) -> impl IntoElement {
     let book = &view.mission_book;
-    let help = help_button("mission-help", "MissionTree", cx);
     let muted = cx.theme().muted_foreground;
     let notices = book
         .notice
@@ -146,7 +148,8 @@ pub(crate) fn render_mission_section(
     v_flex()
         .size_full()
         .min_h_0()
-        .child(panel_header("Mission", Some(help), cx))
+        .track_focus(&book.section_focus)
+        .child(panel_header("Mission", None, cx))
         .children(notices)
         .child(div().flex_1().min_h_0().overflow_hidden().child(split))
 }

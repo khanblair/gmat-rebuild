@@ -6,13 +6,12 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
+        v_flex,
     },
     div,
 };
 use ui::components::panel_header;
 
-use super::help_button::help_button;
 use crate::progress::{ProgressView, render_progress};
 use crate::shell::MainWindow;
 
@@ -41,12 +40,6 @@ pub fn render_messages_panel(
             this.toggle_messages_panel(window, cx);
         }))
         .into_any_element();
-    let header_actions = h_flex()
-        .items_center()
-        .gap_1()
-        .child(help_button("messages-help", "index", cx))
-        .child(close_button);
-
     v_flex()
         .id("messages-panel")
         .test_support()
@@ -59,11 +52,7 @@ pub fn render_messages_panel(
         .track_focus(&focus_handle)
         .tab_stop(true)
         .focus_visible(|style| style.border_2().border_color(theme.ring))
-        .child(panel_header(
-            "Messages",
-            Some(header_actions.into_any_element()),
-            cx,
-        ))
+        .child(panel_header("Messages", Some(close_button), cx))
         .children(progress)
         .child(
             div()

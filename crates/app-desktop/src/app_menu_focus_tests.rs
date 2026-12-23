@@ -7,12 +7,15 @@ use std::{
     time::Duration,
 };
 
-use app_core::audit::Actor;
-use gpui_kit::{FocusHandle, TestAppContext, VisualTestContext};
+use app_core::{audit::Actor, help_page_for};
+use gpui_kit::{
+    FocusHandle, TestAppContext, VisualTestContext, px, size, test::TestWindowExt as _,
+};
 use ui::components::{HelpView, MissionCommand, OutputTreeState, RunOutcome, RunRecord};
 
 use crate::actions::FocusWorkArea;
 use crate::app_menu_tests::{EDITED, Shell, open_mission, open_plain, pump_until};
+use crate::help_window_tests::REMOVED_HELP_BUTTON_IDS;
 use crate::panels::work_area::WorkTab;
 use crate::run_test_support::{LiveEnv, press_key, settle};
 use crate::shell::MainWindow;
@@ -37,6 +40,18 @@ fn f1_from(cx: &mut VisualTestContext, shell: &Shell, handle: FocusHandle) -> Op
     focus_handle(cx, handle);
     press_key(cx, "f1");
     shown_page(cx, shell)
+}
+
+/// Moves the focus to `handle` until the work area holds it. A part that is drawn after a read
+/// finishes is only ready a few frames later, so this keeps trying for a while.
+fn focus_in_work_area(cx: &mut VisualTestContext, shell: &Shell, handle: &FocusHandle) -> bool {
+    pump_until(cx, |cx| {
+        cx.update(|window, cx| handle.focus(window, cx));
+        settle(cx);
+        cx.update(|window, cx| {
+            handle.is_focused(window) && shell.read(cx).work_focus().contains_focused(window, cx)
+        })
+    })
 }
 
 /// Gives the mission tree one command, so it is drawn with rows and can take focus.
@@ -327,4 +342,116 @@ fn resource_tree_focus_still_opens_its_page(cx: &mut TestAppContext) {
     });
     assert_eq!(f1_from(cx, &shell, target).as_deref(), Some("ResourceTree"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn f1_from_the_resource_search_opens_the_resource_tree_page(cx: &mut TestAppContext) {
+    let dir = help_folder("resource-search");
+    let env = LiveEnv::new("menu-f1-resource-search");
+    let (shell, cx) = open_mission(cx, &env);
+    use_help_folder(cx, &shell, &dir);
+
+    let target = focus_of(cx, &shell, |shell, cx| {
+        shell.resource_book.tree.read(cx).search_focus(cx)
+    });
+    assert_eq!(f1_from(cx, &shell, target).as_deref(), Some("ResourceTree"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn f1_from_the_mission_search_opens_the_mission_tree_page(cx: &mut TestAppContext) {
+    let dir = help_folder("mission-search");
+    let env = LiveEnv::new("menu-f1-mission-search");
+    let (shell, cx) = open_mission(cx, &env);
+    use_help_folder(cx, &shell, &dir);
+
+    let target = focus_of(cx, &shell, |shell, cx| {
+        shell.mission_book.tree.read(cx).search_focus(cx)
+    });
+    assert_eq!(f1_from(cx, &shell, target).as_deref(), Some("MissionTree"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn f1_from_the_output_section_opens_the_output_page(cx: &mut TestAppContext) {
+    let dir = help_folder("output-section");
+    let env = LiveEnv::new("menu-f1-output-section");
+    let (shell, cx) = open_mission(cx, &env);
+    use_help_folder(cx, &shell, &dir);
+
+    let target = focus_of(cx, &shell, |shell, _| shell.part_focus.output.clone());
+    assert_eq!(f1_from(cx, &shell, target).as_deref(), Some("Output"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn f1_from_the_plot_pane_of_the_wide_split_opens_the_xy_plot_page(cx: &mut TestAppContext) {
+    let dir = help_folder("plot-pane");
+    let env = LiveEnv::new("menu-f1-plot-pane");
+    let (shell, cx) = open_mission(cx, &env);
+    use_help_folder(cx, &shell, &dir);
+    // The wide split needs a window of at least 1600 px. The Script tab stays the main one.
+    cx.simulate_resize(size(px(1700.0), px(900.0)));
+    settle(cx);
+
+    let target = focus_of(cx, &shell, |shell, _| shell.part_focus.plot.clone());
+    assert_eq!(f1_from(cx, &shell, target).as_deref(), Some("XYPlot"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn f1_from_the_resource_form_opens_the_page_of_its_type(cx: &mut TestAppContext) {
+    let dir = help_folder("resource-form");
+    let env = LiveEnv::new("menu-f1-resource-form");
+    let (shell, cx) = open_mission(cx, &env);
+    use_help_folder(cx, &shell, &dir);
+    let page = help_page_for("Spacecraft");
+    let html =
+        format!("<html><head><title>{page}</title></head><body><h1>{page}</h1></body></html>");
+    fs::write(dir.join(format!("{page}.html")), html).expect("write help page");
+
+    let loaded = pump_until(cx, |cx| {
+        !cx.update(|_, cx| shell.read(cx).resource_book.records.is_empty())
+    });
+    assert!(loaded, "the mission's resources did not load");
+    let tree = cx.update(|_, cx| shell.read(cx).resource_book.tree.clone());
+    cx.update(|_, cx| tree.update(cx, |tree, cx| tree.select("Sat", cx)));
+    cx.update(|_, cx| shell.update(cx, |this, cx| this.set_active_tab(WorkTab::Resource, cx)));
+    settle(cx);
+
+    // The fake engine gives the form no fields, so focus a button that the form always draws.
+    let target = focus_of(cx, &shell, |shell, cx| {
+        shell.resource_book.panel.read(cx).script_focus().clone()
+    });
+    assert!(
+        focus_in_work_area(cx, &shell, &target),
+        "the resource form never took the focus"
+    );
+    press_key(cx, "f1");
+    assert_eq!(shown_page(cx, &shell).as_deref(), Some(page));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn removed_help_buttons_are_not_drawn_with_a_mission_open(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("menu-no-help-buttons");
+    let (shell, cx) = open_mission(cx, &env);
+    give_mission_tree_a_command(cx, &shell);
+    let panel = cx.update(|_, cx| shell.read(cx).mission_book.panel.clone());
+    cx.update(|_, cx| {
+        panel.update(cx, |panel, cx| {
+            panel.set_command("Propagate", "Propagate Prop;", cx)
+        })
+    });
+    let tree = cx.update(|_, cx| shell.read(cx).resource_book.tree.clone());
+    cx.update(|_, cx| tree.update(cx, |tree, cx| tree.select("Sat", cx)));
+    cx.update(|_, cx| shell.update(cx, |this, cx| this.set_active_tab(WorkTab::Resource, cx)));
+    settle(cx);
+
+    for id in REMOVED_HELP_BUTTON_IDS {
+        assert!(
+            cx.update(|window, _| window.try_find(id).is_none()),
+            "the removed help button {id} is still drawn"
+        );
+    }
 }

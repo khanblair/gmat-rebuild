@@ -88,35 +88,9 @@ impl MainWindow {
         }
     }
 
-    /// The help page of the part that has focus, or `None` for the index. The page names
-    /// match the help buttons of those parts.
+    /// The help page of the part that has focus, or `None` for the index.
     pub(crate) fn focused_help_page(&self, window: &Window, cx: &App) -> Option<String> {
-        if self
-            .mission_book
-            .tree
-            .read(cx)
-            .focus_handle()
-            .contains_focused(window, cx)
-        {
-            return Some("MissionTree".to_owned());
-        }
-        if self
-            .resource_book
-            .tree
-            .read(cx)
-            .focus_handle()
-            .contains_focused(window, cx)
-        {
-            return Some("ResourceTree".to_owned());
-        }
-        if self
-            .output_tree
-            .read(cx)
-            .focus_handle()
-            .contains_focused(window, cx)
-        {
-            return Some("Output".to_owned());
-        }
+        // The command panel is inside the Mission section, so it is checked before the section.
         if self
             .mission_book
             .panel
@@ -126,6 +100,24 @@ impl MainWindow {
         {
             let panel = self.mission_book.panel.read(cx);
             return Some(help_page_for(panel.command_type()).to_owned());
+        }
+        // Each section's root covers its tree, search field and filters.
+        if self.mission_book.section_focus.contains_focused(window, cx) {
+            return Some("MissionTree".to_owned());
+        }
+        if self
+            .resource_book
+            .section_focus
+            .contains_focused(window, cx)
+        {
+            return Some("ResourceTree".to_owned());
+        }
+        if self.part_focus.output.contains_focused(window, cx) {
+            return Some("Output".to_owned());
+        }
+        // The Plot pane of the wide split, whichever tab is the main one.
+        if self.part_focus.plot.contains_focused(window, cx) {
+            return Some("XYPlot".to_owned());
         }
         // The work area and the parts inside it. Without a mission open, help is the index.
         let work = self.work_focus();

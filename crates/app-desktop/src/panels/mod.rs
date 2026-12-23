@@ -1,7 +1,6 @@
 //! Panels assembled by the main window.
 
 pub mod agent_panel;
-pub mod help_button;
 pub mod help_overlay;
 pub mod left_panel;
 pub mod messages_panel;

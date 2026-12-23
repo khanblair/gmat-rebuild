@@ -5,13 +5,28 @@ use std::{fs, path::PathBuf};
 
 use app_core::{HelpBlock, HelpPage};
 use gpui_kit::{
-    AppContext as _, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext,
-    VisualTestContext, base::Root, px, size, test::TestWindowExt as _,
+    AppContext as _, Entity, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    TestAppContext, VisualTestContext, base::Root, px, size, test::TestWindowExt as _,
 };
 use ui::components::HelpView;
 
 use crate::help_wiring::panel_page_view;
 use crate::{actions, shell::MainWindow};
+
+/// The ids the Open help buttons had. None of them may be drawn in the main window.
+pub(crate) const REMOVED_HELP_BUTTON_IDS: [&str; 11] = [
+    "tb-help",
+    "mission-help",
+    "resources-help",
+    "output-help",
+    "work-area-help",
+    "script-help",
+    "plot-help",
+    "messages-help",
+    "agent-help",
+    "resource-help",
+    "command-help",
+];
 
 const INDEX_HTML: &str = "<html><head><title>Index</title></head><body>\
 <h1>Help index</h1><p>Start here.</p></body></html>";
@@ -99,22 +114,32 @@ fn shown_page(view: &HelpView) -> Option<&str> {
     }
 }
 
+/// Moves the keyboard focus to `handle`, as a click on that part would.
+fn focus_part(cx: &mut VisualTestContext, handle: FocusHandle) {
+    cx.update(|window, cx| handle.focus(window, cx));
+    settle(cx);
+}
+
 #[gpui_kit::test]
-fn mission_and_resource_help_buttons_open_their_pages(cx: &mut TestAppContext) {
-    let dir = help_folder("panel-buttons");
+fn mission_and_resource_search_fields_open_their_pages(cx: &mut TestAppContext) {
+    let dir = help_folder("panel-search");
     let (shell, cx) = open_main_window(cx);
     let folder = dir.clone();
     cx.update(|_, cx| {
         shell.update(cx, |this, _| this.help.test_dir = Some(folder));
     });
 
-    click(cx, "mission-help");
+    let mission = cx.update(|_, cx| shell.read(cx).mission_book.tree.read(cx).search_focus(cx));
+    focus_part(cx, mission);
+    press_key(cx, "f1");
     let (open, view) = help_state(cx, &shell);
     assert!(open);
     assert_eq!(shown_page(&view), Some("MissionTree"));
 
-    click(cx, "help-close");
-    click(cx, "resources-help");
+    press_key(cx, "escape");
+    let resource = cx.update(|_, cx| shell.read(cx).resource_book.tree.read(cx).search_focus(cx));
+    focus_part(cx, resource);
+    press_key(cx, "f1");
     let (open, view) = help_state(cx, &shell);
     assert!(open);
     assert_eq!(shown_page(&view), Some("ResourceTree"));
@@ -123,23 +148,38 @@ fn mission_and_resource_help_buttons_open_their_pages(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn toolbar_button_opens_help_and_says_not_installed_without_engine(cx: &mut TestAppContext) {
+fn help_menu_opens_help_and_says_not_installed_without_engine(cx: &mut TestAppContext) {
     let (shell, cx) = open_main_window(cx);
     assert_eq!(help_state(cx, &shell), (false, HelpView::Empty));
 
-    click(cx, "tb-help");
+    cx.dispatch_action(actions::OpenHelp);
+    settle(cx);
 
     assert_eq!(help_state(cx, &shell), (true, HelpView::NotInstalled));
 }
 
 #[gpui_kit::test]
-fn messages_panel_help_button_opens_help(cx: &mut TestAppContext) {
+fn messages_panel_focus_then_f1_opens_help(cx: &mut TestAppContext) {
     let (shell, cx) = open_main_window(cx);
     assert_eq!(help_state(cx, &shell), (false, HelpView::Empty));
 
-    click(cx, "messages-help");
+    cx.dispatch_action(actions::FocusMessagesPanel);
+    settle(cx);
+    press_key(cx, "f1");
 
     assert_eq!(help_state(cx, &shell), (true, HelpView::NotInstalled));
+}
+
+#[gpui_kit::test]
+fn removed_help_buttons_are_not_drawn_in_the_main_window(cx: &mut TestAppContext) {
+    let (_shell, cx) = open_main_window(cx);
+
+    for id in REMOVED_HELP_BUTTON_IDS {
+        assert!(
+            cx.update(|window, _| window.try_find(id).is_none()),
+            "the removed help button {id} is still drawn"
+        );
+    }
 }
 
 #[gpui_kit::test]

@@ -6,13 +6,12 @@ use gpui_kit::{
     component::{
         ActiveTheme as _, Sizable as _,
         button::{Button, ButtonVariants as _},
-        h_flex, resizable_panel, v_flex, v_resizable,
+        resizable_panel, v_flex, v_resizable,
     },
     div,
 };
 use ui::components::panel_header;
 
-use super::help_button::help_button;
 use crate::mission_book::render_mission_section;
 use crate::panels::workspace_files_panel::render_files_section;
 use crate::resource_book::render_resources_section;
@@ -20,13 +19,13 @@ use crate::shell::MainWindow;
 
 fn render_output_section(view: &MainWindow, cx: &Context<MainWindow>) -> impl IntoElement {
     let output_tree = view.output_tree().clone();
-    let help = help_button("output-help", "Output", cx);
     v_flex()
         .id("output-section")
         .test_support()
         .size_full()
         .min_h_0()
-        .child(panel_header("Output", Some(help), cx))
+        .track_focus(&view.part_focus.output)
+        .child(panel_header("Output", None, cx))
         .child(
             div()
                 .flex_1()
@@ -59,14 +58,7 @@ pub fn render_left_panel(
             .into_any_element()
     });
 
-    let help = help_button("resources-help", "ResourceTree", cx);
-    let resources_trailing = h_flex()
-        .items_center()
-        .gap_1()
-        .child(help)
-        .children(close_button)
-        .into_any_element();
-    let resources = render_resources_section(view, Some(resources_trailing), cx);
+    let resources = render_resources_section(view, close_button, cx);
     let mission = render_mission_section(view, cx);
     let output = render_output_section(view, cx);
 

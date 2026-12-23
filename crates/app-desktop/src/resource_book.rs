@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Styled,
-    Subscription, Task, Window,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement, Styled, Subscription, Task, Window,
     component::{ActiveTheme as _, v_flex},
     div,
 };
@@ -27,6 +27,9 @@ pub(crate) const NO_MISSION: &str = "No mission is open.";
 pub(crate) struct ResourceBook {
     pub(crate) tree: Entity<ResourceTree>,
     pub(crate) panel: Entity<ResourcePanel>,
+    /// Tracked on the Resources section's root, so focus anywhere in the section, search and
+    /// filters included, maps to its help page. It is not a Tab stop.
+    pub(crate) section_focus: FocusHandle,
     /// The open mission's resources, as the last read set them.
     pub(crate) records: Vec<ResourceRecord>,
     /// Why the tree is empty or incomplete, such as no mission or a mission that does not parse.
@@ -85,6 +88,7 @@ impl ResourceBook {
         Self {
             tree,
             panel,
+            section_focus: cx.focus_handle(),
             script_names,
             ui_settings_path,
             pending_select: None,
@@ -136,6 +140,7 @@ pub(crate) fn render_resources_section(
     v_flex()
         .size_full()
         .min_h_0()
+        .track_focus(&book.section_focus)
         .child(panel_header("Resources", trailing, cx))
         .children(notice)
         .child(
