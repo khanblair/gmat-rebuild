@@ -4,6 +4,7 @@ use super::*;
 
 fn open(objects: &[&str]) -> OrbitPlotModel {
     OrbitPlotModel::from_open(&PlotOpenFrame {
+        central_body: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,

@@ -13,6 +13,7 @@ const POINTS: usize = 100_000;
 
 fn model(curves: usize) -> XyPlotModel {
     XyPlotModel::from_open(&PlotOpenFrame {
+        central_body: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,

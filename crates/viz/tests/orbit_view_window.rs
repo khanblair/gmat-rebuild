@@ -13,6 +13,7 @@ use viz::{EARTH_RADIUS_KM, OrbitMode, OrbitPlotView};
 
 fn open_frame() -> PlotOpenFrame {
     PlotOpenFrame {
+        central_body: None,
         satellites: 0,
         max_rows: 0,
         max_cols: 0,
