@@ -101,7 +101,7 @@ Not applicable: the app receives no webhooks.
 - Agent limits (proposed): 50 tool calls per turn, 10 minutes per agent run, visible token use.
 - "Allow edits for this session" covers only the actor on the card (the agent or an MCP client); a mode change drops it.
 - Stop ends the reply and the runs it started.
-- Run hosts start under the macOS sandbox profile below.
+- Run hosts start under the macOS sandbox profile below, and `RunHost::spawn` refuses a configuration that turns it off.
 
 ### Run host sandbox (decided in P0-11, 2026-12-22)
 

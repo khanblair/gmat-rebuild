@@ -46,6 +46,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P0-15 | lead | Done | GMAT's save rewrites hand-written scripts, so form edits change the script text; see `architecture.md` |
 | P0-14 | lead | Done | Our build lacks four OpenFrames types that 98 samples create; NASA's prebuilt plugins load only with its window libraries; see `scope/gmat-parity.md` |
 | P0-08 | Haiku, lead | Done | `tests/parity/tolerances.json`, measured from the baseline, with a reason per type and per sensitive sample; reviewed twice |
+| P7-01 | Haiku, lead | Partly done | Our build against stock over all 162 samples: all match within tolerance except 5 that need Python and 3 whose unstored files were compared by hand (`tests/parity/baseline/README.md`). Open: Python, x86_64 pass of our build |
 | P0-09 | Codex, lead | Done | Native arm64 build; Hohmann report identical to stock GMAT (one mission); see `engine-host/README.md` |
 | P0-12 | agy (Sonnet), lead | Done | Editor and 100,000 points hold 60 Hz, no late frames; see `spikes/gpui-view/FINDINGS.md` |
 | P0-13 | agy (Gemini), lead | Partly done | Tool loop passes on all five against mock servers; live calls are the owner's (spend) |
@@ -122,7 +123,7 @@ Answered questions: [archive/questions.md](archive/questions.md).
 | 2026-12-22 | `agy` shell commands can reach the network and read files outside the work folder (both confirmed) | Medium | Accepted by owner; keys never given to workers |
 | 2026-12-22 | Mission scripts can run external code, write anywhere and read private files into their log | High | `engine-client` applies the sandbox (P1-01); every run action must turn it on. A mission changed between approval and load still runs and is only marked `unverified` after |
 | 2026-12-22 | P1-03 review: a folder swapped for a link mid-operation can send undo, run records or search outside the workspace; it needs another program running as the user. `RunStore::save` also takes any record, and refused oversize arguments share one audit digest | Medium (reviewer said High for the link swaps) | Fixed and reviewed 2026-12-22; a folder moved between check and write stays a known limit, see security.md |
-| 2026-12-23 | `security.md` checklist audit: a tag could publish without CI (fixed); `RunHost::spawn` does not itself refuse an unsandboxed start, though every caller turns it on; keys are redacted only in provider errors, with no panic hook or full-session log test; signing is not built (P7-05) | Medium | Open for P7-06 |
+| 2026-12-23 | `security.md` checklist audit: a tag could publish without CI (fixed); `RunHost::spawn` did not refuse an unsandboxed start (fixed); no full-session key leak test (added, no leak found); signing is not built (P7-05) | Medium | Open for P7-06 |
 
 ## Session log
 
@@ -140,11 +141,10 @@ Answered questions: [archive/questions.md](archive/questions.md).
 
 | Date | Change |
 | --- | --- |
-| 2026-12-23 | Script recovery file added to `security.md` |
+| 2026-12-23 | Parity result of our build in the baseline README; view tools noted in `architecture.md` |
 
 ## Notes for later
 
 - Checked on 2026-12-22 (`codex` 0.179.0, `agy` 1.6.1): both read `AGENTS.md` and refuse writes outside the work folder. Codex's sandbox has no network. `agy` with an allowed shell command does reach the network. `cargo build` works in both for a crate with no dependencies.
 - Yukon gave a worse lunar flyby answer than NASA's printed VF13ad one (-0.1446 against -0.0915 km/s). Its own step 5 reached -0.0878 under one more limit, so test starting guesses and tighter settings, then IPOPT, before building the stand-ins (P5-04).
 - GMAT-Qt and GMAT-mcp cover parts of this idea; read their code before P1.
-- The test runs on 2026-12-22 rewrote `output/GmatLog.txt` in the installed R2025a; use a copy of the install for parity runs.
