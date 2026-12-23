@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 
+use crate::command_templates::{addable_command_types, command_template};
 use crate::mission_ops::{
-    BLOCK_START_REFUSAL, ListedCommand, Place, SeqWrite, addable_command_types, after_place,
-    append_place, before_place, command_template, edit_write, listed_at, move_place, parse_listing,
-    read_only_reason, rename_write, renamed_text, shared_start_lines, tree_commands,
+    BLOCK_START_REFUSAL, ListedCommand, Place, SeqWrite, after_place, append_place, before_place,
+    edit_write, listed_at, move_place, parse_listing, read_only_reason, rename_write, renamed_text,
+    shared_start_lines, tree_commands,
 };
 use crate::resource_ops::ResourceRecord;
 

@@ -5,7 +5,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::resource_ops::ResourceRecord;
 use app_core::actions::{ActionOutput, ActionSession};
 use serde_json::{Value, json};
 use ui::components::MissionCommand;
@@ -408,66 +407,5 @@ pub(crate) fn category_of(kind: &str) -> &'static str {
         "Assignment" | "Toggle" => "Assignment",
         "Report" => "Output",
         _ => "Other",
-    }
-}
-
-/// The command types the tree's add menu offers.
-pub(crate) fn addable_command_types(resources: &[ResourceRecord]) -> Vec<String> {
-    [
-        "Propagate",
-        "Maneuver",
-        "Report",
-        "Toggle",
-        "If",
-        "For",
-        "While",
-    ]
-    .into_iter()
-    .filter(|kind| command_template(kind, resources).is_some())
-    .map(str::to_string)
-    .collect()
-}
-
-fn first_resource<'a>(resources: &'a [ResourceRecord], kind: &str) -> Option<&'a str> {
-    resources
-        .iter()
-        .find(|record| record.type_name == kind)
-        .map(|record| record.name.as_str())
-}
-
-/// A complete statement or balanced block using resources already in the mission.
-pub(crate) fn command_template(type_name: &str, resources: &[ResourceRecord]) -> Option<String> {
-    let spacecraft = first_resource(resources, "Spacecraft");
-    match type_name {
-        "Propagate" => Some(format!(
-            "Propagate {}({}) {{{}.ElapsedSecs = 60}};",
-            first_resource(resources, "Propagator")?,
-            spacecraft?,
-            spacecraft?
-        )),
-        "Maneuver" => Some(format!(
-            "Maneuver {}({});",
-            first_resource(resources, "ImpulsiveBurn")?,
-            spacecraft?
-        )),
-        "Report" => Some(format!(
-            "Report {} {}.ElapsedSecs;",
-            first_resource(resources, "ReportFile")?,
-            spacecraft?
-        )),
-        "Toggle" => Some(format!(
-            "Toggle {} On;",
-            first_resource(resources, "OrbitView")?
-        )),
-        "If" => Some(format!("If {}.ElapsedSecs > 0;\nEndIf;", spacecraft?)),
-        "For" => Some(format!(
-            "For {} = 1:1:2;\nEndFor;",
-            first_resource(resources, "Variable")?
-        )),
-        "While" => Some(format!(
-            "While {}.ElapsedSecs < 60;\nEndWhile;",
-            spacecraft?
-        )),
-        _ => None,
     }
 }

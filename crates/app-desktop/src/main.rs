@@ -35,6 +35,7 @@ mod agent_window_tests;
 mod agent_wiring;
 #[cfg(test)]
 mod agent_wiring_tests;
+mod command_templates;
 #[cfg(test)]
 mod help_window_tests;
 mod help_wiring;
@@ -52,6 +53,8 @@ mod mission_events;
 mod mission_ops;
 #[cfg(test)]
 mod mission_ops_tests;
+#[cfg(test)]
+mod mission_template_live_tests;
 #[cfg(test)]
 mod mission_window_tests;
 mod output_load;

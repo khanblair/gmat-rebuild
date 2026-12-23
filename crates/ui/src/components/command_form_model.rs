@@ -3,6 +3,8 @@
 use crate::components::resource_form_model::{FieldKind, FieldSpec};
 
 mod parser;
+#[cfg(test)]
+mod spacecraft_tests;
 
 const DESIGNED_COMMANDS: [&str; 16] = [
     "Propagate",

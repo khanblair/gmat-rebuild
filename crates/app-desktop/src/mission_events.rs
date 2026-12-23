@@ -6,10 +6,11 @@
 use gpui_kit::{Context, Window};
 use ui::components::{CommandPanelEvent, MissionTreeEvent};
 
+use crate::command_templates::{addable_command_types, command_template};
 use crate::mission_ops::{
-    Listing, Place, SeqWrite, addable_command_types, after_place, append_place, before_place,
-    command_template, edit_write, fetch_listing, listed_at, move_place, read_only_reason,
-    rename_write, run_write, shared_start_lines, tree_commands,
+    Listing, Place, SeqWrite, after_place, append_place, before_place, edit_write, fetch_listing,
+    listed_at, move_place, read_only_reason, rename_write, run_write, shared_start_lines,
+    tree_commands,
 };
 use crate::resource_book::NO_MISSION;
 use crate::resource_events::UNSAVED_TEXT;

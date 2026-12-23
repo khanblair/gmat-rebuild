@@ -72,13 +72,15 @@ fn parse_motion(
         start: call.name.0,
         end: call.name.1,
     }];
+    // A Propagate may list several spacecraft: each gets its own field, numbered from the second.
     let args = split_ranges(statement, call.args.0, call.args.1, ',');
-    if let Some((start, end)) = args.first().copied() {
-        fields.push(FieldSpan {
-            name: second_name.to_owned(),
-            start,
-            end,
-        });
+    for (index, (start, end)) in args.into_iter().enumerate() {
+        let name = if index == 0 {
+            second_name.to_owned()
+        } else {
+            format!("{second_name} {}", index + 1)
+        };
+        fields.push(FieldSpan { name, start, end });
     }
     if with_stop && let Some(brace) = next_brace(statement, call.args.1) {
         fields.push(FieldSpan {
