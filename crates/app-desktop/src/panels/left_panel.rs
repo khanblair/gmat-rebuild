@@ -14,6 +14,7 @@ use ui::components::panel_header;
 
 use super::help_button::help_button;
 use crate::mission_book::render_mission_section;
+use crate::panels::workspace_files_panel::render_files_section;
 use crate::resource_book::render_resources_section;
 use crate::shell::MainWindow;
 
@@ -42,6 +43,7 @@ pub fn render_left_panel(
     _: &mut Window,
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement {
+    let files = render_files_section(view, cx);
     let theme = cx.theme();
     let focus_handle = view.left_focus().clone();
     let close_button = compact.then(|| {
@@ -83,6 +85,7 @@ pub fn render_left_panel(
             v_resizable("left-panel-sections")
                 .child(resizable_panel().child(resources))
                 .child(resizable_panel().child(mission))
+                .child(resizable_panel().child(files))
                 .child(resizable_panel().child(output)),
         )
 }

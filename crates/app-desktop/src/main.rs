@@ -159,6 +159,10 @@ mod view_snapshot;
 #[cfg(test)]
 mod view_window_tests;
 mod view_wiring;
+mod workspace_actions;
+mod workspace_files;
+#[cfg(test)]
+mod workspace_files_tests;
 
 use gpui_kit::{
     AppContext as _, Bounds, TaskExt as _, WindowBounds, WindowOptions, component::TitleBar, px,

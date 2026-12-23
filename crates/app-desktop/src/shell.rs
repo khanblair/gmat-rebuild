@@ -17,6 +17,7 @@ use crate::mission_book::MissionBook;
 use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
+use crate::workspace_actions::WorkspaceBook;
 use crate::{
     actions::{
         CloseOverlay, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, FocusWorkArea, NextTab,
@@ -64,6 +65,7 @@ pub struct MainWindow {
     pub(crate) script_pane: Entity<ScriptPane>,
     pub(crate) resource_book: ResourceBook,
     pub(crate) mission_book: MissionBook,
+    pub(crate) workspace: WorkspaceBook,
     pub(crate) plot_workspace: Entity<PlotWorkspace>,
     /// What to do after a save the unsaved-text prompt asked for succeeds.
     pub(crate) script_after_save: Option<AfterConfirm>,
@@ -133,6 +135,7 @@ impl MainWindow {
             script_pane,
             resource_book: ResourceBook::new(window, cx),
             mission_book: MissionBook::new(window, cx),
+            workspace: WorkspaceBook::default(),
             plot_workspace: cx.new(PlotWorkspace::new),
             script_after_save: None,
             script_prompt_open: false,

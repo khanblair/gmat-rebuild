@@ -14,6 +14,7 @@ use crate::run_controller::{
     stop_wait::{StartOutcome, StartSlot, StopCall, drop_session_detached},
 };
 use crate::shell::MainWindow;
+use crate::workspace_files::OpenTarget;
 
 impl MainWindow {
     /// Creates the main window wired to a real `ActionSession` runner.
@@ -116,6 +117,7 @@ impl MainWindow {
         self.agent_refresh_rows(cx);
         self.script_mission_changed(cx);
         self.resource_mission_changed(cx);
+        self.workspace_refresh(cx);
         cx.notify();
     }
 
@@ -196,6 +198,10 @@ impl MainWindow {
         let cached_audit = runner.audit.clone();
         let cached_engine = runner.engine.clone();
         self.show_open_pending(had_busy, cx);
+        let target = OpenTarget {
+            path,
+            root: self.workspace.root.clone(),
+        };
 
         let task = cx.spawn(async move |this, cx| {
             let stopped = match stop_wait {
@@ -210,7 +216,7 @@ impl MainWindow {
             }
             let outcome = bg
                 .spawn(async move {
-                    run_open_work(&path, &config, cached_audit, cached_engine, stopped)
+                    run_open_work(&target, &config, cached_audit, cached_engine, stopped)
                 })
                 .await;
             let _ = this.update(cx, |this, cx| this.apply_open_outcome(epoch, outcome, cx));
@@ -282,6 +288,7 @@ impl MainWindow {
         self.agent_refresh_rows(cx);
         self.script_mission_changed(cx);
         self.resource_mission_changed(cx);
+        self.workspace_refresh(cx);
         cx.notify();
     }
 

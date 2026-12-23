@@ -9,3 +9,4 @@ pub mod settings_overlay;
 pub mod status_bar;
 pub mod toolbar;
 pub mod work_area;
+pub mod workspace_files_panel;

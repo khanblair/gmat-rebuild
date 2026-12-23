@@ -200,7 +200,7 @@ impl RunController {
             self.audit_error.clone(),
             self.engine_error.clone(),
             self.mission_error.clone(),
-            no_mission,
+            no_mission.or_else(|| self.non_runnable_reason()),
         ])
     }
 
@@ -411,7 +411,7 @@ pub(crate) fn run_startup_work(config: &RunAppConfig) -> StartupOutcome {
 }
 
 pub(crate) fn run_open_work(
-    path: &Path,
+    target: &crate::workspace_files::OpenTarget,
     config: &RunAppConfig,
     cached_audit: Option<Arc<AuditLog>>,
     cached_engine: Option<EngineConfig>,
@@ -422,7 +422,7 @@ pub(crate) fn run_open_work(
         || validate_engine_config(config.host_env.as_ref(), config.engine_env.as_ref()),
         Ok,
     );
-    let mission = resolve_mission_path(path);
+    let mission = crate::workspace_files::resolve_open_target(target);
     let session = match (&mission, &audit) {
         (Ok(resolved), Ok(audit_log)) => Some(build_session(
             &resolved.workspace,
