@@ -122,7 +122,13 @@ pub(crate) struct Resource {
     pub(crate) names_in_stmt: usize,
 }
 
-/// One header assignment `Name.Path = value;` to a resource.
+/// Whether a resource stores its value in a bare assignment.
+pub(crate) fn is_value_resource(resource: &Resource) -> bool {
+    matches!(resource.type_name.as_str(), "Variable" | "String")
+}
+
+/// One header assignment `Name[.Path] = value;` to a resource. Bare assignments
+/// use the synthetic `Value` path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Field {
     pub(crate) resource: String,
@@ -290,8 +296,8 @@ fn create_names(
     Ok(Some((type_name, names)))
 }
 
-/// Reads `[GMAT] Name.Path = ...;`. Returns the name, the dotted path and the byte
-/// offset of the `=`. Returns `None` for any other statement.
+/// Reads `[GMAT] Name[.Path] = ...;`. Bare assignments use the `Value` path.
+/// Returns the name, path and byte offset of the `=`.
 pub(crate) fn assignment(stmt: &Statement) -> Option<(String, String, usize)> {
     let tokens = &stmt.tokens;
     let mut at = 0;
@@ -310,11 +316,27 @@ pub(crate) fn assignment(stmt: &Statement) -> Option<(String, String, usize)> {
         parts.push(part.text.clone());
         next += 2;
     }
-    if parts.is_empty() {
+    let bare = parts.is_empty() && tokens.get(next).is_some_and(|token| token.is_sym('='));
+    if parts.is_empty() && !bare {
         return None;
     }
     let eq = tokens.get(next).filter(|token| token.is_sym('='))?;
-    Some((name.text.clone(), parts.join("."), eq.start))
+    let path = if bare {
+        "Value".to_string()
+    } else {
+        parts.join(".")
+    };
+    Some((name.text.clone(), path, eq.start))
+}
+
+/// Whether an assignment has no dotted field path.
+pub(crate) fn is_bare_assignment(stmt: &Statement) -> bool {
+    let tokens = &stmt.tokens;
+    let mut at = 0;
+    if tokens.len() > 2 && tokens[0].is_word("GMAT") && tokens[1].kind == TokenKind::Word {
+        at = 1;
+    }
+    tokens.get(at + 1).is_some_and(|token| token.is_sym('='))
 }
 
 /// The header assignments whose name is a declared resource.
@@ -326,16 +348,24 @@ fn fields_of(script: &Script, resources: &[Resource]) -> Vec<Field> {
         let Some((resource, path, eq)) = assignment(stmt) else {
             continue;
         };
-        if known.contains(resource.as_str()) {
-            found.push(Field {
-                resource,
-                path,
-                stmt: index,
-                eq,
-                semi: stmt.semi,
-                line: script.line_of(stmt.start),
-            });
+        let bare = is_bare_assignment(stmt);
+        if !known.contains(resource.as_str()) {
+            continue;
         }
+        let value_resource = resources
+            .iter()
+            .any(|candidate| candidate.name == resource && is_value_resource(candidate));
+        if (bare && !value_resource) || (!bare && path == "Value" && value_resource) {
+            continue;
+        }
+        found.push(Field {
+            resource,
+            path,
+            stmt: index,
+            eq,
+            semi: stmt.semi,
+            line: script.line_of(stmt.start),
+        });
     }
     found
 }

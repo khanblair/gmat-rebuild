@@ -4,7 +4,8 @@
 
 use crate::script_lex::{Script, TokenKind};
 use crate::script_resources::{
-    Model, Origin, Refusal, check_name, check_path, check_value, is_identifier, refuse,
+    Model, Origin, Refusal, assignment, check_name, check_path, check_value, is_bare_assignment,
+    is_identifier, is_value_resource, refuse,
 };
 
 /// Refuses a new line that does not lex back to exactly one header statement.
@@ -112,6 +113,18 @@ fn header_insert_point(text: &str, model: &Model) -> Result<usize, Refusal> {
     Ok(at)
 }
 
+/// The last dotted `Value` write to a resource in the header.
+fn last_dotted_value(model: &Model, name: &str) -> Option<usize> {
+    model.script.statements[..model.script.header_len()]
+        .iter()
+        .enumerate()
+        .filter_map(|(index, stmt)| {
+            let (resource, path, _) = assignment(stmt)?;
+            (resource == name && path == "Value" && !is_bare_assignment(stmt)).then_some(index)
+        })
+        .next_back()
+}
+
 /// Sets `name.path` to `value`. The last header line that assigns the field
 /// gets the new value. With no such line, a new line goes after the last header
 /// line of the resource.
@@ -126,9 +139,21 @@ pub(crate) fn set_field(
     let value = value.trim();
     check_path(path)?;
     check_value(value)?;
-    check_one_statement(&format!("{name}.{path} = {value};"))?;
-    model.script_resource(name)?;
+    let resource = model.script_resource(name)?;
+    let bare_value = path == "Value" && is_value_resource(resource);
+    let dotted_value = bare_value.then(|| last_dotted_value(model, name)).flatten();
+    let new_line = if bare_value {
+        format!("{name} = {value};")
+    } else {
+        format!("{name}.{path} = {value};")
+    };
+    check_one_statement(&new_line)?;
     if let Some(field) = model.fields_of(name).into_iter().rfind(|f| f.path == path) {
+        if dotted_value.is_some_and(|index| index > field.stmt) {
+            return refuse(format!(
+                "a later {name}.Value assignment would override this value"
+            ));
+        }
         let stmt = &model.script.statements[field.stmt];
         if stmt
             .comments
@@ -147,12 +172,24 @@ pub(crate) fn set_field(
         };
         return Ok(apply(text, vec![splice]));
     }
+    insert_field(text, model, name, &new_line, dotted_value)
+}
+
+/// Adds a field after the last header statement that writes this resource.
+fn insert_field(
+    text: &str,
+    model: &Model,
+    name: &str,
+    new_line: &str,
+    dotted_value: Option<usize>,
+) -> Result<String, Refusal> {
     let last_stmt = model
         .resources
         .iter()
         .filter(|res| res.name == name && res.origin == Origin::Script)
         .map(|res| res.stmt)
         .chain(model.fields_of(name).into_iter().map(|field| field.stmt))
+        .chain(dotted_value)
         .max();
     let Some(last_stmt) = last_stmt else {
         return refuse(format!("there is no header line for {name}"));
@@ -161,7 +198,7 @@ pub(crate) fn set_field(
     let at = line_after(text, stmt.semi);
     check_header_insert(model, at)?;
     let indent = indent_at(text, model.script.line_start_of(stmt.start));
-    let line = format!("{indent}{name}.{path} = {value};");
+    let line = format!("{indent}{new_line}");
     Ok(insert_lines(text, at, &[line]))
 }
 
@@ -194,7 +231,11 @@ pub(crate) fn add_resource(
         for field in model.fields_of(source) {
             let value = text[field.eq + 1..field.semi].trim();
             check_value(value)?;
-            lines.push(format!("{name}.{} = {value};", field.path));
+            if field.path == "Value" && is_value_resource(source_res) {
+                lines.push(format!("{name} = {value};"));
+            } else {
+                lines.push(format!("{name}.{} = {value};", field.path));
+            }
         }
     }
     for line in &lines {
@@ -249,7 +290,7 @@ pub(crate) fn rename_resource(
                     "line {line}: {name} is also the type name of a Create statement, so the references cannot be told apart"
                 ));
             }
-            let is_assignment = tokens.get(1).is_some_and(|next| next.is_sym('.'));
+            let is_assignment = assignment(stmt).is_some();
             if !is_create && index == 0 && !is_assignment {
                 return refuse(format!(
                     "line {line}: {name} is also used as a command word, so the references cannot be told apart"
