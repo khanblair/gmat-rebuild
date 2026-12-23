@@ -15,6 +15,9 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | Q15 | Does optimal control (P6) block v1.0 if it is not proven when everything else passes? | P6 is planned as part of v1. |
 | Q16 | Our own OpenFrames resource types (P1-13) were added so 98 samples load. Keep them? They are built. | Kept. |
 | Q17 | May we install `tree-sitter-cli` 0.27 from crates.io, a build tool only, for syntax colouring in the editor? | The editor has no syntax colouring. |
+| A3 | May we download IPOPT (for example `brew install ipopt`)? Optimal control (P6-01) needs it in place of the private SNOPT. | P6 does not start. |
+| A4 | Some Rust crates that allow only MIT (or BSD) ship no licence file. A release must carry their text. May the release script fetch it from each crate's source repository, or should we keep copies in this repository? | The notices script stops and names them, so no release can be packaged. |
+| A5 | Please confirm that GMAT's Apache 2.0 licence also covers the data files shipped with it. | The notices file lists them under it. |
 
 ## Things only you can do
 
@@ -24,6 +27,7 @@ Things only the owner can decide or do. Work carries on around them. Answer in a
 | O2 | Run the live AI provider tests with your keys, or say we may (costs money). | All five providers are proven only against mock servers. |
 | O3 | Say yes to one test that writes to the real macOS Keychain. | It is skipped today. |
 | O4 | Apple Developer ID for signing and notarizing (P7-05). | Releases cannot open cleanly on another Mac without it. |
+| O5 | Accept NAIF's terms for CSPICE and give us the rules text (save it as `third_party/cspice/NAIF-RULES.txt`, or say we may fetch it from NAIF's site). | It is not in the download, and a release must carry it. |
 
 ## Answered
 
