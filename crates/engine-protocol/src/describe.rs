@@ -46,6 +46,10 @@ pub struct ResourceField {
     /// when the engine gives none, or when the host left the list out for going over its cap.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<String>,
+    /// The engine's unit for the field, for example `kg`. None when the engine gives none,
+    /// or the host left it out as a placeholder or over its length cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
 }
 
 /// A block of mission command names.
@@ -79,6 +83,7 @@ mod tests {
                 read_only: Some(false),
                 default: None,
                 choices: Vec::new(),
+                unit: None,
             }],
             fields_truncated: false,
             skipped_fields: 2,
@@ -112,6 +117,7 @@ mod tests {
             read_only: Some(false),
             default: Some("850".to_owned()),
             choices: Vec::new(),
+            unit: None,
         };
         let text = serde_json::to_string(&with_default).unwrap();
         assert!(text.contains("\"default\":\"850\""), "{text}");
@@ -124,6 +130,7 @@ mod tests {
             read_only: None,
             default: None,
             choices: Vec::new(),
+            unit: None,
         };
         let text = serde_json::to_string(&without).unwrap();
         assert!(!text.contains("default"), "{text}");
@@ -154,6 +161,21 @@ mod tests {
         let back: ResourceField =
             serde_json::from_str(&serde_json::to_string(&field).unwrap()).unwrap();
         assert_eq!(back, field);
+    }
+
+    #[test]
+    fn unit_is_optional_on_the_wire() {
+        let text = "{\"name\":\"Pressure\",\"type\":\"Real\",\"read_only\":false,\"unit\":\"kPa\"}";
+        let field: ResourceField = serde_json::from_str(text).unwrap();
+        assert_eq!(field.unit.as_deref(), Some("kPa"));
+        let back: ResourceField =
+            serde_json::from_str(&serde_json::to_string(&field).unwrap()).unwrap();
+        assert_eq!(back, field);
+
+        let text = "{\"name\":\"SMA\",\"type\":\"Real\",\"read_only\":false}";
+        let field: ResourceField = serde_json::from_str(text).unwrap();
+        assert_eq!(field.unit, None);
+        assert!(!serde_json::to_string(&field).unwrap().contains("unit"));
     }
 
     #[test]

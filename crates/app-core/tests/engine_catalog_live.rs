@@ -33,6 +33,14 @@ fn live_catalog_lists_spacecraft_and_propagate() {
     );
     assert!(first.fields("Spacecraft").is_some_and(|f| !f.is_empty()));
     assert!(first.has_command("Propagate"));
+    let pressure = first
+        .fields("ChemicalTank")
+        .and_then(|fields| fields.iter().find(|field| field.name == "Pressure"));
+    assert_eq!(
+        pressure.and_then(|field| field.unit.as_deref()),
+        Some("kPa"),
+        "the engine reports the tank pressure unit"
+    );
     assert!(Arc::ptr_eq(&first, &again));
     let _ = fs::remove_dir_all(&run_dir);
 }

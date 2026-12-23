@@ -57,6 +57,23 @@ pub fn field_choices(field: &ResourceField) -> Vec<String> {
     }
 }
 
+/// Longest unit text kept for one field.
+pub const UNIT_BYTES: usize = 32;
+
+/// The engine's unit for a field, shown whole or not at all. An empty unit, one over the
+/// length cap, one with a control character, or a placeholder ("?" or "TBD") gives none.
+#[must_use]
+pub fn field_unit(field: &ResourceField) -> Option<String> {
+    let unit = field.unit.as_deref()?;
+    let usable = !unit.trim().is_empty()
+        && unit.len() <= UNIT_BYTES
+        && !unit
+            .chars()
+            .any(|character| character.is_control() || character == '?')
+        && unit != "TBD";
+    usable.then(|| unit.to_owned())
+}
+
 /// Why the catalog could not be given.
 #[derive(Debug, Error)]
 pub enum CatalogError {

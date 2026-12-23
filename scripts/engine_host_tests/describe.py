@@ -134,6 +134,7 @@ def describe_case(start, wait_ready, send, frame, finish):
     if summary is None:
         raise RuntimeError("describe sent no summary")
     validate_resources(resources, duplicate_resources, summary)
+    validate_units(resources)
     spacecraft = resources.get("Spacecraft")
     if spacecraft is None:
         raise RuntimeError("describe did not list Spacecraft")
@@ -155,7 +156,31 @@ def describe_case(start, wait_ready, send, frame, finish):
     if fov is None:
         raise RuntimeError("describe did not list FieldOfView")
     expect_default(fov, "Alpha", "255")
+    expect_unit(resources["ChemicalTank"], "Pressure", "kPa")
     finish(sock, process)
+
+
+def validate_units(resources):
+    # A unit the host sends is never empty, never a placeholder and never over 32 bytes.
+    for resource in resources.values():
+        for field in resource.get("fields", []):
+            unit = field.get("unit")
+            if unit is None:
+                continue
+            if (not unit or len(unit) > 32 or "?" in unit or unit == "TBD" or
+                    any(ord(char) < 0x20 or ord(char) == 0x7f for char in unit)):
+                raise RuntimeError(resource["name"] + "." + str(field.get("name")) +
+                                   " sent an unusable unit: " + repr(unit))
+
+
+def expect_unit(resource, name, unit):
+    resource_name = resource["name"]
+    field = next((f for f in resource.get("fields", []) if f.get("name") == name), None)
+    if field is None:
+        raise RuntimeError(resource_name + " has no " + name + " field")
+    if field.get("unit") != unit:
+        raise RuntimeError(resource_name + "." + name + " unit is " + repr(field.get("unit")) +
+                           ", expected " + repr(unit))
 
 
 def validate_resources(resources, duplicate_resources, summary):

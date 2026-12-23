@@ -39,6 +39,7 @@ fn field(name: &str, field_type: &str, read_only: Option<bool>) -> ResourceField
         read_only,
         default: None,
         choices: Vec::new(),
+        unit: None,
     }
 }
 
@@ -121,6 +122,19 @@ fn engine_default_is_carried_to_an_unset_field_and_not_into_its_value() {
     let specs = engine_field_specs(&[mass], &detail(None, &[]));
     assert_eq!(specs[0].default.as_deref(), Some("850"));
     assert_eq!(specs[0].value, "", "the script does not set the field");
+}
+
+#[test]
+fn engine_unit_is_shown_beside_its_field_and_a_placeholder_is_left_out() {
+    let mut pressure = field("Pressure", "Real", Some(false));
+    pressure.unit = Some("kPa".to_owned());
+    let mut coefficient = field("SolarCoeff1", "Real", Some(false));
+    coefficient.unit = Some("kW?".to_owned());
+    let specs = engine_field_specs(&[pressure, coefficient], &detail(None, &[]));
+    assert_eq!(specs[0].unit.as_deref(), Some("kPa"));
+    assert_eq!(specs[1].unit, None, "a placeholder unit is left out");
+    let mystery = engine_field_specs(&[], &detail(None, &[("Mystery", "3")]));
+    assert_eq!(mystery[0].unit, None, "a script-only field has no unit");
 }
 
 #[test]

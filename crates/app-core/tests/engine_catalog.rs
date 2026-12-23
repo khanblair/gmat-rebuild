@@ -8,7 +8,8 @@ use std::thread;
 use std::time::Duration;
 
 use app_core::engine_catalog::{
-    Catalog, CatalogError, DESCRIBE_TIME_LIMIT, DescribeSource, EngineCatalog,
+    Catalog, CatalogError, DESCRIBE_TIME_LIMIT, DescribeSource, EngineCatalog, UNIT_BYTES,
+    field_unit,
 };
 use engine_client::{DescribeError, DescribeReport, LaunchConfig};
 use engine_protocol::{ResourceField, ResourceTypeFrame};
@@ -69,7 +70,56 @@ fn field(name: &str, field_type: &str, read_only: Option<bool>) -> ResourceField
         read_only,
         default: None,
         choices: Vec::new(),
+        unit: None,
     }
+}
+
+fn with_unit(unit: Option<&str>) -> ResourceField {
+    let mut found = field("Pressure", "Real", Some(false));
+    found.unit = unit.map(str::to_owned);
+    found
+}
+
+#[test]
+fn a_usable_unit_is_kept_and_anything_else_is_left_out() {
+    assert_eq!(field_unit(&with_unit(Some("kPa"))).as_deref(), Some("kPa"));
+    assert_eq!(
+        field_unit(&with_unit(Some("kg-m^2"))).as_deref(),
+        Some("kg-m^2")
+    );
+    assert_eq!(field_unit(&with_unit(None)), None, "no unit is no unit");
+    assert_eq!(
+        field_unit(&with_unit(Some(""))),
+        None,
+        "an empty unit is left out"
+    );
+    assert_eq!(
+        field_unit(&with_unit(Some("  "))),
+        None,
+        "a blank unit is left out"
+    );
+    assert_eq!(
+        field_unit(&with_unit(Some("kW?"))),
+        None,
+        "a placeholder is left out"
+    );
+    assert_eq!(field_unit(&with_unit(Some("TBD"))), None, "TBD is left out");
+    assert_eq!(
+        field_unit(&with_unit(Some("k\u{7}Pa"))),
+        None,
+        "control characters are left out"
+    );
+    let long = "m".repeat(UNIT_BYTES + 1);
+    assert_eq!(
+        field_unit(&with_unit(Some(&long))),
+        None,
+        "an over-long unit is left out"
+    );
+    let exact = "m".repeat(UNIT_BYTES);
+    assert_eq!(
+        field_unit(&with_unit(Some(&exact))).as_deref(),
+        Some(exact.as_str())
+    );
 }
 
 /// A report with two resource types and two commands. The flags set which

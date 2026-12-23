@@ -82,6 +82,7 @@ fn field(name: &str) -> ResourceField {
         read_only: None,
         default: None,
         choices: Vec::new(),
+        unit: None,
     }
 }
 

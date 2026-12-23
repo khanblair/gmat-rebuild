@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use app_core::engine_catalog::{Catalog, CatalogError, field_choices};
+use app_core::engine_catalog::{Catalog, CatalogError, field_choices, field_unit};
 use engine_protocol::ResourceField;
 use ui::components::{FieldKind, FieldSpec, ResourceGroup};
 
@@ -12,7 +12,7 @@ use crate::resource_ops::{ResourceDetail, addable_types, group_for_type, unique_
 
 // Script resource names from the parity list. Factory names that are not resources
 // are deliberately absent. Propagator is named PropSetup by the engine factory.
-const RESOURCE_TYPES: &[(&str, &str)] = &[
+pub(crate) const RESOURCE_TYPES: &[(&str, &str)] = &[
     ("Spacecraft", "Spacecraft"),
     ("ChemicalTank", "ChemicalTank"),
     ("ChemicalThruster", "ChemicalThruster"),
@@ -135,7 +135,7 @@ pub(crate) fn engine_field_specs(
             kind: FieldKind::from_engine_type(&field.field_type),
             value: script_value(detail, &field.name),
             allowed: field_choices(field),
-            unit: None,
+            unit: field_unit(field),
             read_only: from_include
                 || field.read_only.unwrap_or(false)
                 || script_field(detail, &field.name).is_some_and(|value| value.value_truncated),

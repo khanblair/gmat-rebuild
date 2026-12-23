@@ -31,6 +31,8 @@ constexpr std::size_t kDefaultLimit = 256;
 // over either cap, or with an empty choice, is left out, not cut.
 constexpr std::size_t kChoiceLimit = 256;
 constexpr std::size_t kChoiceBytes = 256;
+// Longest unit text sent for one field. A longer unit, or a placeholder, is left out.
+constexpr std::size_t kUnitLimit = 32;
 
 struct DescribeTotals {
    std::size_t resource_types = 0;
@@ -184,6 +186,36 @@ std::string choices_part(GmatBase* probe, Integer id, bool settable)
    }
 }
 
+// Keeps a unit only when it is usable: control characters are dropped, and the rest
+// must be non-empty, within the cap and not a placeholder. GMAT writes "?" in a unit
+// it has not settled (SolarPowerSystem's coefficients, "kW?") and "TBD" for the same.
+bool unit_text(const std::string& raw, std::string& text)
+{
+   text.clear();
+   for (const char character : raw) {
+      const auto code = static_cast<unsigned char>(character);
+      if (code >= 0x20 && code != 0x7f)
+         text += character;
+   }
+   if (text.empty() || text.size() > kUnitLimit || text == "TBD" ||
+       text.find('?') != std::string::npos)
+      return false;
+   return true;
+}
+
+// The ,"unit":"..." part for one field, or nothing when the engine gives no usable unit.
+// A call that throws leaves the unit out and does not fail the describe.
+std::string unit_part(GmatBase* probe, Integer id)
+{
+   try {
+      std::string text;
+      if (unit_text(probe->GetParameterUnit(id), text))
+         return "," + json_string("unit", text);
+   } catch (const BaseException&) {
+   }
+   return "";
+}
+
 // Reads every parameter. A parameter whose name or type the engine will not
 // report is counted as skipped, never invented. A name listed twice is sent once.
 FieldScan scan_fields(GmatBase* probe)
@@ -226,7 +258,7 @@ FieldScan scan_fields(GmatBase* probe)
          fields += ",";
       fields += "{" + json_string("name", name) + "," + json_string("type", type) +
                 ",\"read_only\":" + read_only + default_part(probe, id, settable) +
-                choices_part(probe, id, settable) + "}";
+                choices_part(probe, id, settable) + unit_part(probe, id) + "}";
       ++count;
    }
    scan.json = "[" + fields + "]";
