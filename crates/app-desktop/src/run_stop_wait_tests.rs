@@ -1,4 +1,4 @@
-//! Tests for `drop_session_detached`: a dropped session closes its kept run host.
+//! Tests for session cleanup: pane copies keep the host, controller drops close it.
 
 use std::fs;
 use std::path::PathBuf;
@@ -16,6 +16,7 @@ use futures::SinkExt;
 use futures::channel::mpsc::{self, Sender};
 
 use super::{drop_session_detached, run_start_blocking};
+use crate::script_pane::SessionHold;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -66,7 +67,37 @@ fn wait_until(what: &str, condition: impl Fn() -> bool) {
 }
 
 #[test]
+fn dropping_a_pane_copy_leaves_the_kept_host_open() {
+    let (session, launcher, root) = finished_session();
+    let flag = Arc::clone(&launcher.flags.lock().unwrap()[0]);
+    let pane_copy = SessionHold::new(Arc::clone(&session));
+
+    drop(pane_copy);
+    wait_until("the pane copy to drop", || Arc::strong_count(&session) == 1);
+    assert!(!flag.load(Ordering::SeqCst), "the kept host must stay open");
+
+    drop_session_detached(session);
+    wait_until("the kept host to close", || flag.load(Ordering::SeqCst));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn dropping_a_session_closes_its_kept_host_while_a_handle_remains() {
+    let (session, launcher, root) = finished_session();
+    let agent = session.agent_handle();
+    let flag = Arc::clone(&launcher.flags.lock().unwrap()[0]);
+    assert!(!flag.load(Ordering::SeqCst), "host is kept after the end");
+
+    // `session` and `agent` still hold the registry, so only the explicit close can close it.
+    drop_session_detached(Arc::clone(&session));
+    wait_until("the kept host to close", || flag.load(Ordering::SeqCst));
+
+    drop(agent);
+    drop(session);
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn finished_session() -> (Arc<ActionSession>, FlagLauncher, PathBuf) {
     let id = COUNTER.fetch_add(1, Ordering::Relaxed);
     let root: PathBuf = std::env::temp_dir().join(format!(
         "app-desktop-session-close-{}-{id}",
@@ -86,7 +117,6 @@ fn dropping_a_session_closes_its_kept_host_while_a_handle_remains() {
             .with_run_checker(Arc::new(CleanChecker))
             .with_run_launcher(Arc::new(launcher.clone())),
     );
-    let agent = session.agent_handle();
     let run_id = run_start_blocking(&session, "m.script").expect("start run");
     let sender = launcher.senders.lock().unwrap()[0].clone();
     futures::executor::block_on(sender.clone().send(RunEvent::Ended(RunEnd {
@@ -98,18 +128,9 @@ fn dropping_a_session_closes_its_kept_host_while_a_handle_remains() {
     .expect("send end");
     wait_until("the run to end", || {
         matches!(
-            agent.run_status_quiet(&run_id),
+            session.agent_handle().run_status_quiet(&run_id),
             Ok(ActionOutput::RunStatus { live: false, .. })
         )
     });
-    let flag = Arc::clone(&launcher.flags.lock().unwrap()[0]);
-    assert!(!flag.load(Ordering::SeqCst), "host is kept after the end");
-
-    // `session` and `agent` still hold the registry, so only the explicit close can close it.
-    drop_session_detached(Arc::clone(&session));
-    wait_until("the kept host to close", || flag.load(Ordering::SeqCst));
-
-    drop(agent);
-    drop(session);
-    let _ = fs::remove_dir_all(&root);
+    (session, launcher, root)
 }

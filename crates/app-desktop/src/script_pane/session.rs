@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use app_core::actions::ActionSession;
 
-use crate::run_controller::stop_wait::drop_session_detached;
+use crate::run_controller::stop_wait::drop_session_copy_detached;
 
 pub(crate) struct SessionHold(Option<Arc<ActionSession>>);
 
@@ -29,7 +29,7 @@ impl Deref for SessionHold {
 impl Drop for SessionHold {
     fn drop(&mut self) {
         if let Some(session) = self.0.take() {
-            drop_session_detached(session);
+            drop_session_copy_detached(session);
         }
     }
 }

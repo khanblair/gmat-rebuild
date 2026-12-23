@@ -294,14 +294,15 @@ async fn stop_and_poll(
     })
 }
 
-/// Drops `session` on a dedicated OS thread and waits up to a bounded time.
-/// Never drops `ActionSession` on the interface thread.
+/// Closes the controller's kept run host and drops its session on a dedicated OS thread.
+/// Waits up to a bounded time without dropping `ActionSession` on the interface thread.
 pub(crate) async fn drop_session_bounded(session: Arc<ActionSession>, bg: &BackgroundExecutor) {
     let done = Arc::new(AtomicBool::new(false));
     let worker_done = Arc::clone(&done);
     let spawned = thread::Builder::new()
         .name("session-drop".to_owned())
         .spawn(move || {
+            session.close_kept_run_host();
             drop(session);
             worker_done.store(true, Ordering::Release);
         });
@@ -326,6 +327,13 @@ pub(crate) fn drop_session_detached(session: Arc<ActionSession>) {
             session.close_kept_run_host();
             drop(session);
         });
+}
+
+/// Releases a shared session copy off the interface thread without closing the controller's host.
+pub(crate) fn drop_session_copy_detached(session: Arc<ActionSession>) {
+    let _ = thread::Builder::new()
+        .name("session-drop".to_owned())
+        .spawn(move || drop(session));
 }
 
 pub(crate) fn run_start_blocking(
