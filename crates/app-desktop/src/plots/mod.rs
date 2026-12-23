@@ -1,16 +1,15 @@
 //! Plot workspace wiring for the desktop window.
 
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
 
-use app_core::actions::{ActionOutput, ActionSession};
+use app_core::actions::ActionSession;
 
 use crate::script_pane::SessionHold;
 use app_core::run_plots::{PlotPoint, PlotSample, PlotSummary};
 use engine_protocol::{PlotEndFrame, PlotKind, PlotOpenFrame, PlotPointsFrame};
 use gpui_kit::{
-    AppContext as _, AsyncApp, Context, Entity, IntoElement, Render, Subscription, Task,
-    WeakEntity, Window, assets::IconName as LucideIcon,
+    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Subscription, Task,
+    Window, assets::IconName as LucideIcon, div,
 };
 use ui::components::panel_placeholder;
 use viz::{
@@ -21,11 +20,16 @@ use viz::{
 const EMPTY_TITLE: &str = "Plots and 3D view";
 const EMPTY_DESCRIPTION: &str =
     "Orbit views, ground tracks, and XY plots with data tables will open here.";
+/// Failed reads in a row before the reader gives up and the plots are marked stale.
+const MAX_READ_RETRIES: u32 = 5;
 
 mod display;
 mod ground;
+mod reader;
 mod snapshot;
 mod wiring;
+
+use reader::read_loop;
 
 pub(crate) use snapshot::{CoordStat, PlotStats, SeriesStat};
 
@@ -61,7 +65,21 @@ pub(crate) struct PlotWorkspace {
     closed: HashSet<u64>,
     generation: u64,
     read_task: Option<Task<()>>,
+    /// Failed reads in a row. A good read resets it.
+    read_errors: u32,
+    /// Why the reader stopped after its retries. `Some` means the plots are stale.
+    gave_up: Option<String>,
     _area_sub: Subscription,
+}
+
+/// What the reader does after one read has been applied.
+enum ReadStep {
+    /// The run is still live: read again after the normal interval.
+    Continue,
+    /// The read failed and may work again: wait, then read again.
+    Retry,
+    /// The run ended, the reader was cancelled, or it gave up.
+    Finished,
 }
 
 impl PlotWorkspace {
@@ -78,6 +96,8 @@ impl PlotWorkspace {
             closed: HashSet::new(),
             generation: 0,
             read_task: None,
+            read_errors: 0,
+            gave_up: None,
             _area_sub: area_sub,
         }
     }
@@ -109,6 +129,8 @@ impl PlotWorkspace {
     pub(crate) fn clear(&mut self, cx: &mut Context<Self>) {
         self.generation = self.generation.wrapping_add(1);
         self.read_task = None;
+        self.read_errors = 0;
+        self.gave_up = None;
         self.cursors.clear();
         self.closed.clear();
         self.entries.clear();
@@ -122,27 +144,53 @@ impl PlotWorkspace {
         cx.notify();
     }
 
+    /// Applies one read. A failed read is retried up to `MAX_READ_RETRIES` times in a row;
+    /// after that the reader stops and the plots are marked stale. A run that has ended
+    /// stops the reader at once.
     fn apply_read(
         &mut self,
         generation: u64,
         result: Result<(Vec<PlotBatch>, bool), String>,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> ReadStep {
         if generation != self.generation {
-            return false;
+            return ReadStep::Finished;
         }
-        let Ok((batches, live)) = result else {
-            self.read_task = None;
-            return false;
+        let (batches, live) = match result {
+            Ok(read) => read,
+            Err(message) => return self.read_failed(message, cx),
         };
+        self.read_errors = 0;
+        self.gave_up = None;
         for batch in batches {
             self.apply_batch(batch, cx);
         }
         cx.notify();
-        if !live {
+        if live {
+            ReadStep::Continue
+        } else {
             self.read_task = None;
+            ReadStep::Finished
         }
-        live
+    }
+
+    fn read_failed(&mut self, message: String, cx: &mut Context<Self>) -> ReadStep {
+        self.read_errors += 1;
+        cx.notify();
+        if self.read_errors <= MAX_READ_RETRIES {
+            return ReadStep::Retry;
+        }
+        self.read_task = None;
+        self.gave_up = Some(format!(
+            "the window could not read the run {} times: {message}",
+            self.read_errors
+        ));
+        ReadStep::Finished
+    }
+
+    /// Why the plots stopped updating, or `None` while they are current.
+    pub(crate) fn stale_reason(&self) -> Option<String> {
+        self.gave_up.clone()
     }
 
     fn apply_batch(&mut self, batch: PlotBatch, cx: &mut Context<Self>) {
@@ -251,6 +299,14 @@ impl PlotWorkspace {
         area.update(cx, |area, cx| area.activate(index, cx))
     }
 
+    /// Fails reads until the reader gives up, for window tests.
+    #[cfg(test)]
+    pub(crate) fn give_up_for_test(&mut self, cx: &mut Context<Self>) {
+        for _ in 0..=MAX_READ_RETRIES {
+            self.read_failed("run not found".to_owned(), cx);
+        }
+    }
+
     /// Feeds one batch through the same path the reader uses, for window tests.
     #[cfg(test)]
     pub(crate) fn inject_batch_for_test(
@@ -265,83 +321,21 @@ impl PlotWorkspace {
 
 impl Render for PlotWorkspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(reason) = self.gave_up.clone() {
+            // The plots below are the last ones read. Say that they are not current.
+            let notice =
+                format!("The plots are stale: {reason}. Run the mission again to read them.");
+            return div()
+                .child(notice)
+                .child(self.area.clone())
+                .into_any_element();
+        }
         if self.entries.is_empty() {
             return panel_placeholder(LucideIcon::Globe, EMPTY_TITLE, EMPTY_DESCRIPTION, cx)
                 .into_any_element();
         }
         self.area.clone().into_any_element()
     }
-}
-
-/// Reads new plot points every 50 ms until the run ends or the read is cancelled.
-async fn read_loop(
-    this: WeakEntity<PlotWorkspace>,
-    cx: &mut AsyncApp,
-    generation: u64,
-    session: std::sync::Arc<SessionHold>,
-    run_id: String,
-) {
-    let bg = cx.background_executor().clone();
-    while let Some(cursors) = this
-        .update(cx, |this, _| this.next_cursors(generation))
-        .ok()
-        .flatten()
-    {
-        let result = bg
-            .spawn(read_in_background(session.clone(), run_id.clone(), cursors))
-            .await;
-        let keep_reading = this
-            .update(cx, |this, cx| this.apply_read(generation, result, cx))
-            .unwrap_or(false);
-        if !keep_reading {
-            break;
-        }
-        bg.timer(Duration::from_millis(50)).await;
-    }
-}
-
-/// Runs one read on the background executor. The session is shared with the window.
-async fn read_in_background(
-    session: std::sync::Arc<SessionHold>,
-    run_id: String,
-    cursors: HashMap<u64, u64>,
-) -> Result<(Vec<PlotBatch>, bool), String> {
-    read_batches(&session, &run_id, &cursors)
-}
-
-fn read_batches(
-    session: &ActionSession,
-    run_id: &str,
-    cursors: &HashMap<u64, u64>,
-) -> Result<(Vec<PlotBatch>, bool), String> {
-    let live = match session
-        .run_as_user("run.status", serde_json::json!({ "run_id": run_id }))
-        .map_err(|err| format!("Could not read run status: {err}"))?
-    {
-        ActionOutput::RunStatus { live, .. } => live,
-        other => return Err(format!("Unexpected run status output: {other:?}")),
-    };
-    let list = session
-        .run_plots(run_id)
-        .map_err(|err| format!("Could not read plots: {err}"))?;
-    let batches = list
-        .plots
-        .into_iter()
-        .map(|summary| {
-            let after = cursors.get(&summary.id).copied().unwrap_or(0);
-            let read = session
-                .run_plot_points(run_id, summary.id, after)
-                .map_err(|err| format!("Could not read plot points: {err}"))?
-                .ok_or_else(|| {
-                    format!("Plot {} disappeared while it was being read", summary.id)
-                })?;
-            Ok(PlotBatch {
-                summary: read.plot,
-                points: read.points,
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok((batches, live))
 }
 
 fn open_frame(summary: &PlotSummary) -> PlotOpenFrame {

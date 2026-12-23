@@ -2,17 +2,18 @@
 //! and reads what the window holds. Called from `view_wiring` on the window.
 //!
 //! Nothing here takes keyboard focus, except the help overlay, whose focus is put back
-//! afterwards. A panel that shows an approval or a question is never hidden.
+//! afterwards. A request is refused, with the reason in the answer, when it would hide
+//! an approval, a question, a text field that has the keyboard, or a pending card.
 
 use agent::{ViewAnswer, ViewKind, ViewRequest};
-use gpui_kit::{App, Context, Window};
+use gpui_kit::{App, Context, Focusable as _, Window};
 use serde_json::{Value, json};
 use ui::components::{AgentTurnState, OutputTreeState, ReportViewerState, RunOutputFileKind};
 
 use crate::output_load::ReportText;
 use crate::output_wiring::CUT_NOTICE;
 use crate::panels::work_area::WorkTab;
-use crate::shell::{CompactSide, MainWindow};
+use crate::shell::MainWindow;
 use crate::view_facts::{phase_words, report_facts};
 use crate::view_snapshot::{PlotFacts, RunFacts, SnapshotFacts, WindowFacts, snapshot_value};
 use crate::view_wiring::ReportRead;
@@ -23,6 +24,14 @@ pub(crate) struct OpenTarget<'a> {
     pub(crate) view: ViewKind,
     pub(crate) run_id: Option<&'a str>,
     pub(crate) name: Option<&'a str>,
+}
+
+/// The panels a view_arrange request sets. `None` leaves a panel alone.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Panels {
+    pub(crate) left: Option<bool>,
+    pub(crate) messages: Option<bool>,
+    pub(crate) agent: Option<bool>,
 }
 
 impl MainWindow {
@@ -47,7 +56,14 @@ impl MainWindow {
                 left,
                 messages,
                 agent,
-            } => self.view_arrange(*left, *messages, *agent, cx),
+            } => {
+                let panels = Panels {
+                    left: *left,
+                    messages: *messages,
+                    agent: *agent,
+                };
+                self.view_arrange(panels, window, cx)
+            }
             ViewRequest::Snapshot => Ok(self.view_snapshot_value(cx)),
         }
     }
@@ -61,10 +77,10 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> ViewAnswer {
         let opened = match target.view {
-            ViewKind::Plot => self.open_plot_view(target, cx),
+            ViewKind::Plot => self.open_plot_view(target, window, cx),
             ViewKind::Report => self.open_report_view(target, read, window, cx),
             ViewKind::Help => self.open_help_view(target.name, window, cx),
-            view => self.open_plain_view(view, target.name, cx),
+            view => self.open_plain_view(view, target.name, window, cx),
         };
         opened?;
         let note = match target.view {
@@ -81,6 +97,7 @@ impl MainWindow {
         &mut self,
         view: ViewKind,
         name: Option<&str>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         if let Some(name) = name {
@@ -90,13 +107,17 @@ impl MainWindow {
             ));
         }
         match view {
-            ViewKind::Script => self.set_active_tab(WorkTab::Script, cx),
+            ViewKind::Script => {
+                self.check_tab_change(WorkTab::Script, window, cx)?;
+                self.set_active_tab(WorkTab::Script, cx);
+            }
             ViewKind::Messages => {
                 self.messages_visible = true;
                 cx.notify();
             }
             ViewKind::Resources | ViewKind::Mission | ViewKind::Output => {
-                self.arrange_left(true, &mut Vec::new())?;
+                let typing = self.composer_has_keyboard(window, cx);
+                self.arrange_left(true, typing, &mut Vec::new())?;
                 cx.notify();
             }
             ViewKind::Plot | ViewKind::Report | ViewKind::Help => {
@@ -112,6 +133,7 @@ impl MainWindow {
     fn open_plot_view(
         &mut self,
         target: OpenTarget<'_>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let run = self.resolve_run(target.run_id, cx)?;
@@ -125,6 +147,7 @@ impl MainWindow {
         if names.is_empty() {
             return Err("No plot is open. Run the mission to see its plots.".to_owned());
         }
+        self.check_tab_change(WorkTab::Plot, window, cx)?;
         if let Some(name) = target.name {
             let found = self
                 .plot_workspace()
@@ -144,12 +167,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        let run = self.resolve_run(target.run_id, cx)?;
         let Some(name) = target.name else {
-            if self.report_viewer.is_none() {
-                return Err("No report is open. Give the name of a report of the run.".to_owned());
-            }
-            self.set_active_tab(WorkTab::Report, cx);
-            return Ok(());
+            return self.show_open_report(&run, window, cx);
         };
         let Some(read) = read else {
             return Err(format!("The report \"{name}\" was not read."));
@@ -167,6 +187,8 @@ impl MainWindow {
                 None,
             ),
         };
+        self.check_tab_change(WorkTab::Report, window, cx)?;
+        self.output.report_run = Some(run);
         self.open_report(state, window, cx);
         if let Some(viewer) = self.report_viewer.clone() {
             viewer.update(cx, |viewer, cx| viewer.set_cut_notice(cut, cx));
@@ -174,14 +196,47 @@ impl MainWindow {
         Ok(())
     }
 
+    /// Shows the report already open, when it belongs to the run asked for. A report of
+    /// another run is never shown in place of this one.
+    fn show_open_report(
+        &mut self,
+        run: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.report_viewer.is_none() {
+            return Err("No report is open. Give the name of a report of the run.".to_owned());
+        }
+        if self.output.report_run.as_deref() != Some(run) {
+            let owner = self
+                .output
+                .report_run
+                .clone()
+                .unwrap_or_else(|| "none".to_owned());
+            return Err(format!(
+                "The open report belongs to run {owner}, not to run {run}. Give the name of a report of run {run}."
+            ));
+        }
+        self.check_tab_change(WorkTab::Report, window, cx)?;
+        self.set_active_tab(WorkTab::Report, cx);
+        Ok(())
+    }
+
     /// Opens the help overlay. The overlay moves focus to its search field, so the focus
-    /// that was there is put back.
+    /// that was there is put back. Refused while an approval or question waits, because
+    /// the overlay would cover it.
     fn open_help_view(
         &mut self,
         page: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        if self.agent_needs_user() {
+            return Err(
+                "An approval or a question is waiting in the agent panel. Answer it first, then open help."
+                    .to_owned(),
+            );
+        }
         let focused = window.focused(cx);
         match page {
             Some(page) => self.open_help_page(page, window, cx),
@@ -193,94 +248,6 @@ impl MainWindow {
         Ok(())
     }
 
-    /// Shows or hides the side panels. Answers with the panels as they are now, and with
-    /// each change that was refused and why.
-    fn view_arrange(
-        &mut self,
-        left: Option<bool>,
-        messages: Option<bool>,
-        agent: Option<bool>,
-        cx: &mut Context<Self>,
-    ) -> ViewAnswer {
-        let mut notes = Vec::new();
-        let mut refused = Vec::new();
-        if let Some(show) = left
-            && let Err(why) = self.arrange_left(show, &mut notes)
-        {
-            refused.push(format!("left: {why}"));
-        }
-        if let Some(show) = messages {
-            self.messages_visible = show;
-        }
-        if let Some(show) = agent {
-            if !show && self.agent_needs_user() {
-                refused.push(
-                    "agent: the panel shows an approval or a question, so it stays open".to_owned(),
-                );
-            } else {
-                self.arrange_agent(show, &mut notes);
-            }
-        }
-        cx.notify();
-        Ok(json!({
-            "panels": {
-                "left": self.left_panel_open(),
-                "messages": self.messages_visible(),
-                "agent": self.agent_panel_open(),
-            },
-            "notes": notes,
-            "refused": refused,
-        }))
-    }
-
-    /// Shows or hides the left panel. In the compact tier only one side panel is open, so
-    /// showing it closes the agent panel, unless the agent panel shows a question.
-    fn arrange_left(&mut self, show: bool, notes: &mut Vec<String>) -> Result<(), String> {
-        if !self.is_compact() {
-            self.left_visible = show;
-            return Ok(());
-        }
-        if !show {
-            if self.compact_side == CompactSide::Left {
-                self.compact_side = CompactSide::None;
-            }
-            return Ok(());
-        }
-        if self.compact_side == CompactSide::Agent {
-            if self.agent_needs_user() {
-                return Err(
-                    "the agent panel shows an approval or a question, so it stays open".to_owned(),
-                );
-            }
-            notes.push(
-                "The agent panel closed. A narrow window shows one side panel at a time."
-                    .to_owned(),
-            );
-        }
-        self.compact_side = CompactSide::Left;
-        Ok(())
-    }
-
-    /// Shows or hides the agent panel. Hiding it is refused by the caller while it shows
-    /// an approval or a question.
-    fn arrange_agent(&mut self, show: bool, notes: &mut Vec<String>) {
-        if !self.is_compact() {
-            self.agent_visible = show;
-            return;
-        }
-        if show {
-            if self.compact_side == CompactSide::Left {
-                notes.push(
-                    "The left panel closed. A narrow window shows one side panel at a time."
-                        .to_owned(),
-                );
-            }
-            self.compact_side = CompactSide::Agent;
-        } else if self.compact_side == CompactSide::Agent {
-            self.compact_side = CompactSide::None;
-        }
-    }
-
     /// True while the agent panel shows an approval, a question or an MCP card.
     pub(crate) fn agent_needs_user(&self) -> bool {
         self.agent.pending.is_some()
@@ -289,6 +256,33 @@ impl MainWindow {
                 self.agent.turn,
                 AgentTurnState::AwaitingApproval | AgentTurnState::AwaitingAnswer
             )
+    }
+
+    /// True while the message box of the agent panel has the keyboard.
+    pub(crate) fn composer_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.agent_panel()
+            .read(cx)
+            .input_state()
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window)
+    }
+
+    /// Refuses a tab change that would hide the text field that has the keyboard. The
+    /// script editor and the resource fields live in the Script and Resource tabs.
+    fn check_tab_change(&self, target: WorkTab, window: &Window, cx: &App) -> Result<(), String> {
+        let text_tab = matches!(self.active_tab, WorkTab::Script | WorkTab::Resource);
+        // The work area's own handle is not a text field. Only focus on a child of it
+        // (the editor or a resource field) counts as typing.
+        let work_focus = self.work_focus();
+        let inside = work_focus.contains_focused(window, cx) && !work_focus.is_focused(window);
+        if self.active_tab == target || !text_tab || !inside {
+            return Ok(());
+        }
+        Err(
+            "A text field in this tab has the keyboard, and the view would hide it. Move focus out of the field first."
+                .to_owned(),
+        )
     }
 
     /// The run a request is about. The run it names must be known; no name means the open run.
@@ -392,21 +386,22 @@ impl MainWindow {
             outcome: phase_words(&self.run_status.phase),
             detail: self.run_status.detail.clone(),
         };
-        let plots = self
-            .plot_workspace()
-            .read(cx)
+        let plot_workspace = self.plot_workspace().read(cx);
+        let plots = plot_workspace
             .snapshots()
             .into_iter()
             .map(|(summary, stats)| PlotFacts { summary, stats })
             .collect();
+        let plots_stale = plot_workspace.stale_reason();
         let report = self
             .report_viewer
             .as_ref()
-            .map(|viewer| report_facts(viewer.read(cx)));
+            .map(|viewer| report_facts(viewer.read(cx), self.output.report_run.clone()));
         SnapshotFacts {
             window,
             run,
             plots,
+            plots_stale,
             report,
         }
     }

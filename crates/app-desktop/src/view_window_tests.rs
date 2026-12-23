@@ -4,13 +4,15 @@
 
 use std::time::Instant;
 
-use agent::{VIEW_ARRANGE_TOOL, VIEW_OPEN_TOOL, VIEW_SNAPSHOT_TOOL};
+use agent::{
+    VIEW_ARRANGE_TOOL, VIEW_OPEN_TOOL, VIEW_SNAPSHOT_TOOL, ViewAnswer, ViewKind, ViewRequest,
+};
 use app_core::run_plots::{PlotPoint, PlotSample, PlotSummary};
 use engine_protocol::{PlotKind, XyPoint};
-use gpui_kit::{Entity, FocusHandle, TestAppContext, VisualTestContext};
+use gpui_kit::{Entity, FocusHandle, Focusable as _, TestAppContext, VisualTestContext};
 use providers::Message;
 use serde_json::{Value, json};
-use ui::components::{AgentTurnState, RunOutcome, RunPhase, RunStatus, TurnEnd};
+use ui::components::{AgentTurnState, ReportViewerState, RunOutcome, RunPhase, RunStatus, TurnEnd};
 
 use crate::agent_window_support::{Script, call, open_mission_window, reply, send};
 use crate::run_controller::ActiveRun;
@@ -236,4 +238,161 @@ fn arrange_answers_with_the_panels_as_they_are_now(cx: &mut TestAppContext) {
     let value = json_after_header(&snapshot);
     assert_eq!(value["panels"]["messages"], false);
     assert_eq!(value["panels"]["left"], true);
+}
+
+/// Runs one view request on the window, as the view wiring does.
+fn answer(
+    shell: &Entity<MainWindow>,
+    cx: &mut VisualTestContext,
+    request: ViewRequest,
+) -> ViewAnswer {
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| this.answer_view(&request, None, window, cx))
+    })
+}
+
+fn open_request(view: ViewKind, name: Option<&str>) -> ViewRequest {
+    ViewRequest::Open {
+        view,
+        run_id: None,
+        name: name.map(str::to_owned),
+    }
+}
+
+#[gpui_kit::test]
+fn bare_report_open_refuses_a_report_of_another_run(cx: &mut TestAppContext) {
+    let (_env, shell, cx) = open_mission_window(
+        cx,
+        "view-report-run",
+        None,
+        ScriptedLauncher::new(FakePlan::Complete),
+    );
+    set_up_window(&shell, cx);
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| {
+            let state =
+                ReportViewerState::from_raw_text(Some("old.txt".to_owned()), "Time  Value\n1  2\n");
+            this.open_report(state, window, cx);
+            this.output.report_run = Some("run-A".to_owned());
+        });
+    });
+
+    let message = answer(&shell, cx, open_request(ViewKind::Report, None))
+        .expect_err("a bare open must not show another run's report");
+    assert!(
+        message.contains("run-A"),
+        "the error names the owning run: {message}"
+    );
+
+    let snapshot = answer(&shell, cx, ViewRequest::Snapshot).expect("snapshot answered");
+    assert_eq!(snapshot["report"]["run_id"], "run-A");
+}
+
+#[gpui_kit::test]
+fn plot_open_is_refused_while_the_script_has_the_keyboard(cx: &mut TestAppContext) {
+    let (_env, shell, cx) = open_mission_window(
+        cx,
+        "view-script-typing",
+        None,
+        ScriptedLauncher::new(FakePlan::Complete),
+    );
+    set_up_window(&shell, cx);
+    cx.update(|window, cx| {
+        let pane = shell.read(cx).script_pane.clone();
+        let editor = pane.read(cx).editor().clone();
+        editor.update(cx, |editor, cx| editor.focus_editor(window, cx));
+    });
+
+    let message = answer(&shell, cx, open_request(ViewKind::Plot, Some("Ramp")))
+        .expect_err("the tab must not change under the keyboard");
+    assert!(
+        message.contains("text field"),
+        "the reason is given: {message}"
+    );
+    let snapshot = answer(&shell, cx, ViewRequest::Snapshot).expect("snapshot answered");
+    assert_eq!(snapshot["open_view"], "script", "the tab did not change");
+}
+
+#[gpui_kit::test]
+fn help_open_is_refused_while_an_approval_waits(cx: &mut TestAppContext) {
+    let (_env, shell, cx) = open_mission_window(
+        cx,
+        "view-help-approval",
+        None,
+        ScriptedLauncher::new(FakePlan::Complete),
+    );
+    cx.update(|_, cx| {
+        shell.update(cx, |this, _| {
+            this.agent.turn = AgentTurnState::AwaitingApproval;
+        });
+    });
+
+    let message = answer(&shell, cx, open_request(ViewKind::Help, None))
+        .expect_err("help must not cover a pending approval");
+    assert!(
+        message.contains("approval"),
+        "the reason is given: {message}"
+    );
+}
+
+#[gpui_kit::test]
+fn hiding_the_agent_panel_is_refused_while_the_message_box_has_the_keyboard(
+    cx: &mut TestAppContext,
+) {
+    let (_env, shell, cx) = open_mission_window(
+        cx,
+        "view-composer-typing",
+        None,
+        ScriptedLauncher::new(FakePlan::Complete),
+    );
+    cx.update(|window, cx| {
+        shell.update(cx, |this, cx| {
+            let composer = this
+                .agent_panel()
+                .read(cx)
+                .input_state()
+                .read(cx)
+                .focus_handle(cx);
+            composer.focus(window, cx);
+        });
+    });
+
+    let request = ViewRequest::Arrange {
+        left: None,
+        messages: None,
+        agent: Some(false),
+    };
+    let value = answer(&shell, cx, request).expect("arrange answered");
+    assert_eq!(value["panels"]["agent"], true, "the agent panel stays open");
+    assert!(
+        value["refused"]
+            .as_array()
+            .is_some_and(|refused| !refused.is_empty()),
+        "the refusal is listed: {value}"
+    );
+}
+
+#[gpui_kit::test]
+fn snapshot_marks_the_plots_stale_when_the_reader_gives_up(cx: &mut TestAppContext) {
+    let (_env, shell, cx) = open_mission_window(
+        cx,
+        "view-stale",
+        None,
+        ScriptedLauncher::new(FakePlan::Complete),
+    );
+    set_up_window(&shell, cx);
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.plot_workspace()
+                .update(cx, |plots, cx| plots.give_up_for_test(cx));
+        });
+    });
+
+    let snapshot = answer(&shell, cx, ViewRequest::Snapshot).expect("snapshot answered");
+    assert!(
+        snapshot["plots_stale"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("run not found")),
+        "the snapshot says the plots are stale: {snapshot}"
+    );
 }

@@ -27,6 +27,8 @@ pub(crate) struct ReadTicket {
 pub(crate) struct OutputState {
     pub(crate) list_seq: u64,
     pub(crate) read_seq: u64,
+    /// The run the report in the viewer belongs to. `None` when no report is open.
+    pub(crate) report_run: Option<String>,
     list_task: Option<Task<()>>,
     read_task: Option<Task<()>>,
     _tree_sub: Subscription,
@@ -52,6 +54,7 @@ impl OutputState {
         Self {
             list_seq: 0,
             read_seq: 0,
+            report_run: None,
             list_task: None,
             read_task: None,
             _tree_sub: tree_sub,
@@ -92,6 +95,7 @@ impl MainWindow {
         self.output.read_seq = self.output.read_seq.wrapping_add(1);
         self.output.read_task = None;
         self.report_viewer = None;
+        self.output.report_run = None;
         self.refresh_output(cx);
     }
 
@@ -133,6 +137,7 @@ impl MainWindow {
         self.output.read_seq = self.output.read_seq.wrapping_add(1);
         let seq = self.output.read_seq;
         let name = file_id.rsplit('/').next().unwrap_or(file_id).to_owned();
+        self.output.report_run = Some(run_id.to_owned());
         self.open_report(
             ReportViewerState::Loading {
                 name: Some(name.clone()),

@@ -118,6 +118,7 @@ mod shell_test_api;
 #[cfg(test)]
 mod shell_tests;
 mod view_actions;
+mod view_arrange;
 mod view_facts;
 mod view_snapshot;
 #[cfg(test)]

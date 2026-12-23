@@ -43,6 +43,8 @@ pub(crate) struct PlotFacts {
 
 /// The open report: its name, what kind of content it has, and its last row.
 pub(crate) struct ReportFacts {
+    /// The run the report file belongs to, so a report of another run is named as such.
+    pub(crate) run_id: Option<String>,
     pub(crate) name: Option<String>,
     pub(crate) state: &'static str,
     pub(crate) columns: Vec<String>,
@@ -58,11 +60,14 @@ pub(crate) struct SnapshotFacts {
     pub(crate) window: WindowFacts,
     pub(crate) run: RunFacts,
     pub(crate) plots: Vec<PlotFacts>,
+    /// Why the plots stopped updating, when the window gave up reading them.
+    pub(crate) plots_stale: Option<String>,
     pub(crate) report: Option<ReportFacts>,
 }
 
-/// Builds the snapshot value and cuts it to `SNAPSHOT_BUDGET`. Cut items are counted
-/// in the value, so a reader can see what was left out.
+/// Builds the snapshot value and cuts it to `SNAPSHOT_BUDGET`. Every cut is named in
+/// `cut`, so a reader can see what was left out. The value is always valid JSON within
+/// the budget: if even the fixed parts do not fit, a short value says so.
 pub(crate) fn snapshot_value(facts: &SnapshotFacts) -> Value {
     let mut root = json!({
         "open_view": facts.window.open_view,
@@ -72,24 +77,42 @@ pub(crate) fn snapshot_value(facts: &SnapshotFacts) -> Value {
             "agent": facts.window.agent,
         },
         "run": run_value(&facts.run),
+        "plots_stale": facts.plots_stale.as_deref().map(short),
         "plots": [],
         "report": facts.report.as_ref().map(report_value),
         "cut": [],
     });
+    let mut notes = Vec::new();
+    if size(&root) + NOTES_RESERVE > SNAPSHOT_BUDGET {
+        // Report cells are the only part that grows with the file, so they go first.
+        if let Some(report) = root.get_mut("report").and_then(Value::as_object_mut) {
+            report.insert("columns".to_owned(), json!([]));
+            report.insert("last_row".to_owned(), json!([]));
+        }
+        notes.push("report cells not shown: over the size limit".to_owned());
+    }
     let room = SNAPSHOT_BUDGET.saturating_sub(size(&root) + NOTES_RESERVE);
-    let (plots, notes) = fit_plots(&facts.plots, room);
+    let (plots, plot_notes) = fit_plots(&facts.plots, room);
+    notes.extend(plot_notes);
     root["plots"] = Value::Array(plots);
     if !notes.is_empty() {
         root["cut"] = json!(notes);
+    }
+    if size(&root) > SNAPSHOT_BUDGET {
+        return json!({
+            "open_view": facts.window.open_view,
+            "plots": [],
+            "cut": ["the whole snapshot is over the size limit and was not shown"],
+        });
     }
     root
 }
 
 fn run_value(run: &RunFacts) -> Value {
     json!({
-        "id": run.id,
-        "outcome": run.outcome,
-        "detail": run.detail,
+        "id": run.id.as_deref().map(short),
+        "outcome": short(&run.outcome),
+        "detail": run.detail.as_deref().map(short),
     })
 }
 
@@ -198,13 +221,14 @@ fn report_value(report: &ReportFacts) -> Value {
         .map(|text| short(text))
         .collect();
     json!({
-        "name": report.name,
+        "run_id": report.run_id.as_deref().map(short),
+        "name": report.name.as_deref().map(short),
         "state": report.state,
         "columns": columns,
         "row_count": report.row_count,
         "last_row": last_row,
-        "detail": report.detail,
-        "cut": report.cut,
+        "detail": report.detail.as_deref().map(short),
+        "cut": report.cut.as_deref().map(short),
     })
 }
 
@@ -250,8 +274,48 @@ mod tests {
                 detail: None,
             },
             plots,
+            plots_stale: None,
             report: None,
         }
+    }
+
+    /// A quote-heavy text: every character is escaped in JSON, so it grows on the way out.
+    fn quotes(count: usize) -> String {
+        "\"".repeat(count)
+    }
+
+    #[test]
+    fn long_run_and_report_text_stays_within_the_budget() {
+        let mut facts = facts(vec![plot_with_series(3)]);
+        facts.run.detail = Some(quotes(20_000));
+        facts.report = Some(ReportFacts {
+            run_id: Some(quotes(5_000)),
+            name: Some(quotes(5_000)),
+            state: "table",
+            columns: (0..64).map(|_| quotes(5_000)).collect(),
+            row_count: Some(1),
+            last_row: (0..64).map(|_| quotes(5_000)).collect(),
+            detail: Some(quotes(5_000)),
+            cut: Some(quotes(5_000)),
+        });
+        let value = snapshot_value(&facts);
+        let text = value.to_string();
+        assert!(
+            text.len() <= SNAPSHOT_BUDGET,
+            "snapshot was {} bytes",
+            text.len()
+        );
+        assert!(serde_json::from_str::<Value>(&text).is_ok());
+        let detail = value["run"]["detail"].as_str().unwrap_or_default();
+        assert!(
+            detail.ends_with("(cut)"),
+            "a long run detail is marked as cut"
+        );
+        assert!(
+            value["cut"]
+                .as_array()
+                .is_some_and(|notes| !notes.is_empty())
+        );
     }
 
     fn plot_with_series(count: usize) -> PlotFacts {

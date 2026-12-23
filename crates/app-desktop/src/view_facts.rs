@@ -18,9 +18,11 @@ pub(crate) fn phase_words(phase: &RunPhase) -> String {
     }
 }
 
-/// What the snapshot shows of an open report viewer.
-pub(crate) fn report_facts(viewer: &ReportViewer) -> ReportFacts {
+/// What the snapshot shows of an open report viewer. `run_id` is the run the report file
+/// belongs to, as the window recorded it when it opened the report.
+pub(crate) fn report_facts(viewer: &ReportViewer, run_id: Option<String>) -> ReportFacts {
     let mut facts = ReportFacts {
+        run_id,
         name: None,
         state: "empty",
         columns: Vec::new(),

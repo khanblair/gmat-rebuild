@@ -6,7 +6,7 @@ use engine_protocol::{
 };
 use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext, base::Root, px, size};
 
-use super::{PlotBatch, PlotWorkspace};
+use super::{PlotBatch, PlotWorkspace, ReadStep};
 
 fn summary(id: u64, kind: PlotKind, last_point: u64) -> PlotSummary {
     PlotSummary {
@@ -265,4 +265,55 @@ fn data_display_batch_fills_the_grid_view(cx: &mut TestAppContext) {
         assert_eq!(cell.reading, Some(7000.0));
         assert_eq!(grid.cell(1, 1).expect("unlisted cell").label, "");
     });
+}
+
+#[gpui_kit::test]
+fn failed_reads_retry_then_give_up_and_mark_the_plots_stale(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let batch = PlotBatch {
+        summary: summary(1, PlotKind::Xy, 1),
+        points: vec![xy_point(1.0)],
+    };
+    update(cx, &workspace, |plots, cx| {
+        plots.apply_read(0, Ok((vec![batch], true)), cx);
+    });
+
+    // Five failures are retried; the sixth gives up.
+    let mut steps = Vec::new();
+    for _ in 0..6 {
+        update(cx, &workspace, |plots, cx| {
+            steps.push(plots.apply_read(0, Err("run not found".to_owned()), cx));
+        });
+    }
+    assert!(
+        steps[..5]
+            .iter()
+            .all(|step| matches!(step, ReadStep::Retry))
+    );
+    assert!(matches!(steps[5], ReadStep::Finished));
+    let reason = cx.update(|_, app| workspace.read(app).stale_reason());
+    assert!(
+        reason.is_some_and(|text| text.contains("run not found")),
+        "the stale reason names the read error"
+    );
+
+    // A good read again clears the stale mark and keeps the reader going.
+    let mut after = None;
+    update(cx, &workspace, |plots, cx| {
+        after = Some(plots.apply_read(0, Ok((Vec::new(), true)), cx));
+    });
+    assert!(matches!(after, Some(ReadStep::Continue)));
+    assert!(cx.update(|_, app| workspace.read(app).stale_reason().is_none()));
+}
+
+#[gpui_kit::test]
+fn an_ended_run_stops_the_reader_even_after_a_failure(cx: &mut TestAppContext) {
+    let (workspace, cx) = open_workspace(cx);
+    let mut steps = Vec::new();
+    update(cx, &workspace, |plots, cx| {
+        steps.push(plots.apply_read(0, Err("read failed".to_owned()), cx));
+        steps.push(plots.apply_read(0, Ok((Vec::new(), false)), cx));
+    });
+    assert!(matches!(steps[0], ReadStep::Retry));
+    assert!(matches!(steps[1], ReadStep::Finished));
 }
