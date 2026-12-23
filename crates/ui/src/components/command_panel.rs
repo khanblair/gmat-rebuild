@@ -54,20 +54,36 @@ pub struct CommandPanel {
     command: CommandForm,
     form: ResourceForm,
     inputs: HashMap<usize, FieldInput>,
+    /// Tracked on the panel's root, so a focus inside the panel can be told apart from the rest.
+    focus_handle: FocusHandle,
 }
 
 impl EventEmitter<CommandPanelEvent> for CommandPanel {}
 
 impl CommandPanel {
     /// Creates an empty panel. Call [`Self::set_command`] when a mission-tree row is selected.
-    pub fn new(_window: &mut Window, _cx: &mut Context<Self>) -> Self {
+    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
         let command = CommandForm::new("Command", "");
         let form = ResourceForm::loading("", "");
         Self {
             command,
             form,
             inputs: HashMap::new(),
+            // Not a Tab stop: the fields and buttons inside are, and this root draws no focus ring.
+            focus_handle: cx.focus_handle(),
         }
+    }
+
+    /// Focus handle of the panel's root. A focus inside the panel is inside this handle.
+    #[must_use]
+    pub fn focus_handle(&self) -> &FocusHandle {
+        &self.focus_handle
+    }
+
+    /// The type of the selected command, such as `Propagate`. `Command` when none is selected.
+    #[must_use]
+    pub fn command_type(&self) -> &str {
+        self.command.command_type()
     }
 
     #[must_use]
@@ -406,10 +422,12 @@ fn decode_escape(text: &str) -> Option<(char, usize)> {
 impl Render for CommandPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let focus = self.focus_handle.clone();
         let body = self.render_body(&theme, window, cx);
         v_flex()
             .id("command-panel")
             .test_support()
+            .track_focus(&focus)
             .aria_label("Command properties")
             .size_full()
             .min_w_0()

@@ -27,7 +27,7 @@ impl MainWindow {
         let mut controller = RunController::new(config);
         controller.quit_sub = Some(cx.on_app_quit(|this, cx| this.begin_app_quit(cx)));
         this.runner = Some(controller);
-        this.load_recent_missions();
+        this.load_recent_missions(cx);
         let close_weak = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
             close_weak

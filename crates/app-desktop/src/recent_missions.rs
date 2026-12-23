@@ -169,11 +169,12 @@ impl MainWindow {
     }
 
     /// Reads the list file into the window. Called once the runner exists.
-    pub(crate) fn load_recent_missions(&mut self) {
+    pub(crate) fn load_recent_missions(&mut self, cx: &mut Context<Self>) {
         self.recent_missions = self
             .recent_list_file()
             .map(|file| load_recent(&file))
             .unwrap_or_default();
+        self.sync_app_menus(cx);
     }
 
     /// The recent missions to offer now, with missing files left out.
@@ -184,6 +185,7 @@ impl MainWindow {
     /// Puts an opened mission at the top of the list and saves the list off the interface thread.
     pub(crate) fn record_recent_mission(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         push_recent(&mut self.recent_missions, path);
+        self.sync_app_menus(cx);
         let Some(file) = self.recent_list_file() else {
             return;
         };

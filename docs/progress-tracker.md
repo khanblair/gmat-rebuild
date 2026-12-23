@@ -73,6 +73,7 @@ Full list in [build-plan.md](build-plan.md). A row is added here when a task sta
 | P3-04 | Haiku | Done | `help.search` and a help panel over GMAT's own help pages; the toolbar, F1 and every panel open it, and it lists GMAT's sample missions, opening a saved copy. Open: the owner checks the screen |
 | P3-03 | Haiku, lead | Done | The resource tree and panel add, clone, rename and delete through the audited `resource.*` actions with undo, checked against all 191 sample scripts. Open: the owner checks the screen |
 | P4-01, P4-02, P4-04, P4-05 | Haiku, Codex, lead | Partly done | The mission tree and command panels read and write the script through `sequence.*`; new commands come from templates for 33 types that GMAT loads (solver commands inside their blocks), block commands save their opening statement, and a Propagate shows every spacecraft. Solver progress shows above the messages. The agent, MCP clients and a window panel read command summaries of the last run. `Set` has a template; `Breakpoint` (GUI only) and the GMAT and MATLAB function calls (A9) have none. Open: the panels give fields for 34 command types; the owner checks the screen |
+| UI redesign | Haiku, lead | In progress | Owner approved `docs/superpowers/specs/2026-12-23-ui-redesign-design.md`; tasks in `docs/superpowers/plans/`. Done: IBM Plex and new corner and height values; line breaks, chat wrap and editor height; menu bar, Cmd+N, Cmd+S, Cmd+comma and F1 help for the focused part |
 
 ## Decisions log
 
@@ -82,6 +83,7 @@ Older rows are in [archive/decisions.md](archive/decisions.md).
 | --- | --- | --- | --- |
 | 2026-12-23 | Name Periapsis; bypass mode and shell tool; no GMAT data shipped; unsigned releases; updater and feedback in v1; optimal control blocks v1; agent evaluation on OpenRouter and DeepSeek | Owner | owner-questions, build-plan, security.md |
 | 2026-12-23 | Ask tool, thinking effort, allow list, per-action rules and plan mode added; two test keys exempted from the secret scan | Owner | build-plan, security.md, .gitleaksignore |
+| 2026-12-23 | Interface redesign as a native Mac tool: one outline sidebar, one row of document tabs, chat box like Claude or Codex, 6, 10 and 14 px corners, IBM Plex shipped | Owner | superpowers/specs, ui-tokens.md |
 
 ## Standing approvals
 
@@ -101,6 +103,7 @@ Given by the owner on 2026-12-22:
 - P0-12: look at the 3D view spike (`cargo run --release` in `spikes/gpui-view`). Drag to rotate, scroll to zoom. Throwaway code: only smoothness and feel matter.
 - P1-04, P1-05, P1-06: the main window (`cargo run -p app-desktop -- <mission.script>`, with `GMAT_HOST` and `GMAT_ENGINE` set): look, light and dark, resizing and keyboard use; open, edit, save and run a mission; open a report from Output; the Messages panel, agent panel, mode menu and provider settings. Other panels hold placeholders. Also: the agent question card, solver progress above Messages, ground track and data display plots; the command summary panel (select a command in the mission tree, press `s` or Show summary). New, Recent and Save in the toolbar, Show changes in the Script tab, Samples in help, Pause and Resume, the Files panel with Open folder, and Undo edit on an agent edit.
 - P2-05, P3-04: help (toolbar, F1, the panel Help buttons), and ask the agent to open a plot and describe it: panels must not jump or take focus from what you type.
+- UI redesign: the fonts, chat line breaks and wrapping, and the script editor filling its pane, in light and dark. Then the menu bar, its Edit items in text fields, and F1 in each part.
 
 ## Open questions
 

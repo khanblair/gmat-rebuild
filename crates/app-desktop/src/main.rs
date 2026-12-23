@@ -36,6 +36,11 @@ mod agent_window_tests;
 mod agent_wiring;
 #[cfg(test)]
 mod agent_wiring_tests;
+mod app_menu;
+#[cfg(test)]
+mod app_menu_focus_tests;
+#[cfg(test)]
+mod app_menu_tests;
 mod command_templates;
 #[cfg(test)]
 mod completion_live_tests;
@@ -145,6 +150,7 @@ mod script_tabs;
 mod script_tabs_tests;
 mod script_wiring;
 mod shell;
+mod shell_actions;
 mod shell_agent_panel;
 mod shell_body;
 mod shell_provider_settings;
@@ -192,6 +198,7 @@ fn main() {
                 std::process::exit(1);
             }
             actions::bind_keys(cx);
+            cx.set_menus(app_menu::menus(&[]));
             match run_config::default_settings_path() {
                 Ok(path) => cx.set_global(provider_settings_store::ProviderStorage::keychain(path)),
                 Err(err) => eprintln!("{err}"),

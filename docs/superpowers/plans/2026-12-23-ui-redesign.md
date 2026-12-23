@@ -47,8 +47,8 @@ Order matters. Each task leaves the app working.
 
 ### 3. Menu bar, new actions, context help
 
-**Files:** new `app-desktop/src/app_menu.rs`; `actions.rs`, `main.rs`, `help_wiring.rs`, `view_actions.rs`
-**Produces:** actions `NewMission`, `SaveScript`, `OpenSettings` on cmd-n, cmd-s, cmd-comma; `fn focused_help_page(&self, window, cx) -> Option<&'static str>`
+**Files:** new `app-desktop/src/app_menu.rs` and `shell_actions.rs`; `actions.rs`, `main.rs`, `shell.rs`, `help_wiring.rs`, `view_actions.rs`
+**Produces:** actions `NewMission`, `SaveScript`, `OpenSettings` on cmd-n, cmd-s, cmd-comma; `PauseRun`; `fn focused_help_page(&self, window, cx) -> Option<String>`
 
 - [ ] Menus app, File, Edit, View, Mission, Agent, Window, Help; every toolbar action has an item; Edit uses the toolkit's input actions
 - [ ] F1 opens the focused part's page: Script "ScriptEditor", Plot "XYPlot", Report "Output", resource tree "ResourceTree", mission tree "MissionTree", output "Output", resource or command form its type, else "index"
@@ -63,7 +63,9 @@ Order matters. Each task leaves the app working.
 
 ### 5. Toolbar and status bar
 
-**Files:** `panels/{toolbar,status_bar}.rs`, `ui/src/components/run_toolbar.rs`
+**Files:** `panels/{toolbar,status_bar}.rs`, `ui/src/components/run_toolbar.rs`, `mcp_wiring.rs`
+
+The MCP start failure says its real cause. Today it blames another copy of the app even when the socket path is too long.
 
 - [ ] Icon buttons New, Open (recent in its menu), Save; Run filled with its word; Pause, Stop icons; name centered; run result at the right; panel toggles last
 - [ ] Status: sync state, real notices, "GMAT R2026a", processor type; "Mode: Bypass" in warning color only; no "Model:" and no tier word

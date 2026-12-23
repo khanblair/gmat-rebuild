@@ -20,11 +20,6 @@ use crate::script_pane::ScriptPane;
 use crate::script_tabs::ScriptFileTab;
 use crate::workspace_actions::WorkspaceBook;
 use crate::{
-    actions::{
-        CloseOverlay, FocusAgentPanel, FocusLeftPanel, FocusMessagesPanel, FocusWorkArea, NextTab,
-        OpenHelp, OpenMission, PrevTab, Quit, RunMission, StopRun, ToggleAgentPanel,
-        ToggleLeftPanel, ToggleMessagesPanel,
-    },
     agent_chat::AgentChat,
     agent_wiring::LiveTurn,
     help_wiring::HelpWiring,
@@ -37,6 +32,7 @@ use crate::{
     plots::PlotWorkspace,
     provider_settings_wiring::ProviderSettingsWiring,
     run_controller::RunController,
+    shell_actions,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +86,8 @@ pub struct MainWindow {
     pub(crate) runner: Option<RunController>,
     /// Recent mission paths, newest first, as read from the list file.
     pub(crate) recent_missions: Vec<std::path::PathBuf>,
+    /// The recent missions the menu bar was last built with.
+    pub(crate) menu_recent: Vec<String>,
     pub(crate) agent_panel: Entity<AgentPanel>,
     pub(crate) provider_settings: Entity<ProviderSettings>,
     pub(crate) provider_wiring: Entity<ProviderSettingsWiring>,
@@ -166,6 +164,7 @@ impl MainWindow {
             run_toolbar_focus: RunToolbarFocus::new(cx),
             runner: None,
             recent_missions: Vec::new(),
+            menu_recent: Vec::new(),
             agent_panel: resources.agent_panel,
             provider_settings: resources.provider_settings,
             provider_wiring: resources.provider_wiring,
@@ -406,7 +405,7 @@ impl MainWindow {
         }
     }
 
-    fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         if tier == WindowTier::Compact {
             self.compact_side = CompactSide::Left;
@@ -417,12 +416,12 @@ impl MainWindow {
         cx.notify();
     }
 
-    fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.work_focus.focus(window, cx);
         cx.notify();
     }
 
-    fn focus_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         if tier == WindowTier::Compact {
             self.compact_side = CompactSide::Agent;
@@ -433,7 +432,7 @@ impl MainWindow {
         cx.notify();
     }
 
-    fn focus_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn focus_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.messages_visible = true;
         self.messages_focus.focus(window, cx);
         cx.notify();
@@ -451,44 +450,14 @@ impl Render for MainWindow {
         let show_settings = self.provider_settings_open;
         let show_help = self.help.open;
 
-        v_flex()
+        let root = v_flex()
             .id("main-window")
             .relative()
             .key_context("MainWindow")
             .size_full()
             .bg(bg)
-            .text_color(fg)
-            .on_action(cx.listener(|this, _: &Quit, w, cx| this.request_quit(w, cx)))
-            .on_action(cx.listener(|this, _: &OpenMission, w, cx| this.open_mission_dialog(w, cx)))
-            .on_action(
-                cx.listener(|this, _: &RunMission, window, cx| this.run_from_window(window, cx)),
-            )
-            .on_action(cx.listener(|this, _: &StopRun, _, cx| this.stop_run(cx)))
-            .on_action(cx.listener(|this, _: &OpenHelp, w, cx| this.open_help_index(w, cx)))
-            .on_action(
-                cx.listener(|this, _: &ToggleLeftPanel, w, cx| this.toggle_left_panel(w, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ToggleAgentPanel, w, cx| this.toggle_agent_panel(w, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ToggleMessagesPanel, w, cx| {
-                    this.toggle_messages_panel(w, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &FocusLeftPanel, w, cx| this.focus_left(w, cx)))
-            .on_action(cx.listener(|this, _: &FocusWorkArea, w, cx| this.focus_work(w, cx)))
-            .on_action(cx.listener(|this, _: &FocusAgentPanel, w, cx| this.focus_agent(w, cx)))
-            .on_action(
-                cx.listener(|this, _: &FocusMessagesPanel, w, cx| this.focus_messages(w, cx)),
-            )
-            .on_action(cx.listener(|this, _: &NextTab, _, cx| {
-                this.set_active_tab(this.active_tab.next(), cx)
-            }))
-            .on_action(cx.listener(|this, _: &PrevTab, _, cx| {
-                this.set_active_tab(this.active_tab.prev(), cx)
-            }))
-            .on_action(cx.listener(|this, _: &CloseOverlay, w, cx| this.close_overlay(w, cx)))
+            .text_color(fg);
+        shell_actions::bind(root, cx)
             .child(render_toolbar(self, window, cx))
             .child(self.render_body(tier, window, cx))
             .child(render_status_bar(self, tier, window, cx))

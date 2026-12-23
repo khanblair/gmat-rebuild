@@ -1,6 +1,6 @@
 //! Keyboard actions and key bindings for the main desktop window.
 
-use gpui_kit::{App, KeyBinding, actions};
+use gpui_kit::{Action, App, KeyBinding, actions};
 
 actions!(
     gmat_shell,
@@ -20,13 +20,30 @@ actions!(
         RunMission,
         StopRun,
         OpenHelp,
+        NewMission,
+        SaveScript,
+        OpenSettings,
+        PauseRun,
+        MinimizeWindow,
+        ZoomWindow,
     ]
 );
+
+/// Opens one recent mission. The Open Recent menu makes one per file, so the path travels in
+/// the action.
+#[derive(Clone, Debug, PartialEq, Eq, Action)]
+#[action(no_json)]
+pub struct OpenRecent {
+    pub path: String,
+}
 
 /// Registers the default keyboard shortcuts for the desktop shell.
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-n", NewMission, None),
+        KeyBinding::new("cmd-s", SaveScript, None),
+        KeyBinding::new("cmd-,", OpenSettings, None),
         KeyBinding::new("cmd-o", OpenMission, None),
         KeyBinding::new("cmd-r", RunMission, None),
         KeyBinding::new("cmd-.", StopRun, None),
