@@ -48,10 +48,7 @@ fn pid_alive(pid: u32) -> bool {
 
 fn wait_until_pid_gone(pid: u32, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if !pid_alive(pid) {
-            return true;
-        }
+    while pid_alive(pid) && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
     }
     !pid_alive(pid)
@@ -82,6 +79,9 @@ fn send_sample_frames(sock: &mut UnixStream) {
             text: "hello".to_owned(),
         }),
         HostFrame::PlotOpen(PlotOpenFrame {
+            satellites: 0,
+            max_rows: 0,
+            max_cols: 0,
             name: "XY1".to_owned(),
             kind: PlotKind::Xy,
             curves: vec!["Sat.Earth.Altitude".to_owned()],
@@ -97,6 +97,8 @@ fn send_sample_frames(sock: &mut UnixStream) {
             }],
         }),
         HostFrame::PlotEnd(PlotEndFrame {
+            dropped_satellites: 0,
+            dropped_cells: 0,
             name: "XY1".to_owned(),
             kind: PlotKind::Xy,
             dropped_points: 0,
@@ -118,12 +120,7 @@ fn send_sample_frames(sock: &mut UnixStream) {
 
 fn run_fake_full_session(mut fake_host: UnixStream) -> [Option<ControlAction>; 4] {
     send_sample_frames(&mut fake_host);
-    let actions = [
-        read_action(&mut fake_host).unwrap(),
-        read_action(&mut fake_host).unwrap(),
-        read_action(&mut fake_host).unwrap(),
-        read_action(&mut fake_host).unwrap(),
-    ];
+    let actions = std::array::from_fn(|_| read_action(&mut fake_host).unwrap());
     write_host_frame(
         &mut fake_host,
         &HostFrame::End(EndFrame {

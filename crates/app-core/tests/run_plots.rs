@@ -124,6 +124,9 @@ fn orbit_points_are_kept_with_their_object_name() {
         &launcher,
         0,
         RunEvent::PlotOpen(PlotOpenFrame {
+            satellites: 0,
+            max_rows: 0,
+            max_cols: 0,
             name: "OrbitView1".to_string(),
             kind: PlotKind::OrbitView,
             curves: Vec::new(),
@@ -261,6 +264,8 @@ fn host_drop_count_is_kept_when_the_plot_ends() {
         &launcher,
         0,
         RunEvent::PlotEnd(engine_protocol::PlotEndFrame {
+            dropped_satellites: 0,
+            dropped_cells: 0,
             name: "XYPlot1".to_string(),
             kind: PlotKind::Xy,
             dropped_points: 7,

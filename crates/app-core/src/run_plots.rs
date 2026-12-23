@@ -8,9 +8,13 @@
 use std::collections::VecDeque;
 
 use engine_protocol::{
-    OrbitPoint, PlotEndFrame, PlotKind, PlotOpenFrame, PlotPointsFrame, XyPoint,
+    DisplaySnapshot, GroundTrackPoint, OrbitPoint, PlotEndFrame, PlotKind, PlotOpenFrame,
+    PlotPointsFrame, XyPoint,
 };
 
+use crate::run_plots_grid::{
+    GridShape, bound_display, bound_ground, display_values, grid_shape, ground_values,
+};
 use crate::runs::{MAX_NAME_CHARS, truncate_chars};
 
 /// Most plots opened in one run. Later opens are refused and counted.
@@ -32,6 +36,8 @@ const ORBIT_POINT_VALUES: usize = 7;
 pub enum PlotSample {
     Xy(XyPoint),
     Orbit(OrbitPoint),
+    Ground(GroundTrackPoint),
+    Display(DisplaySnapshot),
 }
 
 /// A kept point with its number. Numbers start at 1 for each plot.
@@ -62,6 +68,15 @@ pub struct PlotSummary {
     pub host_dropped: u64,
     /// Number of the newest point accepted, or 0 when none was.
     pub last_point: u64,
+    /// Ground track: satellites the open states, cut to the cap. Zero for other kinds.
+    pub satellites: u64,
+    /// Data display: table rows the open states, cut to the cap. Zero for other kinds.
+    pub max_rows: u64,
+    /// Data display: table columns the open states, cut to the cap. Zero for other kinds.
+    pub max_cols: u64,
+    /// Satellites or cells cut for a bound, over the run. Points cut for a bound are
+    /// counted in `dropped`.
+    pub dropped_detail: u64,
 }
 
 /// The plots of one run, with the run-wide counts that have no plot.
@@ -127,6 +142,7 @@ impl RunPlots {
         let mut names_dropped = 0;
         let curves = kept_names(&frame.curves, &mut names_dropped);
         let objects = kept_names(&frame.objects, &mut names_dropped);
+        let shape = grid_shape(frame);
         let summary = PlotSummary {
             id: self.plots.len() as u64 + 1,
             name: truncate_chars(&frame.name, MAX_NAME_CHARS),
@@ -140,6 +156,10 @@ impl RunPlots {
             names_dropped,
             host_dropped: 0,
             last_point: 0,
+            satellites: shape.satellites,
+            max_rows: shape.max_rows,
+            max_cols: shape.max_cols,
+            dropped_detail: 0,
         };
         self.plots.push(PlotEntry {
             summary,
@@ -153,6 +173,8 @@ impl RunPlots {
         let (name, kind) = match frame {
             PlotPointsFrame::Xy { name, .. } => (name, PlotKind::Xy),
             PlotPointsFrame::OrbitView { name, .. } => (name, PlotKind::OrbitView),
+            PlotPointsFrame::GroundTrack { name, .. } => (name, PlotKind::GroundTrack),
+            PlotPointsFrame::DataDisplay { name, .. } => (name, PlotKind::DataDisplay),
         };
         let Some(index) = self.find(name, kind) else {
             self.unplaced_points += frame_len(frame) as u64;
@@ -176,6 +198,37 @@ impl RunPlots {
                     self.push(index, sample, ORBIT_POINT_VALUES);
                 }
             }
+            PlotPointsFrame::GroundTrack { points, .. } => self.ground_points(index, points),
+            PlotPointsFrame::DataDisplay { points, .. } => self.display_points(index, points),
+        }
+    }
+
+    /// Keeps the ground track points of a frame within the caps, and counts the rest.
+    fn ground_points(&mut self, index: usize, points: &[GroundTrackPoint]) {
+        let bound = bound_ground(points);
+        let summary = &mut self.plots[index].summary;
+        summary.dropped += bound.dropped_points;
+        summary.dropped_detail += bound.dropped_satellites;
+        for point in bound.points {
+            let values = ground_values(&point);
+            self.push(index, PlotSample::Ground(point), values);
+        }
+    }
+
+    /// Keeps the newest data display snapshot of a frame within the caps, and counts the rest.
+    fn display_points(&mut self, index: usize, points: &[DisplaySnapshot]) {
+        let shape = GridShape {
+            satellites: 0,
+            max_rows: self.plots[index].summary.max_rows,
+            max_cols: self.plots[index].summary.max_cols,
+        };
+        let bound = bound_display(points, shape);
+        let summary = &mut self.plots[index].summary;
+        summary.dropped += bound.dropped_points;
+        summary.dropped_detail += bound.dropped_cells;
+        if let Some(snapshot) = bound.snapshot {
+            let values = display_values(&snapshot);
+            self.push(index, PlotSample::Display(snapshot), values);
         }
     }
 
@@ -279,5 +332,7 @@ fn frame_len(frame: &PlotPointsFrame) -> usize {
     match frame {
         PlotPointsFrame::Xy { points, .. } => points.len(),
         PlotPointsFrame::OrbitView { points, .. } => points.len(),
+        PlotPointsFrame::GroundTrack { points, .. } => points.len(),
+        PlotPointsFrame::DataDisplay { points, .. } => points.len(),
     }
 }

@@ -135,6 +135,9 @@ fn sample_progress_frame() -> SolverProgressFrame {
 fn sample_plot_and_end_frames() -> Vec<HostFrame> {
     vec![
         HostFrame::PlotOpen(PlotOpenFrame {
+            satellites: 0,
+            max_rows: 0,
+            max_cols: 0,
             name: "XYPlot1".to_owned(),
             kind: PlotKind::Xy,
             curves: vec!["Sat.Earth.Altitude".to_owned()],
@@ -159,6 +162,8 @@ fn sample_plot_and_end_frames() -> Vec<HostFrame> {
             }],
         }),
         HostFrame::PlotEnd(PlotEndFrame {
+            dropped_satellites: 0,
+            dropped_cells: 0,
             name: "XYPlot1".to_owned(),
             kind: PlotKind::Xy,
             dropped_points: 3,
@@ -227,6 +232,8 @@ fn decode_exact_protocol_examples() {
         9,
         r#"{"name":"Orbit","kind":"orbit-view","dropped_points":2}"#,
         HostFrame::PlotEnd(PlotEndFrame {
+            dropped_satellites: 0,
+            dropped_cells: 0,
             name: "Orbit".to_owned(),
             kind: PlotKind::OrbitView,
             dropped_points: 2,

@@ -4,6 +4,7 @@ use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::describe::DescribeFrame;
+use crate::plot_grid::{DisplaySnapshot, GroundTrackPoint};
 use crate::sequence::SequenceFrame;
 use crate::solver_progress::SolverProgressFrame;
 use crate::summary::SummaryFrame;
@@ -247,6 +248,8 @@ pub struct EndFrame {
 pub enum PlotKind {
     Xy,
     OrbitView,
+    GroundTrack,
+    DataDisplay,
 }
 
 /// Payload for `plot-open` frames.
@@ -262,6 +265,14 @@ pub struct PlotOpenFrame {
     pub x_axis: String,
     #[serde(default)]
     pub y_axis: String,
+    /// Ground track: satellites in each point, as GMAT counts them. Zero for other kinds.
+    #[serde(default)]
+    pub satellites: u64,
+    /// Data display: table rows and columns from `SetDynamicDataTableSize`. Zero for other kinds.
+    #[serde(default)]
+    pub max_rows: u64,
+    #[serde(default)]
+    pub max_cols: u64,
 }
 
 /// Single sample in an XY `plot-points` frame.
@@ -304,14 +315,14 @@ pub struct OrbitPoint {
     pub velocity: [f64; 3],
 }
 
-fn deserialize_plot_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
+pub(crate) fn deserialize_plot_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
 where
     D: Deserializer<'de>,
 {
     Ok(Option::<f64>::deserialize(deserializer)?.unwrap_or(f64::NAN))
 }
 
-fn serialize_plot_f64<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
+pub(crate) fn serialize_plot_f64<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
@@ -381,6 +392,14 @@ pub enum PlotPointsFrame {
         name: String,
         points: Vec<OrbitPoint>,
     },
+    GroundTrack {
+        name: String,
+        points: Vec<GroundTrackPoint>,
+    },
+    DataDisplay {
+        name: String,
+        points: Vec<DisplaySnapshot>,
+    },
 }
 
 /// Payload for `plot-end` frames.
@@ -390,4 +409,10 @@ pub struct PlotEndFrame {
     pub kind: PlotKind,
     #[serde(default)]
     pub dropped_points: u64,
+    /// Ground track: satellites past the host cap, over the run. Read but not kept by the app.
+    #[serde(default)]
+    pub dropped_satellites: u64,
+    /// Data display: cells not sent, over the run. Read but not kept by the app.
+    #[serde(default)]
+    pub dropped_cells: u64,
 }

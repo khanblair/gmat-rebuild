@@ -141,6 +141,9 @@ fn name_bound_keeps_the_first_names_and_counts_the_rest() {
         &launcher,
         0,
         RunEvent::PlotOpen(PlotOpenFrame {
+            satellites: 0,
+            max_rows: 0,
+            max_cols: 0,
             name: "Wide".to_string(),
             kind: PlotKind::Xy,
             curves,

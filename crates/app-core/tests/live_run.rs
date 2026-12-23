@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use app_core::run_store::{RunStore, follow};
 use app_core::runs::{RunOutcome, RunTracker};
 use engine_client::{LaunchConfig, RunHost};
+use engine_protocol::PlotKind;
 
 const FIXTURES: &[(&str, RunOutcome)] = &[
     ("target-converges.script", RunOutcome::Completed),
@@ -111,6 +112,77 @@ fn solver_progress_loop_reports_each_pass_and_final_frame() {
         solver.frames.iter().filter(|frame| frame.is_final).count(),
         2,
         "expected one final frame for each loop pass"
+    );
+}
+
+/// Runs one plot fixture through the real host. Returns each plot's kind and how many of
+/// its points reached the run.
+fn plot_points_after_run(fixture_name: &str) -> Vec<(PlotKind, usize)> {
+    let host_bin = PathBuf::from(env::var("GMAT_HOST").expect("GMAT_HOST must be set"));
+    let engine_dir = PathBuf::from(env::var("GMAT_ENGINE").expect("GMAT_ENGINE must be set"));
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures")
+        .join(fixture_name);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock is after 1970")
+        .as_nanos();
+    let workspace = env::temp_dir().join(format!("gmat-live-plots-{nanos}"));
+    fs::create_dir_all(&workspace).expect("create workspace");
+    let workspace = fs::canonicalize(&workspace).expect("canonical workspace");
+    fs::copy(&fixture, workspace.join(fixture_name)).expect("copy fixture");
+
+    let store = RunStore::open(&workspace).expect("open store");
+    let prepared = store.create(fixture_name).expect("create run");
+    let config = LaunchConfig::new(
+        host_bin,
+        engine_dir,
+        prepared.mission_path.clone(),
+        prepared.output_dir.clone(),
+        true,
+    );
+    let tracker = Mutex::new(RunTracker::new(prepared.record, prepared.facts));
+    let (host, receiver) = RunHost::spawn(&config).expect("spawn run host");
+    host.run().expect("send run");
+    let _record = follow(receiver, &tracker, &store).expect("follow run");
+    drop(host);
+    let _ = fs::remove_dir_all(&workspace);
+
+    let tracker = tracker.into_inner().expect("tracker lock");
+    tracker
+        .plots()
+        .plots
+        .iter()
+        .map(|plot| {
+            let points = tracker
+                .plot_points_after(plot.id, 0)
+                .map_or(0, |read| read.points.len());
+            (plot.kind, points)
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires GMAT_HOST and GMAT_ENGINE and runs the engine under sandbox-exec"]
+fn ground_track_fixture_sends_ground_track_points() {
+    let plots = plot_points_after_run("plot-ground-track.script");
+    assert!(
+        plots
+            .iter()
+            .any(|(kind, points)| *kind == PlotKind::GroundTrack && *points > 0),
+        "expected ground track points, got {plots:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires GMAT_HOST and GMAT_ENGINE and runs the engine under sandbox-exec"]
+fn data_display_fixture_sends_data_display_points() {
+    let plots = plot_points_after_run("plot-data-display.script");
+    assert!(
+        plots
+            .iter()
+            .any(|(kind, points)| *kind == PlotKind::DataDisplay && *points > 0),
+        "expected data display points, got {plots:?}"
     );
 }
 

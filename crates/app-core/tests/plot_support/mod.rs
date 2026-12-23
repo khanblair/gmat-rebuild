@@ -167,6 +167,9 @@ pub fn wait_until_ended(agent: &ActionHandle, run_id: &str) {
 /// An XY open with two curves, time on x and position on y.
 pub fn open_xy(name: &str) -> RunEvent {
     RunEvent::PlotOpen(PlotOpenFrame {
+        satellites: 0,
+        max_rows: 0,
+        max_cols: 0,
         name: name.to_string(),
         kind: PlotKind::Xy,
         curves: vec!["Sat.X".to_string(), "Sat.Y".to_string()],
@@ -192,6 +195,8 @@ pub fn xy_points(name: &str, first_x: usize, count: usize, curves: usize) -> Run
 
 pub fn plot_end(name: &str) -> RunEvent {
     RunEvent::PlotEnd(PlotEndFrame {
+        dropped_satellites: 0,
+        dropped_cells: 0,
         name: name.to_string(),
         kind: PlotKind::Xy,
         dropped_points: 0,
@@ -244,7 +249,7 @@ pub fn xs(points: &[PlotPoint]) -> Vec<f64> {
         .iter()
         .map(|point| match &point.sample {
             PlotSample::Xy(xy) => xy.x,
-            PlotSample::Orbit(_) => panic!("expected an XY point"),
+            _ => panic!("expected an XY point"),
         })
         .collect()
 }

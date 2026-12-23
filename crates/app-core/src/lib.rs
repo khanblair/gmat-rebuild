@@ -27,6 +27,7 @@ pub mod run_check;
 mod run_follow;
 pub mod run_log;
 pub mod run_plots;
+mod run_plots_grid;
 pub mod run_progress;
 pub mod run_registry;
 pub mod run_store;
