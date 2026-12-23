@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   baseline:
-    runs-on: macos-15
+    # macos-15 runners were not available on two days of tries.
+    runs-on: macos-26
     timeout-minutes: 240
     steps:
       - name: Check out repository
