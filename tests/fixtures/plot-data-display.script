@@ -1,0 +1,11 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+Create DynamicDataDisplay DDD;
+DDD.AddParameters = {1, Sat.SMA, Sat.ECC};
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 0.1};
+UpdateDynamicData DDD;

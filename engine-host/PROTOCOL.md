@@ -81,6 +81,89 @@ frames when each state takes effect, so no `plot-points` frame follows `paused`
 until `resume` and no `run-state` frame follows `end`. While paused, the engine
 waits without busy-looping until `resume` or `stop`.
 
+## Ground track and data display plots
+
+Two new kinds use frames 7 to 9. The XY and OrbitView payloads above do not
+change. A client matches on `kind`: `xy` and `orbit-view` as before,
+`ground-track` and `data-display` as below.
+
+The host must not be rebuilt for use until the Rust client accepts these two kinds.
+
+**Ground track** comes from GMAT's `GroundTrack` resource (not
+`GroundTrackPlot`, which is OrbitView). Call order: create the window, then
+`TakeAction` (`Reinitialize` and `ClearData` are not sent; `Refresh` and
+`RunComplete` flush the batch), then one update per step, then the end-of-run
+`plot-end`.
+
+* plot-open (7): `{"name":"GroundTrack1","kind":"ground-track","satellites":2}`
+  * `name` (string): the plot name.
+  * `satellites` (integer): satellites in each point, as GMAT counts them when the
+    first batch is sent. No satellite names are sent: GMAT's `theSats` order is
+    set by `SetRefObject` calls (`GroundTrack.cpp:1404`), and the host could not
+    confirm that this order matches the `Add` list, so it sends the count only.
+    The open is sent when the first batch is flushed: at 32 points, or at
+    `RunComplete`, `Refresh` or the end of the run.
+* plot-points (8): `{"name":"GroundTrack1","kind":"ground-track","points":[{"epoch":21545.0,"satellites":[{"object_index":0,"longitude_deg":-75.2,"latitude_deg":12.4},{"object_index":1,"longitude_deg":10.0,"latitude_deg":-3.5}],"satellites_truncated":false}]}`
+  * `points` (array): one point per GMAT update, at most 32 per frame.
+  * `epoch` (number, or `null` when not finite): the first data value GMAT passes
+    (`dat[0]`), the same value that orbit-view sends. Its time system is not
+    confirmed in the source; the default is A1 ModJulian days.
+  * `satellites` (array): one entry per satellite, in GMAT's satellite order,
+    at most 256.
+  * `object_index` (integer): the satellite index from 0.
+  * `longitude_deg` (number, -180 to 180) and `latitude_deg` (number, -90 to 90,
+    planetodetic), in degrees, from `GroundTrack::CalculateLatLong`. `null` when
+    not finite.
+  * `satellites_truncated` (boolean): true when the point had more than 256
+    satellites. The rest are not sent and are counted in `dropped_satellites`.
+* plot-end (9): `{"name":"GroundTrack1","kind":"ground-track","dropped_points":0,"dropped_satellites":0}`
+  * `dropped_points` (integer): points not sent, because the transport failed or
+    the plot had ended.
+  * `dropped_satellites` (integer): satellites past the 256 cap, over the run.
+
+**Data display** comes from GMAT's `DynamicDataDisplay` resource. Call order:
+`DeleteDynamicData` (a no-op here), create, set table size, then one update
+per step. Each update is a full snapshot of the grid.
+
+* plot-open (7): `{"name":"DDD1","kind":"data-display","max_rows":3,"max_cols":2}`
+  * `max_rows` (integer, at most 256) and `max_cols` (integer, at most 64): the
+    table size from `SetDynamicDataTableSize`, capped by the host. The open is
+    lazy: it is sent with the first snapshot.
+    Both are hints: GMAT can grow the grid later without a new size, so a cell
+    can fall outside them (still within 256 rows and 64 columns).
+* plot-points (8): one snapshot per frame.
+  `{"name":"DDD1","kind":"data-display","points":[{"cells":[{"row":0,"col":0,"label":"Sat.SMA","value":"7000.0","reading":7000.0,"warn_limits":[null,null],"crit_limits":[6000.0,null],"text_color":[0,0,0],"background_color":[255,255,255]}],"cells_truncated":false,"text_truncated":false}]}`
+  * `cells` (array): the non-empty cells only, in row then column order, at most
+    1,024 per snapshot.
+  * `row` (integer, from 0) and `col` (integer, from 0): the cell's table position.
+  * `label` (string, at most 256 bytes): the parameter name.
+  * `value` (string, at most 256 bytes): GMAT's current text for the value.
+  * `reading` (number, or `null`): the whole `value` text, read as a number when
+    it is finite; otherwise `null`.
+  * `warn_limits` and `crit_limits` (arrays of two numbers, `[low, high]`): a
+    `null` on either side means no bound on that side.
+  * `text_color` and `background_color` (arrays of three integers, 0 to 255,
+    `[red, green, blue]`): GMAT's RgbColor.
+  * `cells_truncated` (boolean): true when cells beyond the caps were not sent.
+  * `text_truncated` (boolean): true when a label or value was cut to 256 bytes.
+* plot-end (9): `{"name":"DDD1","kind":"data-display","dropped_points":0,"dropped_cells":0}`
+  * `dropped_cells` (integer): cells not sent because they passed a cap, over the run.
+
+**Limits.** GMAT's `longlat` buffer is allocated with `new double[2*n]` and is not
+zeroed (`GroundTrack.cpp:296`). A satellite whose `xIndex` is out of range is skipped
+(`:1613`), so its slots keep old or uninitialised values. The host cannot detect
+this, and fixing it is GMAT's, not this host's.
+
+**Caps and frame size.** Ground track: 256 satellites per point, 32 points per
+frame; a full frame is about 0.8 MB. Data display: 256 rows, 64 columns, 1,024
+cells per snapshot, 256 bytes per label or value, one snapshot per frame. JSON
+escaping can make a text field up to six times longer, so a worst-case snapshot
+is about 3.5 MB. Both are well under the 16 MiB frame limit.
+
+**Not sent:** satellite names (see `satellites` above), station names, `AddStation`, grid lines, the texture
+map, window position and size, colour and line-width options, and any
+`SetDynamicDataTextColor` call (GMAT's `DynamicDataDisplay` does not make it).
+
 ## Pre-run check
 
 `{"action":"check"}` is accepted once, instead of `run`. The host interprets

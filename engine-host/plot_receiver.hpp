@@ -113,6 +113,14 @@ private:
       bool transport_failed = false;
       std::size_t sent_points = 0;
       std::size_t dropped = 0;
+      // Ground track: satellite count sent in plot-open.
+      std::size_t satellites = 0;
+      // Data display: table size from SetDynamicDataTableSize, sent in plot-open.
+      std::size_t max_rows = 0;
+      std::size_t max_cols = 0;
+      // Ground track satellites or data display cells that were not sent. Counted
+      // apart from `dropped`, which counts points, and reported in plot-end.
+      std::size_t dropped_detail = 0;
    };
 
    Plot& plot(const std::string& name, const std::string& kind);
@@ -125,6 +133,9 @@ private:
    static std::string number(double value);
    static std::string strings(const std::vector<std::string>& values);
    static std::string values(const Rvector& vector);
+   static std::string color(UnsignedInt color_value);
+   static std::string cell(std::size_t row, std::size_t col, const DDD& item,
+                           bool& text_truncated);
    bool send(FrameType type, const std::string& payload, std::size_t points = 0);
 
    FrameSink sink_;

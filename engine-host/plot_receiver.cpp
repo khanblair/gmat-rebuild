@@ -2,20 +2,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <iomanip>
 #include <limits>
 #include <sstream>
 
+#include "plot_limits.hpp"
 #include "protocol.hpp"
 
 namespace {
 
 constexpr std::size_t kBatchSize = 32;
-
-std::string json_value(const std::string& key, const std::string& value)
-{
-   return json_string(key, value);
-}
 
 }
 
@@ -61,12 +58,24 @@ bool HostPlotReceiver::open(Plot& item)
    if (item.transport_failed)
       return false;
 
-   std::string payload = "{" + json_value("name", item.name) + "," +
-                         json_value("kind", item.kind) + "," +
-                         "\"curves\":" + strings(item.curves) + "," +
-                         "\"objects\":" + strings(item.objects) + "," +
-                         json_value("x_axis", item.x_axis) + "," +
-                         json_value("y_axis", item.y_axis) + "}";
+   std::string payload;
+   if (item.kind == "ground-track") {
+      payload = "{" + json_value("name", item.name) + "," +
+                json_value("kind", item.kind) + ",\"satellites\":" +
+                std::to_string(item.satellites) + "}";
+   } else if (item.kind == "data-display") {
+      payload = "{" + json_value("name", item.name) + "," +
+                json_value("kind", item.kind) + ",\"max_rows\":" +
+                std::to_string(item.max_rows) + ",\"max_cols\":" +
+                std::to_string(item.max_cols) + "}";
+   } else {
+      payload = "{" + json_value("name", item.name) + "," +
+                json_value("kind", item.kind) + "," +
+                "\"curves\":" + strings(item.curves) + "," +
+                "\"objects\":" + strings(item.objects) + "," +
+                json_value("x_axis", item.x_axis) + "," +
+                json_value("y_axis", item.y_axis) + "}";
+   }
    item.opened = send(FrameType::PlotOpen, payload);
    item.transport_failed = !item.opened;
    return item.opened;
@@ -108,10 +117,15 @@ void HostPlotReceiver::finish(Plot& item)
       return;
    flush(item);
    if (item.opened && !item.transport_failed) {
-      const std::string payload = "{" + json_value("name", item.name) + "," +
-                                  json_value("kind", item.kind) +
-                                  ",\"dropped_points\":" +
-                                  std::to_string(item.dropped) + "}";
+      std::string payload = "{" + json_value("name", item.name) + "," +
+                            json_value("kind", item.kind) +
+                            ",\"dropped_points\":" +
+                            std::to_string(item.dropped);
+      if (item.kind == "ground-track")
+         payload += ",\"dropped_satellites\":" + std::to_string(item.dropped_detail);
+      else if (item.kind == "data-display")
+         payload += ",\"dropped_cells\":" + std::to_string(item.dropped_detail);
+      payload += "}";
       send(FrameType::PlotEnd, payload);
    }
    item.ended = true;
@@ -124,7 +138,9 @@ bool HostPlotReceiver::append(Plot& item, const std::string& point)
       return false;
    }
    item.batch.push_back(point);
-   if (item.batch.size() >= kBatchSize)
+   // A data display snapshot is large, so each one goes out in its own frame.
+   const std::size_t limit = item.kind == "data-display" ? std::size_t{1} : kBatchSize;
+   if (item.batch.size() >= limit)
       return flush(item);
    return true;
 }
@@ -430,55 +446,6 @@ bool HostPlotReceiver::ActivateXyPlot(const std::string&)
 }
 
 bool HostPlotReceiver::TakeXYAction(const std::string&, const std::string&)
-{
-   return true;
-}
-
-bool HostPlotReceiver::CreateGroundTrackWindow(const std::string&, const std::string&,
-                                               const std::string&, Real, Real, Real, Real, bool)
-{
-   return true;
-}
-
-void HostPlotReceiver::SetGroundTrackOption(const std::string&, const std::string&,
-                                            const std::string&)
-{
-}
-
-bool HostPlotReceiver::UpdateGroundTrackData(const std::string&, double, const double*, int)
-{
-   return true;
-}
-
-bool HostPlotReceiver::TakeGroundTrackAction(const std::string&, const std::string&)
-{
-   return true;
-}
-
-bool HostPlotReceiver::CreateDynamicDataDisplay(const std::string&, const std::string&,
-                                                const std::string&, Real, Real, Real, Real)
-{
-   return true;
-}
-
-bool HostPlotReceiver::SetDynamicDataTableSize(const std::string&, Integer, Integer)
-{
-   return true;
-}
-
-bool HostPlotReceiver::UpdateDynamicDataDisplay(const std::string&,
-                                                std::vector<std::vector<DDD>>)
-{
-   return true;
-}
-
-bool HostPlotReceiver::DeleteDynamicData(const std::string&, const std::string&)
-{
-   return true;
-}
-
-bool HostPlotReceiver::SetDynamicDataTextColor(const std::string&,
-                                               std::vector<std::vector<DDD>>)
 {
    return true;
 }

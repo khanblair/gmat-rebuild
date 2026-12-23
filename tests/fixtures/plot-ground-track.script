@@ -1,0 +1,14 @@
+Create Spacecraft Sat;
+Create ForceModel FM;
+Create Propagator Prop;
+Prop.FM = FM;
+Prop.MaxStep = 60;
+Create GroundTrack GT;
+GT.CentralBody = Earth;
+GT.Add = {Sat};
+GT.DataCollectFrequency = 1;
+GT.UpdatePlotFrequency = 1;
+GT.ShowPlot = true;
+
+BeginMissionSequence;
+Propagate Prop(Sat) {Sat.ElapsedDays = 0.1};
