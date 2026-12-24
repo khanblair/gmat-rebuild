@@ -1,8 +1,12 @@
-# gmat-rebuild
+<img src="assets/brand/periapsis.svg" width="88" alt="">
+
+# Periapsis
 
 A new macOS interface for NASA's General Mission Analysis Tool (GMAT), with an AI agent that writes, runs and checks space missions.
 
-> **Status:** early development. There is nothing to use yet. `gmat-rebuild` is a working name.
+[Website](https://khanblair.github.io/gmat-rebuild/) and [downloads](../../releases).
+
+> **Status:** early development. Not for flight operations. The app is called Periapsis; the repository keeps the name `gmat-rebuild`.
 
 This is an independent project. It is not affiliated with or endorsed by NASA.
 

@@ -134,6 +134,7 @@ Goal: a public release that meets G1 to G4. Depends on: P1 to P6.
 | P7-11 | Feedback form that opens a filled email | The email carries the app and macOS versions; the address is not in tracked files |
 | P7-12 | Rename the product to Periapsis: app, window, folders, Keychain service | No user-visible `gmat-rebuild` is left; the repository keeps its name |
 | P7-13 | Live provider tests on OpenRouter and DeepSeek | Both pass the tool loop; spend is at most 2 US dollars |
+| P7-14 | App icon, GitHub Pages site with downloads, About links | The bundle has the icon; the site is live and its download works |
 
 ## v2
 

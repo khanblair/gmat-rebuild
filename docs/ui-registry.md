@@ -47,7 +47,7 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `HelpPanel` | GMAT help page or search results, in an overlay opened from the toolbar, F1, or a resource or command panel | view state | loading, page, results, empty, not-installed, unknown-page, failed | P3 | building |
 | `ReportViewer` | Report file as table | state with parsed text | loading, filled, too-large, missing | P1 | building |
 | `panel_placeholder`, `panel_placeholder_with_actions` | An empty view that names the next step and offers it as buttons (functions) | icon, title, line, actions | with and without buttons | P1 | building |
-| Settings screen | Full window settings with a searchable page list: Appearance, Providers, Permissions, GMAT engine, Shortcuts, Data, About (in `app-desktop`, on the kit's `setting`) | page, saved settings | one per page | P1 | building |
+| Settings screen | Full window settings with a searchable page list: Appearance, Providers, Permissions, GMAT engine, Shortcuts, Data, About (app icon, version rows, Website and Source code buttons) (in `app-desktop`, on the kit's `setting`) | page, saved settings | one per page | P1 | building |
 
 ### Resources and forms
 

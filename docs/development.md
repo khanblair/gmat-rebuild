@@ -109,6 +109,12 @@ The app ships no GMAT data, samples or help. It looks for the user's GMAT R2026a
 5. Smoke test on a clean Mac: open, run the Hohmann sample, ask the agent one question.
 6. Rollback: withdraw the release and restore the previous download.
 
+## Website and icon
+
+The site at `https://khanblair.github.io/gmat-rebuild/` is plain HTML, CSS and JavaScript in `site/`. `sh scripts/build-site <new folder>` assembles it with the fonts and images; open it through a local web server. `.github/workflows/pages.yml` deploys it when those files change on `main`. The download section reads the newest release from the GitHub API when the page loads.
+
+The app icon source is `assets/brand/periapsis.svg`. After changing it, run `sh scripts/make-icon` and commit `scripts/bundle/AppIcon.icns` and the two PNG files.
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |

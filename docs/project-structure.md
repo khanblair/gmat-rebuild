@@ -31,10 +31,12 @@ gmat-rebuild/
   crates/               Rust code
   engine-host/          build notes and patches; (planned) C++ program that loads GMAT
   engine-plugins/       (planned) our GMAT plugins
+  engine-optimal/       CSALT on IPOPT without SNOPT (P6-01, unfinished; not built by CI)
   third_party/gmat/     NASA source at R2026a, fetched by script, never committed or edited
-  assets/               (planned) icons, fonts, theme file
+  assets/               brand/ (app icon source and images), fonts/; (planned) theme file
+  site/                 the GitHub Pages site
   scripts/              commit size check, text check, CI tests, packaging, fetch, engine build and smoke test; (planned) parity
-  .github/workflows/    CI checks
+  .github/workflows/    CI checks, release and Pages
   tests/                (planned) parity, agent evaluation, end to end
   mobile/               (planned, v2) phone app
   docs/                 project documents
