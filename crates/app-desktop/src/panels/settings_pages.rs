@@ -25,6 +25,7 @@ use crate::actions::{
     CloseTab, NewMission, OpenHelp, OpenMission, OpenSettings, RunMission, SaveScript, StopRun,
     ToggleAgentPanel, ToggleLeftPanel, ToggleMessagesPanel,
 };
+use crate::panels::settings_about::about_page;
 use crate::panels::settings_overlay::{EngineView, SettingsSection};
 use crate::run_config::default_settings_path;
 use crate::shell::MainWindow;
@@ -277,28 +278,8 @@ fn data_page() -> SettingPage {
         )
 }
 
-/// The app version, the GMAT reference and the licence.
-fn about_page() -> SettingPage {
-    let version = env!("CARGO_PKG_VERSION").to_owned();
-    SettingPage::new(SettingsSection::About.label())
-        .resettable(false)
-        .group(
-            SettingGroup::new()
-                .title("Version")
-                .item(SettingItem::render(move |_, _, cx| {
-                    info_row("App version", version.clone(), cx.theme())
-                }))
-                .item(SettingItem::render(move |_, _, cx| {
-                    info_row("GMAT reference", "R2026a".to_owned(), cx.theme())
-                }))
-                .item(SettingItem::render(move |_, _, cx| {
-                    info_row("Licence", "Apache 2.0".to_owned(), cx.theme())
-                })),
-        )
-}
-
 /// A label on the left and its value on the right.
-fn info_row(label: &'static str, value: String, theme: &Theme) -> AnyElement {
+pub(crate) fn info_row(label: &'static str, value: String, theme: &Theme) -> AnyElement {
     h_flex()
         .w_full()
         .min_w_0()

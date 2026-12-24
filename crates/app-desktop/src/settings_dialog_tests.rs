@@ -205,3 +205,29 @@ fn the_agent_menu_item_opens_the_providers_page(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(shown(&shell, cx), SettingsSection::Providers);
 }
+
+#[gpui_kit::test]
+fn the_website_button_opens_the_project_site(cx: &mut TestAppContext) {
+    let (shell, cx) = open_main_window(cx);
+    open_dialog(&shell, cx, SettingsSection::About);
+    let button = cx.update(|window, _| window.find("settings-about-website").bounds().center());
+    cx.simulate_click(button, Modifiers::default());
+    settle(cx);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://khanblair.github.io/gmat-rebuild/")
+    );
+}
+
+#[gpui_kit::test]
+fn the_source_button_opens_the_repository(cx: &mut TestAppContext) {
+    let (shell, cx) = open_main_window(cx);
+    open_dialog(&shell, cx, SettingsSection::About);
+    let button = cx.update(|window, _| window.find("settings-about-source").bounds().center());
+    cx.simulate_click(button, Modifiers::default());
+    settle(cx);
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/khanblair/gmat-rebuild")
+    );
+}

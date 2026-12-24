@@ -7,6 +7,7 @@ pub mod left_panel;
 pub mod messages_panel;
 pub mod outline;
 pub mod outline_search;
+pub mod settings_about;
 pub mod settings_overlay;
 pub mod settings_pages;
 pub mod status_bar;
