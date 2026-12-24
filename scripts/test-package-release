@@ -70,6 +70,7 @@ sh "$bundle_script" "$version" "$fake_binary" "$engine" "$host" \
 for file in Contents/Info.plist Contents/PkgInfo Contents/Resources/engine-host \
     Contents/Resources/openframes-save Contents/Resources/LICENSE \
     Contents/Resources/NOTICE Contents/Resources/THIRD-PARTY-NOTICES.txt \
+    Contents/Resources/AppIcon.icns \
     Contents/Resources/gmat/bin/GmatConsole \
     Contents/Resources/gmat/bin/gmat_startup_file.txt \
     Contents/Resources/gmat/plugins/libDataInterface.dylib \
@@ -93,6 +94,9 @@ grep -F "<string>io.github.khanblair.periapsis</string>" "$app/Contents/Info.pli
     || fail "Info.plist lacks the bundle id"
 grep -F "<string>${version}</string>" "$app/Contents/Info.plist" >/dev/null \
     || fail "Info.plist lacks the version"
+grep -F "<key>CFBundleIconFile</key>" "$app/Contents/Info.plist" >/dev/null \
+    && grep -F "<string>AppIcon</string>" "$app/Contents/Info.plist" >/dev/null \
+    || fail "Info.plist does not name AppIcon"
 grep -F "<string>14.5</string>" "$app/Contents/Info.plist" >/dev/null \
     || fail "Info.plist lacks the minimum macOS version"
 if grep -F "__VERSION__" "$app/Contents/Info.plist" >/dev/null; then

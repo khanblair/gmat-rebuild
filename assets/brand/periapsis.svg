@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824" width="824" height="824">
+  <title>Periapsis</title>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#0C1B21"/>
+  <g transform="rotate(-32 512 512)">
+    <ellipse cx="512" cy="512" rx="300" ry="250" fill="none" stroke="#E8F2F3" stroke-width="36"/>
+    <circle cx="348" cy="512" r="62" fill="#E8F2F3"/>
+    <circle cx="212" cy="512" r="56" fill="#4DB8C2" stroke="#0C1B21" stroke-width="18"/>
+  </g>
+</svg>

@@ -8,6 +8,8 @@
     <string>Periapsis</string>
     <key>CFBundleExecutable</key>
     <string>periapsis</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.khanblair.periapsis</string>
     <key>CFBundleInfoDictionaryVersion</key>

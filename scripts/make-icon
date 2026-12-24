@@ -1,0 +1,143 @@
+#!/bin/sh
+
+# Makes the Periapsis app icon from assets/brand/periapsis.svg.
+#
+# Writes:
+#   scripts/bundle/AppIcon.icns     the app icon, all sizes (macOS icon grid)
+#   assets/brand/periapsis-512.png  the tile on a transparent 512 x 512 canvas
+#   assets/brand/periapsis-180.png  the tile on an opaque 180 x 180 square
+#
+# The SVG is drawn by a small Swift program that uses AppKit. The script
+# needs only the Xcode command line tools (swiftc, iconutil, sips).
+#
+# Usage:
+#   sh scripts/make-icon
+
+set -eu
+
+fail()
+{
+    echo "make-icon: $*" >&2
+    exit 1
+}
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+svg="$repo_root/assets/brand/periapsis.svg"
+brand_dir="$repo_root/assets/brand"
+bundle_dir="$repo_root/scripts/bundle"
+dark_bg=0C1B21
+
+[ -f "$svg" ] || fail "SVG not found: $svg"
+for tool in swiftc iconutil
+do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is not installed (install the Xcode command line tools)"
+done
+
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/periapsis-icon.XXXXXX")
+trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+
+# The renderer: draws the SVG into a bitmap of exact pixel size.
+# Arguments: svg output-png canvas-pixels tile-pixels background-hex-or-none
+cat > "$tmp_dir/render.swift" <<'SWIFT'
+import AppKit
+
+let args = CommandLine.arguments
+guard args.count == 6, let canvas = Int(args[3]), let tile = Int(args[4]), canvas > 0, tile > 0 else {
+    fputs("usage: render <svg> <out.png> <canvas px> <tile px> <background hex | none>\n", stderr)
+    exit(2)
+}
+guard let image = NSImage(contentsOfFile: args[1]) else {
+    fputs("render: cannot read SVG \(args[1])\n", stderr)
+    exit(1)
+}
+guard let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: canvas,
+    pixelsHigh: canvas,
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+) else {
+    fputs("render: cannot make a \(canvas) px bitmap\n", stderr)
+    exit(1)
+}
+rep.size = NSSize(width: canvas, height: canvas)
+guard let context = NSGraphicsContext(bitmapImageRep: rep) else {
+    fputs("render: cannot make a graphics context\n", stderr)
+    exit(1)
+}
+
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = context
+context.imageInterpolation = .high
+
+if args[5] != "none" {
+    guard let value = UInt32(args[5], radix: 16), args[5].count == 6 else {
+        fputs("render: background must be six hex digits\n", stderr)
+        exit(2)
+    }
+    let red = CGFloat((value >> 16) & 0xFF) / 255.0
+    let green = CGFloat((value >> 8) & 0xFF) / 255.0
+    let blue = CGFloat(value & 0xFF) / 255.0
+    NSColor(srgbRed: red, green: green, blue: blue, alpha: 1.0).setFill()
+    NSRect(x: 0, y: 0, width: canvas, height: canvas).fill()
+}
+
+// The tile is centred on the canvas. Its margin stays transparent.
+let offset = CGFloat(canvas - tile) / 2.0
+let destination = NSRect(x: offset, y: offset, width: CGFloat(tile), height: CGFloat(tile))
+image.draw(in: destination, from: .zero, operation: .sourceOver, fraction: 1.0)
+context.flushGraphics()
+NSGraphicsContext.restoreGraphicsState()
+
+guard let png = rep.representation(using: .png, properties: [:]) else {
+    fputs("render: cannot encode PNG\n", stderr)
+    exit(1)
+}
+do {
+    try png.write(to: URL(fileURLWithPath: args[2]))
+} catch {
+    fputs("render: cannot write \(args[2]): \(error)\n", stderr)
+    exit(1)
+}
+SWIFT
+
+swiftc -O -o "$tmp_dir/render" "$tmp_dir/render.swift" 2> "$tmp_dir/swiftc.log" \
+    || { cat "$tmp_dir/swiftc.log" >&2; fail "cannot compile the renderer"; }
+
+render()
+{
+    "$tmp_dir/render" "$svg" "$1" "$2" "$3" "$4" || fail "cannot render $1"
+}
+
+# The macOS icon grid: the tile is 824 of every 1024 pixels, centred.
+iconset="$tmp_dir/AppIcon.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512
+do
+    tile=$(( (size * 824 + 512) / 1024 ))
+    render "$iconset/icon_${size}x${size}.png" "$size" "$tile" none
+    double=$((size * 2))
+    tile2=$(( (double * 824 + 512) / 1024 ))
+    render "$iconset/icon_${size}x${size}@2x.png" "$double" "$tile2" none
+done
+
+iconutil -c icns -o "$tmp_dir/AppIcon.icns" "$iconset" || fail "iconutil failed"
+
+mkdir -p "$bundle_dir" "$brand_dir"
+render "$brand_dir/periapsis-512.png" 512 512 none
+render "$brand_dir/periapsis-180.png" 180 180 "$dark_bg"
+mv "$tmp_dir/AppIcon.icns" "$bundle_dir/AppIcon.icns"
+
+echo "made $bundle_dir/AppIcon.icns"
+echo "made $brand_dir/periapsis-512.png"
+echo "made $brand_dir/periapsis-180.png"

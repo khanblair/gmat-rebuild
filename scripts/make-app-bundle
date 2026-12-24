@@ -233,6 +233,7 @@ esac
 [ -f "$notices" ] || fail "notices file not found: $notices"
 [ -f "$repo_root/LICENSE" ] || fail "LICENSE not found in $repo_root"
 [ -f "$repo_root/NOTICE" ] || fail "NOTICE not found in $repo_root"
+[ -f "$repo_root/scripts/bundle/AppIcon.icns" ] || fail "app icon not found: run sh scripts/make-icon first"
 [ ! -e "$app" ] || fail "output already exists: $app"
 
 contents="$app/Contents"
@@ -248,6 +249,7 @@ chmod 755 "$contents/MacOS/periapsis"
 cp "$repo_root/LICENSE" "$resources/LICENSE"
 cp "$repo_root/NOTICE" "$resources/NOTICE"
 cp "$notices" "$resources/THIRD-PARTY-NOTICES.txt"
+cp "$repo_root/scripts/bundle/AppIcon.icns" "$resources/AppIcon.icns"
 cp "$host_dir/engine-host" "$resources/engine-host"
 cp "$host_dir/openframes-save" "$resources/openframes-save"
 
