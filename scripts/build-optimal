@@ -1,0 +1,97 @@
+#!/bin/sh
+# Builds CSALT on IPOPT (engine-optimal/) against the GMAT libraries that
+# scripts/build-engine built. Run scripts/build-engine first.
+#
+# Environment:
+#   IPOPT_ROOT          IPOPT install prefix (default: the Homebrew prefix)
+#   BOOST_INCLUDE_DIR   Boost headers for CSALT's sparse matrix code
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+engine_root=$project_root/build/engine
+engine_dir=$engine_root/gmat
+gmat_build=$engine_root/gmat-build
+ninja_file=$gmat_build/build.ninja
+cache_file=$gmat_build/CMakeCache.txt
+optimal_source=$project_root/engine-optimal
+optimal_build=$project_root/build/engine-optimal
+ipopt_root=${IPOPT_ROOT:-/opt/homebrew/opt/ipopt}
+boost_include=${BOOST_INCLUDE_DIR:-/opt/homebrew/opt/boost/include}
+
+for required in "$ninja_file" "$cache_file" "$engine_dir"
+do
+    if [ ! -e "$required" ]; then
+        echo "Missing GMAT build output: $required" >&2
+        echo "Run scripts/build-engine first" >&2
+        exit 1
+    fi
+done
+if [ ! -f "$ipopt_root/include/coin-or/IpIpoptApplication.hpp" ]; then
+    echo "IPOPT headers not found under $ipopt_root" >&2
+    echo "Install IPOPT or set IPOPT_ROOT" >&2
+    exit 1
+fi
+if [ ! -d "$boost_include" ]; then
+    echo "Boost headers not found under $boost_include" >&2
+    echo "Install Boost or set BOOST_INCLUDE_DIR" >&2
+    exit 1
+fi
+
+# The compile settings GMAT's own GmatConsole objects use, so CSALT and GMAT
+# agree on defines and include folders. Same source as scripts/build-engine-host.
+engine_compile_block=$(
+    awk '
+        /build src\/console\/CMakeFiles\/GmatConsole\.dir\/driver\.cpp\.o:/ { found = 1 }
+        found && /^  (DEFINES|FLAGS|INCLUDES) =/ { print }
+        found && /^  OBJECT_DIR =/ { exit }
+    ' "$ninja_file"
+)
+engine_defines=$(printf '%s\n' "$engine_compile_block" | sed -n 's/^  DEFINES = //p')
+engine_flags=$(printf '%s\n' "$engine_compile_block" | sed -n 's/^  FLAGS = //p')
+engine_includes=$(printf '%s\n' "$engine_compile_block" | sed -n 's/^  INCLUDES = //p')
+if [ -z "$engine_defines" ] || [ -z "$engine_flags" ] || [ -z "$engine_includes" ]; then
+    echo "Could not read GmatConsole compile settings from $ninja_file" >&2
+    exit 1
+fi
+
+compiler=$(sed -n 's/^CMAKE_CXX_COMPILER:.*=//p' "$cache_file" | sed -n '1p')
+if [ -z "$compiler" ]; then
+    compiler=c++
+fi
+
+framework_dir=$(find "$engine_dir/bin" -type d -path '*/Contents/Frameworks' -print -quit)
+if [ -z "$framework_dir" ]; then
+    echo "GMAT Frameworks folder is missing under $engine_dir/bin" >&2
+    exit 1
+fi
+base_library=$(find "$framework_dir" -maxdepth 1 -name 'libGmatBase*.dylib' -print -quit)
+util_library=$(find "$framework_dir" -maxdepth 1 -name 'libGmatUtil*.dylib' -print -quit)
+if [ -z "$base_library" ] || [ -z "$util_library" ]; then
+    echo "GMAT core libraries are missing under $framework_dir" >&2
+    exit 1
+fi
+
+echo "Configuring CSALT on IPOPT"
+cmake -S "$optimal_source" -B "$optimal_build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_COMPILER="$compiler" \
+    -DCMAKE_CXX_STANDARD=17 \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET=14.5 \
+    -DCMAKE_CXX_FLAGS="$engine_defines $engine_flags $engine_includes" \
+    -DIPOPT_ROOT="$ipopt_root" \
+    -DBOOST_INCLUDE_DIR="$boost_include" \
+    -DGMAT_FRAMEWORK_DIR="$framework_dir" \
+    -DGMAT_BASE_LIBRARY="$base_library" \
+    -DGMAT_UTIL_LIBRARY="$util_library"
+cmake --build "$optimal_build" --parallel
+
+for built in test_snopt_problem test_brachistochrone
+do
+    if ! lipo -archs "$optimal_build/$built" | tr ' ' '\n' | grep -qx arm64; then
+        echo "$built is not arm64" >&2
+        exit 1
+    fi
+done
+echo "Built $optimal_build"

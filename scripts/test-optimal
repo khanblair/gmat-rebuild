@@ -1,0 +1,25 @@
+#!/bin/sh
+# Runs the CSALT-on-IPOPT checks built by scripts/build-optimal:
+#   test_snopt_problem       class-level checks of the SNOPT stand-in
+#   test_brachistochrone     NASA's brachistochrone driver, final time
+# Each program exits 0 on pass. The run is in the build folder, because the
+# brachistochrone driver writes its output files to the working folder.
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+build_dir=$project_root/build/engine-optimal
+
+for test_program in test_snopt_problem test_brachistochrone
+do
+    if [ ! -x "$build_dir/$test_program" ]; then
+        echo "Missing $build_dir/$test_program" >&2
+        echo "Run scripts/build-optimal first" >&2
+        exit 1
+    fi
+done
+
+cd "$build_dir"
+./test_snopt_problem
+./test_brachistochrone
+echo "All CSALT-on-IPOPT checks passed"
