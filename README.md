@@ -38,7 +38,7 @@ Detail: [docs/architecture.md](docs/architecture.md).
 
 ## Downloads
 
-Each published version appears on the [Releases page](../../releases) with its checksums. There are no releases yet. Version 1 targets Apple Silicon Macs.
+Every change merged to `main` is published on the [Releases page](../../releases) with its checksums, once its checks and build pass. Releases are for Apple Silicon Macs, need your own NASA GMAT R2026a, and are not signed or notarized: the release page says how to open the app the first time. While the version starts with 0 they are marked pre-release.
 
 ## Building from source
 

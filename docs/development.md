@@ -55,7 +55,7 @@ Only AI providers. Live tests cost money, so they are off by default and started
 
 ## Everyday commands
 
-CI (`.github/workflows/ci.yml`) runs the checks on every pull request and push to `main`.
+CI (`.github/workflows/ci.yml`) runs the checks on every pull request. On a push to `main` the release workflow runs the same checks.
 
 | Task | Command |
 | --- | --- |
@@ -92,11 +92,11 @@ An Apple Developer ID certificate and notarization credentials, kept in the CI s
 
 ## Versions
 
-Semantic versioning, starting at 0.1.0. Each release records the GMAT version it contains.
+Semantic versioning, starting at 0.1.0. The release workflow sets the patch number: one above the newest release of the same `MAJOR.MINOR` (`scripts/stamp-version`). To start a new series, change the version in `Cargo.toml`. The version in the repository is not updated after a release. Each release records the GMAT version it contains.
 
-## Release steps (planned)
+## Releases
 
-`.github/workflows/release.yml` runs the CI checks on the tagged commit, builds Xerces, GMAT and the engine host from source, runs a sample mission with that engine, packages the app and publishes a GitHub Release when a tag `v<version>` is pushed. Running it by hand (Actions, Release, Run workflow) is a dry run that publishes nothing. Releases are not signed or notarized until P7-05, and are marked pre-release while the version starts with 0.
+Every push to `main` publishes a release, so merging a pull request releases it. `.github/workflows/release.yml` runs the CI checks, sets the version, builds Xerces, GMAT and the engine host from source, runs a sample mission with that engine, packages the app, then creates the tag `v<version>` and a GitHub Release with the zip and `SHA256SUMS`. A commit that is already part of a release is not published again. It takes about 40 minutes. The text at the top of each release is `scripts/bundle/release-notes.md`. Running it by hand (Actions, Release, Run workflow) is a dry run that publishes nothing. Releases are not signed or notarized until P7-05, and are marked pre-release while the version starts with 0.
 
 Publish only what the workflow built. A package made with `scripts/package-release` on a developer Mac holds that Mac's home folder paths in its binaries. CI and the release job run on `macos-26`, because GitHub often had no `macos-15` runner.
 

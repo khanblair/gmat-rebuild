@@ -1,0 +1,55 @@
+#!/bin/sh
+
+# Writes the version of the next release into Cargo.toml and prints it.
+#
+# Usage: git ls-remote --tags origin | sh scripts/stamp-version [Cargo.toml]
+#
+# The series is MAJOR.MINOR of [workspace.package] in Cargo.toml. The patch is one above the
+# highest released patch of that series, and never below the patch in Cargo.toml. To start a
+# new series, change MAJOR.MINOR in Cargo.toml.
+
+set -eu
+
+fail()
+{
+    echo "stamp-version: $*" >&2
+    exit 1
+}
+
+[ "$#" -le 1 ] || fail "usage: sh scripts/stamp-version [Cargo.toml]"
+manifest=${1:-Cargo.toml}
+[ -f "$manifest" ] || fail "no such file: $manifest"
+
+base=$(awk '
+    /^\[/ { inside = ($0 == "[workspace.package]") }
+    inside && /^version = "[0-9]+\.[0-9]+\.[0-9]+"$/ { split($0, part, "\""); print part[2] }
+' "$manifest")
+[ -n "$base" ] || fail "no MAJOR.MINOR.PATCH version under [workspace.package] in $manifest"
+
+IFS=. read -r major minor patch <<EOF
+$base
+EOF
+
+# Lines on standard input end in refs/tags/v<version>.
+next_patch=$(awk -v series="v$major.$minor." -v floor="$patch" '
+    {
+        tag = $NF
+        sub(/^refs\/tags\//, "", tag)
+        if (index(tag, series) != 1) next
+        rest = substr(tag, length(series) + 1)
+        if (rest ~ /^[0-9]+$/ && rest + 1 > floor + 0) floor = rest + 1
+    }
+    END { printf "%d", floor }
+')
+version="$major.$minor.$next_patch"
+
+rewritten=$(mktemp)
+trap 'rm -f "$rewritten"' EXIT HUP INT TERM
+awk -v line="version = \"$version\"" '
+    /^\[/ { inside = ($0 == "[workspace.package]") }
+    inside && /^version = / { print line; next }
+    { print }
+' "$manifest" > "$rewritten"
+cat "$rewritten" > "$manifest"
+
+printf '%s\n' "$version"

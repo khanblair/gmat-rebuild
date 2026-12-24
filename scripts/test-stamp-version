@@ -1,0 +1,45 @@
+#!/bin/sh
+
+set -eu
+
+script_path=$0
+case $script_path in
+    */*) script_dir=${script_path%/*} ;;
+    *) script_dir=. ;;
+esac
+stamp="$script_dir/stamp-version"
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/periapsis-version.XXXXXX")
+trap 'rm -rf "$tmp_dir"' EXIT
+manifest="$tmp_dir/Cargo.toml"
+
+fail()
+{
+    echo "test-stamp-version: $*" >&2
+    exit 1
+}
+
+# expect <version in Cargo.toml> <tag list> <version wanted> <case name>
+expect()
+{
+    printf '[workspace.package]\nversion = "%s"\n\n[package.metadata.other]\nversion = "9.9.9"\n' \
+        "$1" > "$manifest"
+    got=$(printf '%b' "$2" | sh "$stamp" "$manifest") || fail "$4: script failed"
+    [ "$got" = "$3" ] || fail "$4: got $got, want $3"
+    grep -Fx "version = \"$3\"" "$manifest" >/dev/null || fail "$4: Cargo.toml was not written"
+    grep -Fx 'version = "9.9.9"' "$manifest" >/dev/null || fail "$4: changed another section"
+}
+
+expect 0.1.0 '' 0.1.0 "no release yet"
+expect 0.1.0 'a\trefs/tags/v0.1.0\n' 0.1.1 "after the first release"
+expect 0.1.0 'a\trefs/tags/v0.1.9\nb\trefs/tags/v0.1.10\nc\trefs/tags/v0.1.10^{}\n' 0.1.11 \
+    "patch compared as a number"
+expect 0.2.0 'a\trefs/tags/v0.1.7\n' 0.2.0 "new series"
+expect 0.1.5 'a\trefs/tags/v0.1.2\n' 0.1.5 "Cargo.toml is ahead"
+expect 1.0.0 'a\trefs/tags/v10.0.4\nb\trefs/tags/v1.0.3-rc1\n' 1.0.0 "other tags are ignored"
+
+printf '[workspace.package]\nedition = "2024"\n' > "$manifest"
+if sh "$stamp" "$manifest" </dev/null >/dev/null 2>&1; then
+    fail "a manifest without a version was accepted"
+fi
+
+echo "stamp version checks passed"

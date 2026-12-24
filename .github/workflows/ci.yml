@@ -2,10 +2,7 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches:
-      - main
-  # The release workflow runs these checks on the tagged commit before it builds.
+  # The release workflow runs these checks on every push to main, before it builds.
   workflow_call:
 
 permissions:
@@ -104,6 +101,9 @@ jobs:
 
       - name: Test the licence notices
         run: sh scripts/test-notices
+
+      - name: Test the release version script
+        run: sh scripts/test-stamp-version
 
       - name: Test the app bundle and packaging
         run: sh scripts/test-package-release
