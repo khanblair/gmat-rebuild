@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <title>Periapsis</title>
+  <meta name="description" content="NASA's GMAT engine, unchanged, behind a new native interface with an AI agent.">
+  <link rel="canonical" href="https://khanblair.github.io/gmat-rebuild/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Periapsis">
+  <meta property="og:title" content="Periapsis">
+  <meta property="og:description" content="NASA's GMAT engine, unchanged, behind a new native interface with an AI agent.">
+  <meta property="og:url" content="https://khanblair.github.io/gmat-rebuild/">
+  <meta property="og:image" content="https://khanblair.github.io/gmat-rebuild/icon-512.png">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="Periapsis">
+        <img src="favicon.svg" width="28" height="28" alt="">
+        <span>Periapsis</span>
+      </a>
+      <nav aria-label="Main">
+        <ul class="nav-list">
+          <li><a href="#features">Features</a></li>
+          <li><a href="#download">Download</a></li>
+          <li><a href="https://github.com/khanblair/gmat-rebuild" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="wrap hero-inner">
+        <div class="hero-copy">
+          <h1 id="hero-title">Design space missions on your Mac</h1>
+          <p class="lede">NASA's GMAT engine, unchanged, behind a new native interface with an AI agent.</p>
+          <div class="actions">
+            <a class="button button-primary" href="#download">Download for Mac</a>
+            <a class="button button-secondary" href="https://github.com/khanblair/gmat-rebuild" target="_blank" rel="noopener noreferrer">View source</a>
+          </div>
+          <p class="note">Free and open source. Apple Silicon, macOS 14.5 or later.</p>
+          <p class="note">Early development. Not for flight operations.</p>
+        </div>
+
+        <div class="orbit" id="orbit-panel">
+          <svg class="orbit-svg" id="orbit" viewBox="0 100 1024 824" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="orbit-title">
+            <title id="orbit-title">Orbit with its periapsis marked</title>
+            <g transform="rotate(-32 512 512)">
+              <ellipse cx="512" cy="512" rx="300" ry="250" fill="none" stroke="#E8F2F3" stroke-width="36"/>
+              <circle cx="346" cy="512" r="62" fill="#E8F2F3"/>
+              <circle cx="212" cy="512" r="56" fill="#4DB8C2" stroke="#0C1B21" stroke-width="18"/>
+              <circle id="orbit-dot" cx="512" cy="262" r="16" fill="#E8F2F3" stroke="#0C1B21" stroke-width="6"/>
+            </g>
+            <text class="orbit-label" x="196" y="716" text-anchor="end">periapsis</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="numbers-title">
+      <div class="wrap narrow">
+        <h2 id="numbers-title">The same numbers as GMAT</h2>
+        <p>The mathematics is GMAT R2026a's own C++ code. Our Apple Silicon build is compared with stock GMAT on its 162 sample missions. The 15 samples with noisy output are not judged on numbers.</p>
+      </div>
+    </section>
+
+    <section class="block block-wide" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">Write the script or click the tree</h2>
+        <p class="intro">The resource and mission trees stay in step with the script. Load errors show on the line that caused them, and a solver that did not converge says so.</p>
+        <figure class="code-figure">
+          <pre tabindex="0"><code>Target DC1;
+   Vary DC1(TOI.Element1 = 1.0);
+   Maneuver TOI(Sat);
+   Propagate Prop(Sat) {Sat.Apoapsis};
+   Achieve DC1(Sat.Earth.RMAG = 42165);
+EndTarget;</code></pre>
+          <figcaption>A GMAT targeter: find the burn that raises an orbit to geostationary radius.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="agent-title">
+      <div class="wrap">
+        <div class="split">
+          <div>
+            <h2 id="agent-title">An agent that asks before it acts</h2>
+            <p>Bring your own key for Claude, OpenAI, OpenRouter, DeepSeek or Gemini, and choose how much the agent may do.</p>
+          </div>
+          <dl class="modes">
+            <div>
+              <dt>Ask</dt>
+              <dd>Asks before it edits or runs anything. This is the default.</dd>
+            </div>
+            <div>
+              <dt>Auto</dt>
+              <dd>Edits and runs on its own. Still asks before anything reaches outside your workspace.</dd>
+            </div>
+            <div>
+              <dt>Plan</dt>
+              <dd>Reads, then proposes a plan for you to approve.</dd>
+            </div>
+            <div>
+              <dt>Read-only</dt>
+              <dd>Reads and explains. Changes nothing.</dd>
+            </div>
+            <div>
+              <dt>Bypass</dt>
+              <dd>Does not ask. Off unless you turn it on.</dd>
+            </div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="run-title">
+      <div class="wrap narrow">
+        <h2 id="run-title">Watch the run as it happens</h2>
+        <p>XY plots, ground tracks on GMAT's Earth map and a 3D orbit view fill in while the mission runs. Stop a run at any point.</p>
+        <h3>Private by design</h3>
+        <p>Keys stay in the macOS Keychain. Every run starts in a sandbox. The app opens no network port and sends no telemetry.</p>
+      </div>
+    </section>
+
+    <section class="block block-download" id="download" aria-labelledby="download-title">
+      <div class="wrap">
+        <h2 id="download-title">Download</h2>
+        <p class="intro">You need a Mac with Apple Silicon, macOS 14.5 or later, and your own copy of NASA GMAT R2026a. <a href="https://sourceforge.net/projects/gmat/" target="_blank" rel="noopener noreferrer">Get GMAT from SourceForge</a></p>
+
+        <div class="download-panel">
+          <a class="button button-primary" id="download-button" href="https://github.com/khanblair/gmat-rebuild/releases" target="_blank" rel="noopener noreferrer">Download for Mac</a>
+          <p id="download-fallback" class="note">See all releases for the download.</p>
+          <p id="download-details" class="note" hidden></p>
+          <p class="note"><a href="https://github.com/khanblair/gmat-rebuild/releases" target="_blank" rel="noopener noreferrer">All releases</a></p>
+        </div>
+
+        <h3>First open</h3>
+        <ol class="steps">
+          <li>Unzip and move Periapsis to your Applications folder.</li>
+          <li>Open it once. macOS blocks it because the app is not signed or notarized.</li>
+          <li>Open System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
+          <li>In Periapsis, open Settings, GMAT engine, and choose your GMAT folder.</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Periapsis is an independent open source project. It is not affiliated with or endorsed by NASA.</p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/khanblair/gmat-rebuild" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+        <li><a href="https://github.com/khanblair/gmat-rebuild/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+        <li><a href="https://github.com/khanblair/gmat-rebuild/issues" target="_blank" rel="noopener noreferrer">Report a problem</a></li>
+        <li><a href="https://github.com/khanblair/gmat-rebuild/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Licence</a></li>
+      </ul>
+    </div>
+  </footer>
+</body>
+</html>

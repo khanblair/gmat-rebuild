@@ -1,0 +1,29 @@
+#!/bin/sh
+# Builds the GitHub Pages site into a new folder.
+# Usage: sh scripts/build-site <out-dir>
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+project_root=$(CDPATH= cd -- "$script_dir/.." && pwd -P)
+
+if [ "$#" -ne 1 ]; then
+    echo "Usage: sh scripts/build-site <out-dir>" >&2
+    exit 2
+fi
+
+out_dir=$1
+
+if [ -e "$out_dir" ]; then
+    echo "Output folder already exists: $out_dir" >&2
+    exit 1
+fi
+
+mkdir -p "$out_dir/fonts"
+cp -R "$project_root/site/." "$out_dir/"
+cp "$project_root"/assets/fonts/ibm-plex/*.ttf "$out_dir/fonts/"
+cp "$project_root/licenses/ibm-plex-OFL.txt" "$out_dir/fonts/OFL.txt"
+cp "$project_root/assets/brand/periapsis.svg" "$out_dir/favicon.svg"
+cp "$project_root/assets/brand/periapsis-512.png" "$out_dir/icon-512.png"
+cp "$project_root/assets/brand/periapsis-180.png" "$out_dir/apple-touch-icon.png"
+
+echo "Built site in $out_dir"
