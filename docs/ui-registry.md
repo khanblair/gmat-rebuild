@@ -46,8 +46,9 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `render_progress` | Solver iterations of the current run, above the messages (a function in `app-desktop`) | progress view | filled, failed-status | P4 | building |
 | `HelpPanel` | GMAT help page or search results, in an overlay opened from the toolbar, F1, or a resource or command panel | view state | loading, page, results, empty, not-installed, unknown-page, failed | P3 | building |
 | `ReportViewer` | Report file as table | state with parsed text | loading, filled, too-large, missing | P1 | building |
+| `render_message_header`, `sparkline` | Messages header with level filter, and the solver's miss by iteration (functions) | counts, values | empty, filled | UI | building |
 | `panel_placeholder`, `panel_placeholder_with_actions` | An empty view that names the next step and offers it as buttons (functions) | icon, title, line, actions | with and without buttons | P1 | building |
-| Settings screen | Full window settings with a searchable page list: Appearance, Providers, Permissions, GMAT engine, Shortcuts, Data, About (app icon, version rows, Website and Source code buttons) (in `app-desktop`, on the kit's `setting`) | page, saved settings | one per page | P1 | building |
+| Settings screen | Settings dialog with ten pages: Appearance, Editor, Agent, Providers, Permissions, GMAT engine, Shortcuts, Data, Updates, About (in `app-desktop`) | page, saved settings | one per page | P1 | building |
 
 ### Resources and forms
 
@@ -55,6 +56,7 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | --- | --- | --- | --- | --- | --- |
 | `ResourcePanel` | Property page for one resource, in collapsible field sections | type, fields, values | loading, clean, modified, invalid | P3 | building |
 | `field_row` | Label, value, unit, error (a function, used by `ResourcePanel`) | field info, value | clean, modified, invalid, disabled | P3 | building |
+| `resource_form_field`, `resource_labels` | A form row by kind of value, with GMAT script names (functions) | field info, value | clean, modified, invalid, read-only | UI | building |
 | `EpochInput` | Epoch with time system | epoch, format | valid, invalid | P3 | planned |
 | `StateInput` | Orbit state in a chosen element set | state, type, frame | valid, invalid, converting | P3 | planned |
 | `CommandPanel` | Property page for one command | command, fields | clean, modified, invalid | P4 | building |
@@ -69,6 +71,8 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `XyPlotView` | XY plot with table view | plot id, series | empty, streaming, filled, error | P2 | building |
 | `playback_chrome` | Replay controls in the orbit and ground views | playback, focus | stopped, playing, paused | P2 | building |
 | `DynamicDataView` | Dynamic data display grid | size, cells, limits | empty, streaming, filled, error | P2 | building |
+| `run_record_view` | One run's record: burns, goals, engine and files | record | converged, not converged, failed | UI | building |
+| `output_plots` | A tab for each plot of a run, side by side when wide | plots | one, split | UI | building |
 
 ### Agent and safety
 
@@ -80,6 +84,8 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `agent_markdown` | Formatted agent answers. No image loads, and a link asks before it opens (a function) | text, link callback | text, link prompt | P1 | building |
 | `ToolCallRow` | One action the agent took | action, target, result | running, done, failed, refused | P1 | building |
 | `ApprovalCard` | Ask for permission | action, files, diff, risk | pending, allowed, refused | P1 | building |
+| `approval_view`, `diff_fold`, `diff_row` | The card's drawing, and a diff folded to the changed lines with "Show whole file" | diff | folded, whole file, long | UI | building |
+| `agent_panel_header`, `agent_panel_empty`, `agent_panel_notes` | Header with the Bypass banner, empty and connect states, error and stopped notes | panel state | working, waiting, no key, error, stopped | UI | building |
 | `QuestionCard` | A question from the agent with choices and a typed answer | question, options | open, answered, expired | P1 | building |
 | `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | building |
 | `ModeMenu` | Choose permission mode, and open the saved rules in Settings | mode | read-only, ask, auto, plan, bypass | P1 | building |
