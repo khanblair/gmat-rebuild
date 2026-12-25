@@ -7,11 +7,16 @@ mod agent_model;
 #[cfg(test)]
 mod agent_model_tests;
 mod agent_panel;
+mod agent_panel_empty;
+mod agent_panel_header;
 mod agent_panel_items;
+mod agent_panel_notes;
 mod agent_panel_question;
 mod agent_panel_rows;
 mod approval_card;
+mod approval_kind;
 mod approval_parts;
+mod approval_view;
 mod command_form_model;
 mod command_panel;
 mod command_summary_view;
@@ -24,6 +29,7 @@ mod line_diff;
 #[cfg(test)]
 mod line_diff_tests;
 mod lit_row;
+mod menu_parts;
 mod message_header;
 mod message_list;
 mod message_model;
@@ -97,6 +103,7 @@ mod thinking_effort;
 mod thinking_menu;
 mod thinking_row;
 mod tool_call_row;
+mod tool_words;
 
 mod run_record_parts;
 mod run_record_view;
@@ -114,9 +121,8 @@ pub use agent_model::{
     ToolCallState, UndoOffer, UndoStatus,
 };
 pub use agent_panel::AgentPanel;
-pub use agent_panel_rows::{
-    AGENT_CLOSE_DOCKED_TOOLTIP, AGENT_CLOSE_OVERLAY_TOOLTIP, AgentConversationRow, AgentEntryView,
-};
+pub use agent_panel_header::{AGENT_CLOSE_DOCKED_TOOLTIP, AGENT_CLOSE_OVERLAY_TOOLTIP};
+pub use agent_panel_rows::{AgentConversationRow, AgentEntryView};
 pub use approval_card::ApprovalCard;
 pub use command_form_model::{CommandField, CommandForm, CommandLayout};
 pub use command_panel::{CommandPanel, CommandPanelEvent};
@@ -152,7 +158,7 @@ pub use mission_tree_model::{
 };
 pub use mission_tree_rows::command_label;
 pub use mode_menu::ModeMenu;
-pub use model_menu::ModelMenu;
+pub use model_menu::{ModelMenu, ModelOffer};
 pub use outline_row::{RowParts, outline_empty_line, outline_row_content, outline_row_frame};
 pub use output_model::{
     OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutcome, RunOutputFile,

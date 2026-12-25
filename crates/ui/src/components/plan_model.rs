@@ -21,9 +21,9 @@ impl PlanStatus {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Waiting => "Waiting for your decision",
+            Self::Waiting => "Waiting for you",
             Self::Approved => "Approved",
-            Self::KeptPlanning => "Still planning",
+            Self::KeptPlanning => "Kept planning",
             Self::Expired => "No longer open",
         }
     }

@@ -6,8 +6,8 @@ use gpui_kit::{
     TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, button::Button, h_flex,
-        spinner::Spinner, v_flex,
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme, button::ButtonVariants as _,
+        h_flex, spinner::Spinner, v_flex,
     },
     div, px,
 };
@@ -20,9 +20,17 @@ use crate::{
         },
         diff_view::DiffView,
         safe_text::escape_visible_text,
+        tool_words::{state_word, verb},
     },
-    tokens::{ICON_SMALL, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE},
+    icons::Glyph,
+    kit::text_button,
+    tokens::{
+        ICON_SMALL, MIN_TARGET_SIZE, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
+    },
 };
+
+/// Side padding of a row inside its group card.
+const ROW_PAD_X: f32 = 10.0;
 
 struct EscapedToolFields {
     action: String,
@@ -113,32 +121,26 @@ impl ToolCallRow {
         cx.notify();
     }
 
-    fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The row's one line: a state icon, what was done and to what. Clicking it opens the
+    /// arguments, the result and the diff.
+    fn render_header(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let id = &self.item.id;
         let state = self.item.state;
-        let chevron = if self.item.expanded {
-            LucideIcon::ChevronDown
-        } else {
-            LucideIcon::ChevronRight
-        };
-        let label = format!(
-            "{}, {}, {}",
-            self.escaped.action,
-            self.escaped.target,
-            state.label()
-        );
+        let words = verb(&self.escaped.action);
+        let label = format!("{words}, {}, {}", self.escaped.target, state.label());
 
         h_flex()
             .id(ElementId::Name(format!("tool-row-toggle-{id}").into()))
             .test_support()
             .role(Role::Button)
             .aria_label(label)
-            .w_full()
+            .flex_1()
             .min_w_0()
-            .px(px(SPACE_2))
-            .py(px(SPACE_2))
+            .min_h(px(MIN_TARGET_SIZE))
+            .px(px(ROW_PAD_X))
+            .py(px(SPACE_1))
             .items_center()
-            .gap(px(SPACE_2))
+            .gap(px(SPACE_3))
             .cursor_pointer()
             .hover(|style| style.bg(theme.list_hover))
             .track_focus(&self.focus_handle)
@@ -148,20 +150,16 @@ impl ToolCallRow {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.toggle_expanded(cx);
             }))
-            .child(
-                Icon::new(chevron)
-                    .with_size(px(ICON_SMALL))
-                    .text_color(theme.muted_foreground),
-            )
-            .child(render_header_summary(
-                &self.escaped.action,
+            .child(render_state_icon(state, theme))
+            .child(render_summary(
+                words,
                 &self.escaped.target,
+                state_word(state),
                 theme,
             ))
-            .child(render_state_tag(state, theme))
     }
 
-    fn render_details(&self, theme: &Theme) -> impl IntoElement {
+    fn render_details(&self, theme: &Theme) -> impl IntoElement + use<> {
         let mut container = v_flex()
             .id(ElementId::Name(
                 format!("tool-row-details-{}", self.item.id).into(),
@@ -169,12 +167,9 @@ impl ToolCallRow {
             .test_support()
             .w_full()
             .min_w_0()
-            .px(px(SPACE_3))
-            .py(px(SPACE_2))
-            .gap(px(SPACE_2))
-            .border_t_1()
-            .border_color(theme.border)
-            .bg(theme.background);
+            .px(px(ROW_PAD_X))
+            .py(px(SPACE_3))
+            .gap(px(SPACE_3));
 
         if self.escaped.had_escaped {
             container = container.child(render_warning_line(
@@ -198,32 +193,35 @@ impl ToolCallRow {
         if let Some(detail) = &self.escaped.detail {
             container = container.child(
                 div()
+                    .w_full()
+                    .min_w_0()
+                    .whitespace_normal()
                     .text_size(px(TYPE_LABEL_SIZE))
-                    .text_color(self.item.state.color(theme))
+                    .text_color(theme.muted_foreground)
                     .child(detail.clone()),
             );
         }
         if !self.escaped.arguments.is_empty() {
             container = container.child(render_arguments(&self.escaped.arguments, theme));
         }
+        container.children(self.render_diff(theme))
+    }
+
+    /// The diff, or why it cannot be shown.
+    fn render_diff(&self, theme: &Theme) -> Option<gpui_kit::AnyElement> {
         match &self.item.diff {
-            DiffContent::None => {}
-            DiffContent::Text { before, after } => {
-                if let Some(diff_view) = &self.diff_view {
-                    container = container.child(diff_view.clone());
-                } else if let Some(reason) = diff_too_large_reason(before, after) {
-                    container = container.child(render_warning_line(&reason, theme));
-                }
-            }
+            DiffContent::None => None,
+            DiffContent::Text { before, after } => match &self.diff_view {
+                Some(diff_view) => Some(diff_view.clone().into_any_element()),
+                None => diff_too_large_reason(before, after)
+                    .map(|reason| render_warning_line(&reason, theme).into_any_element()),
+            },
             DiffContent::Unavailable { reason } => {
                 let escaped_reason = escape_visible_text(reason).text;
-                container = container.child(render_warning_line(
-                    &format!("Diff unavailable: {escaped_reason}"),
-                    theme,
-                ));
+                let text = format!("Diff unavailable: {escaped_reason}");
+                Some(render_warning_line(&text, theme).into_any_element())
             }
         }
-        container
     }
 
     /// Emits the undo request for this row's offer. A row without an open offer emits nothing.
@@ -244,52 +242,45 @@ impl ToolCallRow {
         cx.emit(event);
     }
 
-    fn undo_button(&self, offer: &UndoOffer, cx: &mut Context<Self>) -> impl IntoElement {
-        let id = &self.item.id;
-        Button::new(ElementId::Name(format!("tool-undo-{id}").into()))
-            .small()
-            .outline()
-            .label("Undo edit")
-            .accessibility_label("Undo edit")
-            .tab_stop(true)
-            .disabled(!offer.button_enabled())
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.request_undo(cx);
-            }))
-    }
-
-    /// The undo button while the offer is open, then the result or the refusal in words.
-    fn render_undo(&self, theme: &Theme, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let offer = self.item.undo.as_ref()?;
-        let show_button = offer.shows_button(self.item.state);
-        let message = offer.message();
-        if !show_button && message.is_none() {
+    /// "Undo edit" at the end of the row, while the offer is open or its undo is running.
+    fn undo_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let offer: &UndoOffer = self.item.undo.as_ref()?;
+        if !offer.shows_button(self.item.state) {
             return None;
         }
-        let button = show_button.then(|| self.undo_button(offer, cx));
-        let text = message.map(|raw| {
-            let color = match offer.status {
-                UndoStatus::Refused { .. } => theme.warning,
-                _ => theme.muted_foreground,
-            };
+        let button = text_button(
+            ElementId::Name(format!("tool-undo-{}", self.item.id).into()),
+            "Undo edit".into(),
+            TYPE_DENSE_SIZE,
+            MIN_TARGET_SIZE,
+        )
+        .link()
+        .tab_stop(true)
+        .disabled(!offer.button_enabled())
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.request_undo(cx);
+        }));
+        Some(div().flex_shrink_0().child(button))
+    }
+
+    /// The result of an undo, or why it was refused, in words.
+    fn render_undo_message(&self, theme: &Theme) -> Option<impl IntoElement + use<>> {
+        let offer = self.item.undo.as_ref()?;
+        let raw = offer.message()?;
+        let color = match offer.status {
+            UndoStatus::Refused { .. } => theme.warning,
+            _ => theme.muted_foreground,
+        };
+        Some(
             div()
-                .flex_1()
+                .w_full()
                 .min_w_0()
+                .px(px(ROW_PAD_X))
+                .pb(px(SPACE_2))
                 .whitespace_normal()
                 .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(color)
-                .child(escape_visible_text(&raw).text)
-        });
-        Some(
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .px(px(SPACE_2))
-                .pb(px(SPACE_2))
-                .gap(px(SPACE_2))
-                .items_center()
-                .children(button)
-                .children(text),
+                .child(escape_visible_text(&raw).text),
         )
     }
 }
@@ -311,57 +302,59 @@ fn build_diff_view(
     }
 }
 
-/// The action and its target on one line. A long target is cut with an ellipsis.
-fn render_header_summary(action: &str, target: &str, theme: &Theme) -> impl IntoElement {
+/// The words, the target and, when the call did not succeed, how it ended. A long line is cut
+/// with an ellipsis; the opened row shows the whole target.
+fn render_summary(
+    words: &str,
+    target: &str,
+    ended: Option<&'static str>,
+    theme: &Theme,
+) -> impl IntoElement + use<> {
+    let line = if target.is_empty() {
+        words.to_owned()
+    } else {
+        format!("{words} {target}")
+    };
     h_flex()
         .flex_1()
         .min_w_0()
         .items_center()
-        .gap(px(SPACE_1))
+        .gap(px(SPACE_3))
+        .text_size(px(TYPE_DENSE_SIZE))
         .child(
             div()
-                .flex_shrink_0()
-                .text_size(px(TYPE_DENSE_SIZE))
-                .text_color(theme.foreground)
-                .child(action.to_owned()),
-        )
-        .child(
-            div()
-                .flex_1()
                 .min_w_0()
                 .truncate()
-                .font_family(theme.mono_font_family.clone())
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(target.to_owned()),
+                .text_color(theme.foreground)
+                .child(line),
         )
-}
-
-fn render_state_tag(state: ToolCallState, theme: &Theme) -> impl IntoElement {
-    let color = state.color(theme);
-    let icon = if state == ToolCallState::Running {
-        Spinner::new().xsmall().color(color).into_any_element()
-    } else {
-        Icon::new(state.icon())
-            .with_size(px(ICON_SMALL))
-            .text_color(color)
-            .into_any_element()
-    };
-
-    h_flex()
-        .flex_shrink_0()
-        .items_center()
-        .gap(px(SPACE_1))
-        .child(icon)
-        .child(
+        .children(ended.map(|word| {
             div()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(color)
-                .child(state.label()),
-        )
+                .flex_shrink_0()
+                .text_color(theme.muted_foreground)
+                .child(word)
+        }))
 }
 
-fn render_arguments(args: &[(String, String)], theme: &Theme) -> impl IntoElement {
+fn render_state_icon(state: ToolCallState, theme: &Theme) -> gpui_kit::AnyElement {
+    let color = state.color(theme);
+    let glyph = match state {
+        ToolCallState::Running => {
+            return Spinner::new().xsmall().color(color).into_any_element();
+        }
+        ToolCallState::Done => Glyph::Ok,
+        ToolCallState::Failed => Glyph::Warn,
+        ToolCallState::Refused => Glyph::Slash,
+        ToolCallState::Stopped => Glyph::Stop,
+    };
+    glyph
+        .icon(ICON_SMALL)
+        .flex_shrink_0()
+        .text_color(color)
+        .into_any_element()
+}
+
+fn render_arguments(args: &[(String, String)], theme: &Theme) -> impl IntoElement + use<> {
     v_flex()
         .w_full()
         .min_w_0()
@@ -398,7 +391,7 @@ fn render_arguments(args: &[(String, String)], theme: &Theme) -> impl IntoElemen
         }))
 }
 
-fn render_warning_line(text: &str, theme: &Theme) -> impl IntoElement {
+fn render_warning_line(text: &str, theme: &Theme) -> impl IntoElement + use<> {
     h_flex()
         .w_full()
         .items_center()
@@ -422,6 +415,12 @@ impl Render for ToolCallRow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let details = self.item.expanded.then(|| self.render_details(&theme));
+        let header = h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .child(self.render_header(&theme, cx))
+            .children(self.undo_button(cx));
 
         // The frame around the row comes from the list it sits in (`agent_panel_rows`).
         v_flex()
@@ -430,8 +429,8 @@ impl Render for ToolCallRow {
             .w_full()
             .min_w_0()
             .overflow_hidden()
-            .child(self.render_header(&theme, cx))
-            .children(self.render_undo(&theme, cx))
+            .child(header)
+            .children(self.render_undo_message(&theme))
             .children(details)
     }
 }

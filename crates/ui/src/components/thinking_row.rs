@@ -3,18 +3,18 @@
 
 use gpui_kit::{
     Context, EventEmitter, FocusHandle, IntoElement, ParentElement, Render, Styled, Window,
-    assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, Sizable as _, Theme,
+        ActiveTheme as _, Theme,
         button::{Button, ButtonVariants as _},
-        v_flex,
+        h_flex, v_flex,
     },
     div, px,
 };
 
 use crate::{
     components::safe_text::escape_layout_text,
-    tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE},
+    icons::Glyph,
+    tokens::{SPACE_1, SPACE_2, SPACE_4, TYPE_DENSE_SIZE},
 };
 
 /// Longest reasoning text kept for one row, in characters. Later text is dropped.
@@ -49,6 +49,17 @@ pub struct ThinkingRow {
     text: String,
     expanded: bool,
     focus: FocusHandle,
+    /// How long the reasoning took. `None` while it is still arriving.
+    seconds: Option<u64>,
+}
+
+/// "Thinking" while the reasoning arrives, then how long it took.
+fn thinking_label(seconds: Option<u64>) -> String {
+    match seconds {
+        None => "Thinking".to_owned(),
+        Some(0) => "Thought for under 1 s".to_owned(),
+        Some(seconds) => format!("Thought for {seconds} s"),
+    }
 }
 
 impl EventEmitter<ThinkingRowEvent> for ThinkingRow {}
@@ -59,7 +70,14 @@ impl ThinkingRow {
             text,
             expanded: false,
             focus: cx.focus_handle().tab_stop(true),
+            seconds: None,
         }
+    }
+
+    /// Shows how long the reasoning took.
+    pub(super) fn set_seconds(&mut self, seconds: Option<u64>, cx: &mut Context<Self>) {
+        self.seconds = seconds;
+        cx.notify();
     }
 
     pub fn text(&self) -> &str {
@@ -91,7 +109,10 @@ impl ThinkingRow {
             .w_full()
             .min_w_0()
             .gap(px(SPACE_1))
-            .pl(px(SPACE_2))
+            .ml(px(SPACE_2))
+            .pl(px(SPACE_4))
+            .border_l_2()
+            .border_color(theme.border)
             .text_size(px(TYPE_DENSE_SIZE))
             .text_color(theme.muted_foreground);
         if self.text.is_empty() {
@@ -108,27 +129,37 @@ impl Render for ThinkingRow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let chevron = if self.expanded {
-            LucideIcon::ChevronDown
+            Glyph::ChevronDown
         } else {
-            LucideIcon::ChevronRight
+            Glyph::ChevronRight
         };
-        let aria = if self.expanded {
-            "Thinking, expanded. Press to collapse."
+        let label = thinking_label(self.seconds);
+        let state = if self.expanded {
+            "expanded. Press to collapse."
         } else {
-            "Thinking, collapsed. Press to expand."
+            "collapsed. Press to expand."
         };
         let header = Button::new("thinking-row-toggle")
-            .xsmall()
             .ghost()
-            .icon(chevron)
-            .label("Thinking")
-            .accessibility_label(aria)
+            .h(px(22.0))
+            .px(px(SPACE_1))
+            .accessibility_label(format!("{label}, {state}"))
             .track_focus(&self.focus)
             .tab_stop(true)
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_expanded(cx)));
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_expanded(cx)))
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap(px(SPACE_2))
+                    .text_size(px(TYPE_DENSE_SIZE))
+                    .text_color(theme.muted_foreground)
+                    .child(chevron.icon(10.0))
+                    .child(label),
+            );
         v_flex()
             .w_full()
             .min_w_0()
+            .items_start()
             .gap(px(SPACE_1))
             .child(header)
             .children(self.expanded.then(|| self.render_body(&theme)))

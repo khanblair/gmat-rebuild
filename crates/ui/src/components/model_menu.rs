@@ -1,37 +1,46 @@
-//! Model button for the agent composer. It shows the selected provider's model, or "Choose
-//! model". Its menu lists only the providers it was given (those with a key), then "Provider
-//! settings". Keys work as they do in `ModeMenu`.
+//! Model button for the agent chat box. It shows the selected provider's model, or "Choose
+//! model". Its menu lists every provider with its saved model, marks the ones with no key, and
+//! ends with "Provider settings". A provider with no key is never picked: it opens Provider
+//! settings instead. Keys work as they do in `ModeMenu`.
 
 use std::rc::Rc;
 
 use gpui_kit::{
-    Anchor, App, Context, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _, Styled,
-    TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
+    Anchor, App, Context, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, Render, Role, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    Window,
     base::actions::Cancel,
     component::{
-        ActiveTheme as _, Icon, Selectable as _, Sizable as _, Theme, button::Button, h_flex,
-        popover::Popover, v_flex,
+        ActiveTheme as _, Selectable as _, Theme, button::Button, popover::Popover, v_flex,
     },
     div, px,
 };
 
 use crate::{
-    components::{ProviderKind, agent_panel_rows::CloseCallback},
-    tokens::{
-        ICON_SMALL, RADIUS_CONTROL, RADIUS_OVERLAY, SPACE_1, SPACE_2, TYPE_DENSE_SIZE,
-        TYPE_LABEL_SIZE,
+    components::{
+        ProviderKind,
+        agent_panel_rows::CloseCallback,
+        menu_parts::{check_mark, chip, menu_box, menu_row},
     },
+    tokens::{SPACE_1, SPACE_2, SPACE_3, TYPE_BODY_SIZE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE},
 };
 
-const MENU_WIDTH_PX: f32 = 280.0;
+const MENU_WIDTH_PX: f32 = 270.0;
 
 /// Trigger text when no model is chosen.
 pub(crate) const CHOOSE_MODEL_LABEL: &str = "Choose model";
 
 /// Called with the provider the user picked.
 pub(crate) type ProviderCallback = Rc<dyn Fn(ProviderKind, &mut Window, &mut App)>;
+
+/// One provider as the model menu lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelOffer {
+    pub provider: ProviderKind,
+    /// The model saved for the provider. Empty when none is saved.
+    pub model: String,
+    pub has_key: bool,
+}
 
 /// One row of the model menu: a provider, or the "Provider settings" row at the foot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,13 +67,11 @@ pub(crate) fn trigger_label(selected: Option<ProviderKind>, model: Option<&str>)
 
 /// Inputs for [`ModelMenu`]. Every callback is optional: `None` does nothing.
 pub(crate) struct ModelMenuProps {
-    /// Providers that have a key, in display order.
-    pub providers: Vec<ProviderKind>,
+    /// Every provider, in display order.
+    pub offers: Vec<ModelOffer>,
     pub selected: Option<ProviderKind>,
     /// The selected provider's model name, shown on the button.
     pub model: Option<String>,
-    /// Token-use line at the foot of the menu. `None` hides it.
-    pub token_line: Option<String>,
     pub on_select: Option<ProviderCallback>,
     pub on_provider_settings: Option<CloseCallback>,
 }
@@ -89,7 +96,7 @@ impl ModelMenu {
         }
     }
 
-    /// Replaces the providers, model and token line. Emits nothing.
+    /// Replaces the providers and the model. Emits nothing.
     pub(crate) fn set_props(&mut self, props: ModelMenuProps, cx: &mut Context<Self>) {
         self.props = props;
         self.active_index = 0;
@@ -119,7 +126,12 @@ impl ModelMenu {
 
     /// The rows of the open menu.
     pub(crate) fn rows(&self) -> Vec<ModelRow> {
-        menu_rows(&self.props.providers)
+        let providers: Vec<ProviderKind> = self.props.offers.iter().map(|o| o.provider).collect();
+        menu_rows(&providers)
+    }
+
+    fn offer(&self, provider: ProviderKind) -> Option<&ModelOffer> {
+        self.props.offers.iter().find(|o| o.provider == provider)
     }
 
     fn open_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -146,17 +158,15 @@ impl ModelMenu {
             return;
         };
         self.close_menu(true, window, cx);
-        match row {
-            ModelRow::Provider(provider) => {
-                if let Some(on_select) = self.props.on_select.clone() {
-                    on_select(provider, window, cx);
-                }
+        // Only a provider with a key can be picked.
+        if let ModelRow::Provider(provider) = row
+            && self.offer(provider).is_some_and(|offer| offer.has_key)
+        {
+            if let Some(on_select) = self.props.on_select.clone() {
+                on_select(provider, window, cx);
             }
-            ModelRow::Settings => {
-                if let Some(on_settings) = self.props.on_provider_settings.clone() {
-                    on_settings(window, cx);
-                }
-            }
+        } else if let Some(on_settings) = self.props.on_provider_settings.clone() {
+            on_settings(window, cx);
         }
     }
 
@@ -215,148 +225,116 @@ impl ModelMenu {
         cx.stop_propagation();
     }
 
-    fn render_trigger(&self) -> Button {
+    fn render_trigger(&self, theme: &Theme) -> Button {
         let label = self.trigger_text();
-        Button::new("model-menu-trigger")
-            .xsmall()
-            .outline()
-            .label(label.clone())
-            .dropdown_caret(true)
+        chip("model-menu-trigger", None, label.clone(), false, theme)
             .accessibility_label(format!("Model: {label}"))
             .selected(self.open)
             .track_focus(&self.trigger_focus)
             .tab_stop(true)
     }
 
-    /// The id, text, accessibility label and icon of one row.
-    fn row_content(&self, row: ModelRow) -> (String, String, String, LucideIcon) {
-        match row {
-            ModelRow::Provider(provider) => {
-                let selected = self.props.selected == Some(provider);
-                let label = provider.label().to_owned();
-                let aria = if selected {
-                    format!("{label}, selected")
-                } else {
-                    label.clone()
-                };
-                let icon = if selected {
-                    LucideIcon::CircleCheck
-                } else {
-                    LucideIcon::Cpu
-                };
-                (
-                    format!("model-menu-option-{}", provider.id_slug()),
-                    label,
-                    aria,
-                    icon,
-                )
-            }
-            ModelRow::Settings => (
-                "model-menu-settings".to_owned(),
-                "Provider settings".to_owned(),
-                "Provider settings".to_owned(),
-                LucideIcon::Settings,
-            ),
-        }
-    }
-
-    fn render_row(
+    /// One provider: its model, its name, and "No key" when it has none.
+    fn render_provider(
         &self,
         ix: usize,
-        row: ModelRow,
+        provider: ProviderKind,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let is_active = ix == self.active_index;
-        let (id, text, aria, icon) = self.row_content(row);
-        let bg = if is_active {
-            theme.list_active
-        } else {
-            theme.popover
+        let selected = self.props.selected == Some(provider);
+        let offer = self.offer(provider);
+        let has_key = offer.is_some_and(|offer| offer.has_key);
+        let model = offer.map(|offer| offer.model.trim().to_owned());
+        let model = model.filter(|model| !model.is_empty());
+        let mut aria = match &model {
+            Some(model) => format!("{}, {model}", provider.label()),
+            None => provider.label().to_owned(),
         };
-        let border_color = if is_active { theme.ring } else { bg };
-        let icon_color = match row {
-            ModelRow::Provider(provider) if self.props.selected == Some(provider) => theme.primary,
-            _ => theme.muted_foreground,
-        };
+        if selected {
+            aria.push_str(", selected");
+        }
+        if !has_key {
+            aria.push_str(", no key. Opens Provider settings.");
+        }
+        let id = ElementId::Name(format!("model-menu-option-{}", provider.id_slug()).into());
 
-        h_flex()
-            .id(ElementId::Name(id.into()))
+        menu_row(id, ix == self.active_index, theme)
             .test_support()
             .role(Role::MenuItem)
             .aria_label(aria)
-            .w_full()
-            .min_w_0()
-            .p(px(SPACE_2))
-            .items_center()
-            .gap(px(SPACE_2))
-            .rounded(px(RADIUS_CONTROL))
-            .border_2()
-            .border_color(border_color)
-            .bg(bg)
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.list_hover))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.activate(ix, window, cx);
+            .on_click(cx.listener(move |this, _, window, cx| this.activate(ix, window, cx)))
+            .child(check_mark(selected, theme))
+            .child(render_names(provider, model, theme))
+            .children((!has_key).then(|| {
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(TYPE_LABEL_SIZE))
+                    .text_color(theme.warning)
+                    .child("No key")
             }))
-            .child(
-                Icon::new(icon)
-                    .with_size(px(ICON_SMALL))
-                    .text_color(icon_color),
-            )
+    }
+
+    fn render_settings_row(
+        &self,
+        ix: usize,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let row = menu_row("model-menu-settings", ix == self.active_index, theme)
+            .test_support()
+            .role(Role::MenuItem)
+            .aria_label("Provider settings")
+            .on_click(cx.listener(move |this, _, window, cx| this.activate(ix, window, cx)))
+            .child(check_mark(false, theme))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(TYPE_DENSE_SIZE))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(TYPE_BODY_SIZE))
                     .text_color(theme.foreground)
-                    .child(text),
-            )
+                    .child("Provider settings"),
+            );
+        div()
+            .w_full()
+            .mt(px(SPACE_1))
+            .pt(px(SPACE_2))
+            .border_t_1()
+            .border_color(theme.border)
+            .child(row)
     }
 
     fn render_menu_content(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = v_flex()
-            .id("model-menu-popover")
+        let mut list = menu_box("model-menu-popover", MENU_WIDTH_PX, theme)
             .test_support()
             .role(Role::Menu)
             .aria_label("Models")
-            .w(px(MENU_WIDTH_PX))
-            .p(px(SPACE_2))
-            .gap(px(SPACE_1))
-            .rounded(px(RADIUS_OVERLAY))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .shadow_md()
             .track_focus(&self.menu_focus)
             .tab_stop(true)
-            .focus_visible(|style| style.border_2().border_color(theme.ring))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_menu(true, window, cx);
                 cx.stop_propagation();
             }))
             .on_key_down(cx.listener(Self::on_menu_key_down));
-
-        if self.props.providers.is_empty() {
+        if !self.props.offers.iter().any(|offer| offer.has_key) {
             list = list.child(
                 div()
-                    .px(px(SPACE_2))
-                    .py(px(SPACE_1))
-                    .text_size(px(TYPE_LABEL_SIZE))
+                    .px(px(SPACE_3))
+                    .py(px(SPACE_2))
+                    .text_size(px(TYPE_DENSE_SIZE))
                     .text_color(theme.muted_foreground)
                     .child("No provider has a key yet."),
             );
         }
         for (ix, row) in self.rows().into_iter().enumerate() {
-            list = list.child(self.render_row(ix, row, theme, cx));
+            list = match row {
+                ModelRow::Provider(provider) => {
+                    list.child(self.render_provider(ix, provider, theme, cx))
+                }
+                ModelRow::Settings => list.child(self.render_settings_row(ix, theme, cx)),
+            };
         }
-        list.children(
-            self.props
-                .token_line
-                .clone()
-                .map(|line| render_token_foot(line, theme)),
-        )
+        list
     }
 
     fn render_popover_body(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -365,27 +343,45 @@ impl ModelMenu {
     }
 }
 
-/// The token-use line at the foot of the menu.
-fn render_token_foot(line: String, theme: &Theme) -> impl IntoElement {
-    div()
-        .w_full()
+/// The model id over the provider's name. With no saved model, the name alone.
+fn render_names(
+    provider: ProviderKind,
+    model: Option<String>,
+    theme: &Theme,
+) -> impl IntoElement + use<> {
+    let has_model = model.is_some();
+    v_flex()
+        .flex_1()
         .min_w_0()
-        .px(px(SPACE_2))
-        .py(px(SPACE_1))
-        .border_t_1()
-        .border_color(theme.border)
-        .whitespace_normal()
-        .text_size(px(TYPE_LABEL_SIZE))
-        .text_color(theme.muted_foreground)
-        .child(line)
+        .children(model.map(|model| {
+            div()
+                .w_full()
+                .min_w_0()
+                .truncate()
+                .font_family(theme.mono_font_family.clone())
+                .text_size(px(TYPE_DENSE_SIZE))
+                .text_color(theme.foreground)
+                .child(model)
+        }))
+        .child(
+            div()
+                .text_size(px(TYPE_DENSE_SIZE))
+                .text_color(if has_model {
+                    theme.muted_foreground
+                } else {
+                    theme.foreground
+                })
+                .child(provider.label()),
+        )
 }
 
 impl Render for ModelMenu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let on_open_entity = cx.entity().clone();
         let content_entity = cx.entity().clone();
-        let trigger = self.render_trigger();
-        // The composer sits at the foot of the panel, so the menu opens upward.
+        let theme = cx.theme().clone();
+        let trigger = self.render_trigger(&theme);
+        // The chat box sits at the foot of the panel, so the menu opens upward.
         let popover = Popover::new("model-menu-host")
             .anchor(Anchor::BottomLeft)
             .appearance(false)
@@ -398,6 +394,7 @@ impl Render for ModelMenu {
             .content(move |_, _, cx| content_entity.update(cx, Self::render_popover_body));
 
         div()
+            .min_w_0()
             .on_key_down(cx.listener(Self::on_trigger_key_down))
             .child(popover)
     }

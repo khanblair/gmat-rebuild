@@ -1,27 +1,24 @@
-//! Keyboard-operable thinking effort selector, shown in the agent panel header beside the
-//! permission mode menu. It follows `ModeMenu`: same keys, same popover, same focus rules.
+//! Keyboard-operable thinking effort selector, shown in the agent chat box beside the model
+//! menu. It follows `ModeMenu`: same keys, same popover, same focus rules.
 
 use gpui_kit::{
-    Anchor, Context, ElementId, EventEmitter, FocusHandle, FontWeight, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _,
-    Styled, TestSupportExt as _, Window,
+    Anchor, Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _, Styled,
+    TestSupportExt as _, Window,
     base::actions::Cancel,
-    component::{
-        ActiveTheme as _, Icon, Selectable as _, Sizable as _, Theme, button::Button, h_flex,
-        popover::Popover, v_flex,
-    },
+    component::{ActiveTheme as _, Selectable as _, Theme, button::Button, popover::Popover},
     div, px,
 };
 
 use crate::{
-    components::thinking_effort::ThinkingEffort,
-    tokens::{
-        ICON_SMALL, RADIUS_CONTROL, RADIUS_OVERLAY, SPACE_1, SPACE_2, TYPE_DENSE_SIZE,
-        TYPE_LABEL_SIZE,
+    components::{
+        menu_parts::{check_mark, chip, menu_box, menu_row},
+        thinking_effort::ThinkingEffort,
     },
+    tokens::{SPACE_2, SPACE_3, TYPE_BODY_SIZE, TYPE_DENSE_SIZE},
 };
 
-const MENU_WIDTH_PX: f32 = 280.0;
+const MENU_WIDTH_PX: f32 = 190.0;
 
 /// Emitted when the user picks a different thinking effort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,48 +150,37 @@ impl ThinkingMenu {
     ) {
         let count = ThinkingEffort::ALL.len();
         match event.keystroke.key.as_str() {
-            "down" => {
-                self.active_index = (self.active_index + 1) % count;
-                cx.notify();
-            }
-            "up" => {
-                self.active_index = (self.active_index + count - 1) % count;
-                cx.notify();
-            }
-            "home" => {
-                self.active_index = 0;
-                cx.notify();
-            }
-            "end" => {
-                self.active_index = count - 1;
-                cx.notify();
-            }
+            "down" => self.active_index = (self.active_index + 1) % count,
+            "up" => self.active_index = (self.active_index + count - 1) % count,
+            "home" => self.active_index = 0,
+            "end" => self.active_index = count - 1,
             "enter" | "space" => {
                 let chosen = ThinkingEffort::ALL[self.active_index];
                 self.select_effort(chosen, window, cx);
             }
-            "escape" => {
-                self.close_menu(true, window, cx);
-            }
+            "escape" => self.close_menu(true, window, cx),
             _ => return,
         }
+        cx.notify();
         cx.stop_propagation();
     }
 
-    fn render_trigger(&self) -> Button {
+    fn render_trigger(&self, theme: &Theme) -> Button {
         let label = match self.note {
             Some(note) => format!("Thinking effort: {}. {note}", self.effort.label()),
             None => format!("Thinking effort: {}", self.effort.label()),
         };
-        Button::new("thinking-menu-trigger")
-            .xsmall()
-            .outline()
-            .icon(self.effort.icon())
-            .label(self.effort.label())
-            .accessibility_label(label)
-            .selected(self.open)
-            .track_focus(&self.trigger_focus)
-            .tab_stop(true)
+        chip(
+            "thinking-menu-trigger",
+            None,
+            self.effort.label().to_owned(),
+            false,
+            theme,
+        )
+        .accessibility_label(label)
+        .selected(self.open)
+        .track_focus(&self.trigger_focus)
+        .tab_stop(true)
     }
 
     fn render_option(
@@ -203,85 +189,55 @@ impl ThinkingMenu {
         is_active: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let selected = self.effort == effort;
-        let bg = if is_active {
-            theme.list_active
-        } else {
-            theme.popover
-        };
-        let border_color = if is_active { theme.ring } else { bg };
         let aria = if selected {
             format!("{}, selected. {}", effort.label(), effort.description())
         } else {
             format!("{}. {}", effort.label(), effort.description())
         };
-        h_flex()
-            .id(ElementId::Name(
-                format!("thinking-menu-option-{}", effort.id_slug()).into(),
-            ))
+        let id = ElementId::Name(format!("thinking-menu-option-{}", effort.id_slug()).into());
+        menu_row(id, is_active, theme)
             .test_support()
             .role(Role::MenuItem)
             .aria_label(aria)
-            .w_full()
-            .min_w_0()
-            .p(px(SPACE_2))
-            .items_start()
-            .gap(px(SPACE_2))
-            .rounded(px(RADIUS_CONTROL))
-            .border_2()
-            .border_color(border_color)
-            .bg(bg)
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.list_hover))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.select_effort(effort, window, cx);
             }))
-            .child(option_body(effort, selected, theme))
+            .child(check_mark(selected, theme))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(TYPE_BODY_SIZE))
+                    .text_color(theme.foreground)
+                    .child(effort.label()),
+            )
     }
 
     fn render_menu_content(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut list = v_flex()
-            .id("thinking-menu-popover")
+        let mut list = menu_box("thinking-menu-popover", MENU_WIDTH_PX, theme)
             .test_support()
             .role(Role::Menu)
             .aria_label("Thinking effort")
-            .w(px(MENU_WIDTH_PX))
-            .p(px(SPACE_2))
-            .gap(px(SPACE_1))
-            .rounded(px(RADIUS_OVERLAY))
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.popover)
-            .shadow_md()
             .track_focus(&self.menu_focus)
             .tab_stop(true)
-            .focus_visible(|style| style.border_2().border_color(theme.ring))
             .on_action(cx.listener(|this, _: &Cancel, window, cx| {
                 this.close_menu(true, window, cx);
                 cx.stop_propagation();
             }))
-            .on_key_down(cx.listener(Self::on_menu_key_down))
-            .child(
-                div()
-                    .px(px(SPACE_2))
-                    .py(px(SPACE_1))
-                    .text_size(px(TYPE_LABEL_SIZE))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.muted_foreground)
-                    .child("Thinking effort"),
-            );
+            .on_key_down(cx.listener(Self::on_menu_key_down));
         for (ix, effort) in ThinkingEffort::ALL.iter().enumerate() {
             list = list.child(self.render_option(*effort, ix == self.active_index, theme, cx));
         }
         list.children(self.note.map(|note| {
             div()
-                .px(px(SPACE_2))
-                .py(px(SPACE_1))
+                .px(px(SPACE_3))
+                .py(px(SPACE_2))
                 .w_full()
                 .min_w_0()
                 .whitespace_normal()
-                .text_size(px(TYPE_LABEL_SIZE))
+                .text_size(px(TYPE_DENSE_SIZE))
                 .text_color(theme.muted_foreground)
                 .child(note)
         }))
@@ -305,9 +261,11 @@ impl Render for ThinkingMenu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let on_open_entity = cx.entity().clone();
         let content_entity = cx.entity().clone();
-        let trigger = self.render_trigger();
+        let theme = cx.theme().clone();
+        let trigger = self.render_trigger(&theme);
+        // The chat box sits at the foot of the panel, so the menu opens upward.
         let popover = Popover::new("thinking-menu-host")
-            .anchor(Anchor::TopRight)
+            .anchor(Anchor::BottomRight)
             .appearance(false)
             .track_focus(&self.menu_focus)
             .open(self.open)
@@ -320,49 +278,4 @@ impl Render for ThinkingMenu {
             .on_key_down(cx.listener(Self::on_trigger_key_down))
             .child(popover)
     }
-}
-
-/// The icon and the label and description of one effort option.
-fn option_body(effort: ThinkingEffort, selected: bool, theme: &Theme) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .items_start()
-        .gap(px(SPACE_2))
-        .child(
-            div().pt(px(2.0)).flex_shrink_0().child(
-                Icon::new(if selected {
-                    gpui_kit::assets::IconName::CircleCheck
-                } else {
-                    effort.icon()
-                })
-                .with_size(px(ICON_SMALL))
-                .text_color(if selected {
-                    theme.primary
-                } else {
-                    theme.muted_foreground
-                }),
-            ),
-        )
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(SPACE_1))
-                .child(
-                    div()
-                        .text_size(px(TYPE_DENSE_SIZE))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(theme.foreground)
-                        .child(effort.label()),
-                )
-                .child(
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .text_size(px(TYPE_LABEL_SIZE))
-                        .text_color(theme.muted_foreground)
-                        .child(effort.description()),
-                ),
-        )
 }

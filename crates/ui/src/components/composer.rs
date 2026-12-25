@@ -3,10 +3,10 @@
 //! the agent runs.
 
 use gpui_kit::{
-    AnyElement, App, Entity, FocusHandle, IntoElement, ParentElement, Styled,
-    assets::IconName as LucideIcon,
+    AnyElement, App, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement, Styled,
+    TestSupportExt as _,
     component::{
-        Disableable as _, Sizable as _, Theme,
+        Disableable as _, Theme,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{Textarea, TextareaState},
@@ -17,8 +17,18 @@ use gpui_kit::{
 
 use crate::{
     components::agent_panel_rows::CloseCallback,
-    tokens::{CONTROL_HEIGHT, RADIUS_COMPOSER, SPACE_2, SPACE_3, TYPE_DENSE_SIZE},
+    icons::Glyph,
+    tokens::{
+        RADIUS_COMPOSER, SPACE_1, SPACE_2, SPACE_3, SPACE_4, TYPE_BODY_SIZE, TYPE_LABEL_SIZE,
+    },
 };
+
+/// The text field's own inner padding. The box already pads the text, so the field moves back.
+const FIELD_INSET: f32 = 10.0;
+/// Width and height of the round Send and Stop button.
+const SEND_SIZE: f32 = 32.0;
+const SEND_ICON: f32 = 16.0;
+const STOP_ICON: f32 = 12.0;
 
 /// Element id of the text field. The agent panel uses the same id today.
 pub const COMPOSER_INPUT_ID: &str = "agent-input";
@@ -89,10 +99,12 @@ pub(crate) struct ComposerProps<'a> {
     pub stop_focus: &'a FocusHandle,
     pub on_send: CloseCallback,
     pub on_stop: CloseCallback,
+    /// The line under the box: who gets the chat, then the token count or the key hint.
+    pub foot: String,
 }
 
-/// Draws the chat box. The text field has no border of its own. Its height grows from 1 to 8
-/// lines, set where the state is created.
+/// Draws the chat box and the line under it. The text field has no border of its own. Its height
+/// grows from 2 to 8 lines, set where the state is created.
 pub(crate) fn render_composer(
     props: ComposerProps<'_>,
     theme: &Theme,
@@ -104,56 +116,83 @@ pub(crate) fn render_composer(
         .accessibility_id(COMPOSER_INPUT_ID)
         .aria_label("Message to agent")
         .appearance(false)
+        .p_0()
+        .ml(px(-FIELD_INSET))
         .w_full()
         .min_w_0()
-        .text_size(px(TYPE_DENSE_SIZE));
-    let action = render_action_button(&props, sendable);
+        .text_size(px(TYPE_BODY_SIZE));
+    let action = render_action_button(&props, theme, sendable);
+
+    let chips = h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .gap(px(SPACE_2))
+        .child(div().flex_shrink_0().child(props.mode))
+        .child(div().min_w_0().child(props.model))
+        .child(div().flex_shrink_0().child(props.effort))
+        .child(div().flex_1())
+        .child(div().flex_shrink_0().child(action));
+    let composer_box = v_flex()
+        .w_full()
+        .min_w_0()
+        .gap(px(SPACE_2))
+        .py(px(SPACE_3))
+        .pr(px(SPACE_3))
+        .pl(px(SPACE_4))
+        .rounded(px(RADIUS_COMPOSER))
+        .border_1()
+        .border_color(theme.input)
+        .bg(theme.background)
+        .child(textarea)
+        .child(chips);
 
     v_flex()
         .w_full()
         .min_w_0()
         .flex_shrink_0()
-        .gap(px(SPACE_2))
-        .p(px(SPACE_3))
-        .rounded(px(RADIUS_COMPOSER))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.background)
-        .child(textarea)
-        .child(
-            h_flex()
-                .w_full()
-                .min_w_0()
-                .items_center()
-                .gap(px(SPACE_2))
-                .child(props.mode)
-                .child(props.model)
-                .child(props.effort)
-                .child(div().flex_1())
-                .child(action),
-        )
+        .px(px(SPACE_4))
+        .pt(px(SPACE_3))
+        .pb(px(SPACE_4))
+        .child(composer_box)
+        .child(render_foot(props.foot, theme))
+}
+
+/// Draws the line under the chat box.
+fn render_foot(foot: String, theme: &Theme) -> impl IntoElement + use<> {
+    div()
+        .id("agent-composer-foot")
+        .test_support()
+        .w_full()
+        .min_w_0()
+        .px(px(SPACE_2))
+        .pt(px(SPACE_2 + SPACE_1))
+        .whitespace_normal()
+        .text_size(px(TYPE_LABEL_SIZE))
+        .text_color(theme.muted_foreground)
+        .child(foot)
 }
 
 /// Builds the round Send or Stop button. Send is disabled, and not a Tab stop, when the text
 /// cannot be sent.
-fn render_action_button(props: &ComposerProps<'_>, sendable: bool) -> AnyElement {
+fn render_action_button(props: &ComposerProps<'_>, theme: &Theme, sendable: bool) -> AnyElement {
     let kind = ActionButton::for_turn(props.is_running);
-    let icon = match kind {
-        ActionButton::Send => LucideIcon::ArrowUp,
-        ActionButton::Stop => LucideIcon::Square,
+    let glyph = match kind {
+        ActionButton::Send => Glyph::ArrowUp.icon(SEND_ICON),
+        ActionButton::Stop => Glyph::StopFill.icon(STOP_ICON),
     };
     let base = Button::new(kind.id())
-        .small()
-        .icon(icon)
         .accessibility_label(kind.accessibility_label())
-        .w(px(CONTROL_HEIGHT))
-        .h(px(CONTROL_HEIGHT))
-        .rounded(px(RADIUS_COMPOSER));
+        .w(px(SEND_SIZE))
+        .h(px(SEND_SIZE))
+        .rounded(px(SEND_SIZE / 2.0));
 
     match kind {
         ActionButton::Stop => {
             let on_stop = props.on_stop.clone();
-            base.outline()
+            base.ghost()
+                .bg(theme.foreground)
+                .child(glyph.text_color(theme.background))
                 .track_focus(props.stop_focus)
                 .tab_stop(true)
                 .on_click(move |_, window, cx| on_stop(window, cx))
@@ -163,6 +202,7 @@ fn render_action_button(props: &ComposerProps<'_>, sendable: bool) -> AnyElement
             let on_send = props.on_send.clone();
             let button = base
                 .primary()
+                .child(glyph.text_color(theme.primary_foreground))
                 .disabled(!sendable)
                 .on_click(move |_, window, cx| on_send(window, cx));
             if sendable {

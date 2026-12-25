@@ -38,9 +38,10 @@ fn items() -> Vec<ConversationItem> {
     ]
 }
 
+/// The window is tall enough for every row at once: the list draws only the rows in view.
 fn assert_rows_inside(cx: &mut TestAppContext, width: f32) {
     let (panel, visual) = open_in_root(cx, AgentPanel::new);
-    visual.simulate_resize(size(px(width), px(640.0)));
+    visual.simulate_resize(size(px(width), px(1000.0)));
     settle(visual);
 
     let state = AgentConversationState {
