@@ -125,6 +125,8 @@ pub enum AddPlace {
 pub enum MissionTreeEvent {
     /// A command was selected by the keyboard or the mouse.
     Select { path: Vec<usize> },
+    /// The row was clicked, or Space was pressed on it: the user asks to see the command.
+    Activate { path: Vec<usize> },
     /// A new command of `type_name` goes at the end of the sequence.
     Append { type_name: String },
     /// A new command of `type_name` goes before the command at `path`.
@@ -244,6 +246,47 @@ fn push_rows(
         }
         path.pop();
     }
+}
+
+/// The `End` line that closes a block, drawn under the last row of that block. It is not a
+/// command of its own: nothing selects, moves or deletes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockEnd {
+    /// The depth of the block it closes.
+    pub depth: usize,
+    /// GMAT's word, such as `EndTarget`.
+    pub name: String,
+}
+
+/// The blocks whose last visible row is `rows[index]`, the innermost first. A collapsed block
+/// closes nothing, and its `End` line is hidden with its commands.
+pub fn blocks_ending_at(
+    commands: &[MissionCommand],
+    rows: &[MissionRow],
+    index: usize,
+) -> Vec<BlockEnd> {
+    let Some(row) = rows.get(index) else {
+        return Vec::new();
+    };
+    let next = rows.get(index + 1).map(|next| next.path.as_slice());
+    let own = if row.expanded {
+        row.path.len()
+    } else {
+        row.path.len() - 1
+    };
+    (1..=own)
+        .rev()
+        .map(|length| &row.path[..length])
+        .take_while(|block| !next.is_some_and(|next| next.starts_with(block)))
+        .filter_map(|block| {
+            let command = command_at(commands, block)?;
+            let kind = command.type_name.as_str();
+            Some(BlockEnd {
+                depth: block.len() - 1,
+                name: format!("End{}", kind.strip_prefix("Begin").unwrap_or(kind)),
+            })
+        })
+        .collect()
 }
 
 /// The command types the add menu offers for a place. `common` is offered everywhere. A place

@@ -1,16 +1,23 @@
 //! Pure row helpers for `ResourceTree`: labels, icons and the content of group and resource rows.
 
 use gpui_kit::{
-    IntoElement, ParentElement, Styled,
+    App, IntoElement, ParentElement, Styled,
     assets::IconName as LucideIcon,
-    component::{Icon, Sizable as _, Theme, h_flex},
-    div, px, relative,
+    component::{ActiveTheme as _, h_flex},
+    div, px,
 };
 
 use crate::{
-    components::resource_tree_model::{ResourceGroup, ResourceItem, ResourceRow},
-    tokens::{ICON_SMALL, SPACE_1, TYPE_DENSE_SIZE},
+    components::{
+        outline_row::{RowParts, outline_row_content},
+        resource_tree_model::{ResourceGroup, ResourceItem, ResourceRow},
+    },
+    icons::Glyph,
 };
+
+/// Space left of a group heading, and of a resource under it.
+const GROUP_PAD: f32 = 6.0;
+const ITEM_PAD: f32 = 34.0;
 
 /// The fixed Lucide icon for each group, as recorded in `docs/ui-registry.md`.
 pub(super) fn group_icon(group: ResourceGroup) -> LucideIcon {
@@ -29,6 +36,23 @@ pub(super) fn group_icon(group: ResourceGroup) -> LucideIcon {
         ResourceGroup::CoordinateSystems => LucideIcon::Axis3d,
         ResourceGroup::EventLocators => LucideIcon::Crosshair,
         ResourceGroup::Functions => LucideIcon::SquareFunction,
+    }
+}
+
+/// The icon of each group, in the sidebar and on its resources' tabs.
+pub fn resource_group_glyph(group: ResourceGroup) -> Glyph {
+    match group {
+        ResourceGroup::Spacecraft | ResourceGroup::Formations => Glyph::Sat,
+        ResourceGroup::GroundStation | ResourceGroup::CoordinateSystems => Glyph::Map,
+        ResourceGroup::Hardware => Glyph::Hw,
+        ResourceGroup::Burns => Glyph::Flame,
+        ResourceGroup::Propagators => Glyph::Orbit,
+        ResourceGroup::SolarSystem => Glyph::Sun,
+        ResourceGroup::Solvers | ResourceGroup::Variables => Glyph::Calc,
+        ResourceGroup::Output => Glyph::Chart,
+        ResourceGroup::Interfaces => Glyph::Bolt,
+        ResourceGroup::EventLocators => Glyph::Eye,
+        ResourceGroup::Functions => Glyph::List,
     }
 }
 
@@ -58,66 +82,39 @@ pub(super) fn group_row_content(
     group: ResourceGroup,
     count: usize,
     expanded: bool,
-    theme: &Theme,
+    query: &str,
+    cx: &App,
 ) -> impl IntoElement + use<> {
-    let disclosure = if expanded {
-        LucideIcon::ChevronDown
-    } else {
-        LucideIcon::ChevronRight
-    };
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .gap(px(SPACE_1))
-        .text_size(px(TYPE_DENSE_SIZE))
-        .text_color(theme.foreground)
-        .child(
-            Icon::new(disclosure)
-                .with_size(px(ICON_SMALL))
-                .text_color(theme.foreground),
-        )
-        .child(
-            Icon::new(group_icon(group))
-                .with_size(px(ICON_SMALL))
-                .text_color(theme.foreground),
-        )
-        .child(div().flex_1().min_w_0().truncate().child(group.title()))
-        .child(div().child(count.to_string()))
+    let mut parts = RowParts::new(GROUP_PAD, group.title());
+    parts.chevron = Some(expanded);
+    parts.glyph = Some((resource_group_glyph(group), None));
+    parts.meta = Some(count.to_string().into());
+    parts.query = query.to_owned();
+    outline_row_content(parts, cx)
 }
 
-/// Content of a resource row: its name at the left, its type at the right in the muted colour,
-/// and the error icon and word after the type when it has one. The type takes at most half the
-/// row, so the name keeps at least that much.
-pub(super) fn item_row_content(item: &ResourceItem, theme: &Theme) -> impl IntoElement + use<> {
-    let row = h_flex()
-        .w_full()
-        .min_w_0()
-        .gap(px(SPACE_1))
-        .pl(px(ICON_SMALL + SPACE_1 * 2.0))
-        .text_size(px(TYPE_DENSE_SIZE))
-        .text_color(theme.foreground)
-        .child(div().flex_1().min_w_0().truncate().child(item.name.clone()))
-        .child(
-            div()
-                .flex_none()
-                .max_w(relative(0.5))
-                .min_w_0()
-                .truncate()
-                .text_color(theme.muted_foreground)
-                .child(item.type_name.clone()),
-        );
-    match item.error {
-        Some(_) => row.child(
+/// Content of a resource row: its icon and name at the left, its type at the right in the muted
+/// colour, and the error icon and word after the type when it has one.
+pub(super) fn item_row_content(
+    item: &ResourceItem,
+    query: &str,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let danger = cx.theme().danger;
+    let mut parts = RowParts::new(ITEM_PAD, item.name.clone());
+    parts.glyph = Some((resource_group_glyph(item.group), None));
+    parts.meta = Some(item.type_name.clone().into());
+    parts.query = query.to_owned();
+    if item.error.is_some() {
+        parts.color = Some(danger);
+        parts.trailing = Some(
             h_flex()
-                .flex_none()
-                .gap(px(SPACE_1))
-                .child(
-                    Icon::new(LucideIcon::CircleX)
-                        .with_size(px(ICON_SMALL))
-                        .text_color(theme.foreground),
-                )
-                .child("Error"),
-        ),
-        None => row,
+                .gap(px(4.0))
+                .text_color(danger)
+                .child(Glyph::Err.icon(12.0))
+                .child(div().text_size(px(11.0)).child("Error"))
+                .into_any_element(),
+        );
     }
+    outline_row_content(parts, cx)
 }

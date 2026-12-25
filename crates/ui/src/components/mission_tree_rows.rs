@@ -1,25 +1,64 @@
 //! Pure row helpers for `MissionTree`: labels and the content of one command row. A command's
-//! state is shown by an icon and a word, never by colour alone.
+//! state is shown by a word, never by colour alone.
+
+use std::rc::Rc;
 
 use gpui_kit::{
-    AnyElement, IntoElement, ParentElement, Styled,
-    assets::IconName as LucideIcon,
-    component::{Icon, Sizable as _, Theme, h_flex},
-    div, px, relative,
+    App, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, SharedString,
+    Size, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    component::ActiveTheme as _, div, px, size,
 };
 
 use crate::{
-    components::mission_tree_model::{MissionCommand, MissionRow},
-    tokens::{ICON_SMALL, SPACE_1, SPACE_3, TYPE_DENSE_SIZE},
+    components::{
+        mission_tree::MissionTree,
+        mission_tree_model::{BlockEnd, MissionCommand, MissionRow, blocks_ending_at},
+        outline_row::{RowParts, outline_row_content},
+    },
+    icons::Glyph,
+    kit::row_height,
 };
+
+/// Space left of a top-level command, and the step for each level inside a block.
+const PAD: f32 = 10.0;
+const STEP: f32 = 16.0;
+
+/// GMAT's quoted label of a command, such as `Propagate 'Coast' Prop(Sat);`, if it has one.
+fn quoted_label(script: &str) -> Option<&str> {
+    let text = script.trim_start();
+    let word_end = text.find(char::is_whitespace)?;
+    let rest = text[word_end..].trim_start().strip_prefix('\'')?;
+    let label = &rest[..rest.find('\'')?];
+    (!label.trim().is_empty()).then_some(label)
+}
+
+/// The words a command goes by: GMAT's label, or else its object name. Empty when it has
+/// neither.
+fn command_name(command: &MissionCommand) -> &str {
+    match quoted_label(&command.script_text) {
+        Some(label) => label,
+        None if command.name == command.type_name => "",
+        None => &command.name,
+    }
+}
 
 /// The text shown for a command: its name and type, or only the type when it has no name.
 fn display_text(command: &MissionCommand) -> String {
-    if command.name.is_empty() {
+    let name = command_name(command);
+    if name.is_empty() {
         command.type_name.clone()
     } else {
-        format!("{} ({})", command.name, command.type_name)
+        format!("{name} ({})", command.type_name)
     }
+}
+
+/// The words the mission tree shows for a command: GMAT's quoted label, or else its object name,
+/// or else its type.
+pub fn command_label(type_name: &str, name: Option<&str>, script: &str) -> String {
+    quoted_label(script)
+        .or(name.filter(|name| !name.is_empty() && *name != type_name))
+        .unwrap_or(type_name)
+        .to_owned()
 }
 
 /// The accessible name of a row, with the state in words.
@@ -41,76 +80,116 @@ pub(super) fn row_label(command: &MissionCommand, row: &MissionRow) -> String {
     parts.join(", ")
 }
 
-/// Content of a command row: disclosure arrow for a branch, the text, and the running or error
-/// icon with its word.
-pub(super) fn row_content(command: &MissionCommand, row: &MissionRow, theme: &Theme) -> AnyElement {
-    let indent = px(SPACE_3 * row.depth as f32);
-    let mut line = h_flex()
-        .w_full()
-        .min_w_0()
-        .gap(px(SPACE_1))
-        .pl(indent)
-        .text_size(px(TYPE_DENSE_SIZE))
-        .text_color(theme.foreground);
-    if row.branch {
-        let disclosure = if row.expanded {
-            LucideIcon::ChevronDown
-        } else {
-            LucideIcon::ChevronRight
-        };
-        line = line.child(
-            Icon::new(disclosure)
-                .with_size(px(ICON_SMALL))
-                .text_color(theme.foreground),
-        );
+/// The sidebar icon of a command type.
+fn command_glyph(type_name: &str) -> Glyph {
+    match type_name {
+        "Target" | "Optimize" => Glyph::Target,
+        "Vary" => Glyph::Vary,
+        "Maneuver" | "BeginFiniteBurn" | "EndFiniteBurn" => Glyph::Flame,
+        "Achieve" | "Minimize" | "NonlinearConstraint" => Glyph::Flag,
+        "EndTarget" | "EndOptimize" | "EndIf" | "EndWhile" | "EndFor" => Glyph::End,
+        "Report" => Glyph::File,
+        "If" | "For" | "While" => Glyph::List,
+        _ => Glyph::Prop,
     }
-    line = line.child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .truncate()
-            .child(if command.name.is_empty() {
-                command.type_name.clone()
-            } else {
-                command.name.clone()
-            }),
-    );
-    if !command.name.is_empty() {
-        line = line.child(
-            div()
-                .flex_none()
-                .max_w(relative(0.5))
-                .min_w_0()
-                .truncate()
-                .text_color(theme.muted_foreground)
-                .child(command.type_name.clone()),
-        );
-    }
-    if command.running {
-        line = line.child(status_word(LucideIcon::Activity, "Running", theme));
-    }
-    if command.error.is_some() {
-        line = line.child(status_word(LucideIcon::CircleX, "Error", theme));
-    }
-    line.into_any_element()
 }
 
-/// An icon with its word, shown at the end of a row.
-fn status_word(icon: LucideIcon, word: &'static str, theme: &Theme) -> impl IntoElement + use<> {
-    h_flex()
+impl MissionTree {
+    /// The `End` lines under row `ix`. A search or a filter lists only its matches.
+    pub(super) fn ends_under(&self, ix: usize) -> Vec<BlockEnd> {
+        if !self.query.trim().is_empty() || self.filter.is_some() {
+            return Vec::new();
+        }
+        blocks_ending_at(&self.commands, &self.rows, ix)
+    }
+
+    /// The whole height of the list and the size of each item, with rows `row` high. A row's
+    /// item also holds the `End` lines under it.
+    pub(super) fn item_sizes(&self, row: f32) -> (f32, Rc<Vec<Size<Pixels>>>) {
+        let heights: Vec<f32> = (0..self.rows.len())
+            .map(|ix| (1 + self.ends_under(ix).len()) as f32 * row)
+            .collect();
+        let full = heights.iter().sum();
+        let sizes = heights.into_iter().map(|height| size(px(0.0), px(height)));
+        (full, Rc::new(sizes.collect()))
+    }
+}
+
+/// How a command row is drawn besides its command: the search text to mark, and the hover group
+/// that shows the chevron of an open block, or `None` when the chevron always shows.
+pub(super) struct RowLook<'a> {
+    pub(super) query: &'a str,
+    pub(super) hover_group: Option<SharedString>,
+}
+
+/// The `End` line of a block, at the block's indent. It takes no pointer and no keyboard.
+pub(super) fn end_row(index: usize, end: &BlockEnd, cx: &App) -> impl IntoElement + use<> {
+    let mut parts = RowParts::new(PAD + STEP * end.depth as f32, end.name.clone());
+    parts.glyph = Some((Glyph::End, None));
+    parts.meta = Some(end.name.clone().into());
+    div()
+        .id(format!("mission-end-{index}-{}", end.depth))
+        .test_support()
+        .role(Role::TreeItem)
+        .aria_label(format!("{}, closes the block", end.name))
+        .w_full()
+        .h(px(row_height(cx)))
         .flex_none()
-        .gap(px(SPACE_1))
-        .child(
-            Icon::new(icon)
-                .with_size(px(ICON_SMALL))
-                .text_color(theme.foreground),
-        )
-        .child(word)
+        .flex()
+        .items_center()
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .child(outline_row_content(parts, cx))
+}
+
+/// The hover group that hides a row's chevron until the pointer is on it. A closed block has
+/// none, so its chevron stays and it does not read as a command with nothing inside.
+fn chevron_group(row: &MissionRow, group: Option<SharedString>) -> Option<SharedString> {
+    group.filter(|_| row.expanded)
+}
+
+/// Content of a command row: disclosure arrow for a branch, its icon and name, and the type or
+/// the running or error word at the right.
+pub(super) fn row_content(
+    command: &MissionCommand,
+    row: &MissionRow,
+    look: RowLook<'_>,
+    cx: &App,
+) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let name = command_name(command);
+    let label = if name.is_empty() {
+        command.type_name.clone()
+    } else {
+        name.to_owned()
+    };
+    let mut parts = RowParts::new(PAD + STEP * row.depth as f32, label);
+    parts.chevron = row.branch.then_some(row.expanded);
+    parts.gutter_chevron = true;
+    parts.chevron_on_hover = chevron_group(row, look.hover_group);
+    parts.query = look.query.to_owned();
+    let color = if command.error.is_some() {
+        Some(theme.danger)
+    } else if command.running {
+        Some(theme.primary)
+    } else {
+        None
+    };
+    parts.glyph = Some((command_glyph(&command.type_name), color));
+    parts.color = color;
+    parts.meta = Some(if command.error.is_some() {
+        "Error".into()
+    } else if command.running {
+        "running".into()
+    } else {
+        command.type_name.clone().into()
+    });
+    outline_row_content(parts, cx)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::row_label;
+    use super::{chevron_group, row_label};
     use crate::components::mission_tree_model::{MissionCommand, MissionRow};
 
     fn plain_row() -> MissionRow {
@@ -120,6 +199,20 @@ mod tests {
             branch: false,
             expanded: false,
         }
+    }
+
+    #[test]
+    fn a_closed_block_keeps_its_chevron() {
+        let closed = MissionRow {
+            branch: true,
+            ..plain_row()
+        };
+        let open = MissionRow {
+            expanded: true,
+            ..closed.clone()
+        };
+        assert_eq!(chevron_group(&closed, Some("row".into())), None);
+        assert_eq!(chevron_group(&open, Some("row".into())), Some("row".into()));
     }
 
     #[test]
@@ -147,5 +240,18 @@ mod tests {
             ..open
         };
         assert_eq!(row_label(&command, &shut), "Target, branch, collapsed");
+    }
+
+    #[test]
+    fn a_quoted_gmat_label_names_the_command() {
+        let command = MissionCommand::new("Propagate", "Prop", "Physics")
+            .with_script("Propagate 'Coast to apoapsis' Prop(Sat) {Sat.Apoapsis};");
+        assert_eq!(
+            row_label(&command, &plain_row()),
+            "Coast to apoapsis (Propagate)"
+        );
+        let text_value = MissionCommand::new("Assignment", "Assignment", "Equation")
+            .with_script("x = 'not a label';");
+        assert_eq!(row_label(&text_value, &plain_row()), "Assignment");
     }
 }

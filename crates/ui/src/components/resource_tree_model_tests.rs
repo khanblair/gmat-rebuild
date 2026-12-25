@@ -24,6 +24,16 @@ fn groups_follow_gmat_order() {
     assert_eq!(titles.get(2), Some(&"Ground Station"));
     assert_eq!(titles.get(3), Some(&"Hardware"));
     assert_eq!(titles.last(), Some(&"Functions"));
+    let at = |title| titles.iter().position(|other| *other == title);
+    let prototype = [
+        "Spacecraft",
+        "Hardware",
+        "Propagators",
+        "Burns",
+        "Solvers",
+        "Output",
+    ];
+    assert!(prototype.map(at).is_sorted(), "{titles:?}");
     assert_eq!(
         titles.len(),
         14,
@@ -32,17 +42,9 @@ fn groups_follow_gmat_order() {
 }
 
 #[test]
-fn every_group_heading_is_listed_even_when_empty() {
+fn a_group_without_items_has_no_heading() {
     let rows = flatten_rows(&[], &BTreeSet::new(), "");
-    assert_eq!(rows.len(), 14);
-    assert!(rows.iter().all(|row| matches!(
-        row,
-        ResourceRow::Group {
-            count: 0,
-            expanded: true,
-            ..
-        }
-    )));
+    assert!(rows.is_empty(), "{rows:?}");
 }
 
 #[test]
@@ -95,7 +97,7 @@ fn collapsed_group_shows_only_its_heading() {
     );
     assert_eq!(
         rows.len(),
-        14 + 2,
+        3 + 2,
         "two resources are hidden, nothing else is"
     );
 }

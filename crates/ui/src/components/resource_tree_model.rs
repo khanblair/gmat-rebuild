@@ -13,8 +13,8 @@ pub enum ResourceGroup {
     Formations,
     GroundStation,
     Hardware,
-    Burns,
     Propagators,
+    Burns,
     SolarSystem,
     Solvers,
     Output,
@@ -26,14 +26,14 @@ pub enum ResourceGroup {
 }
 
 impl ResourceGroup {
-    /// Every group, in GMAT's order.
+    /// Every group, in the order the tree lists them.
     pub const ALL: [ResourceGroup; 14] = [
         ResourceGroup::Spacecraft,
         ResourceGroup::Formations,
         ResourceGroup::GroundStation,
         ResourceGroup::Hardware,
-        ResourceGroup::Burns,
         ResourceGroup::Propagators,
+        ResourceGroup::Burns,
         ResourceGroup::SolarSystem,
         ResourceGroup::Solvers,
         ResourceGroup::Output,
@@ -115,9 +115,10 @@ pub enum ResourceRow {
     Item { index: usize, group: ResourceGroup },
 }
 
-/// Builds the visible rows. Every group is listed, in GMAT's order, even when empty, as GMAT does.
-/// A group in `collapsed` shows only its heading. A non-empty `query` matches names and types
-/// without case, hides groups with no match, and opens every group that has a match.
+/// Builds the visible rows. Each group that holds a resource is listed, in GMAT's order. An
+/// empty group has no row; the Resources "+" still offers its types. A group in `collapsed`
+/// shows only its heading. A non-empty `query` matches names and types without case, hides
+/// groups with no match, and opens every group that has a match.
 pub fn flatten_rows(
     resources: &[ResourceItem],
     collapsed: &BTreeSet<ResourceGroup>,
@@ -134,7 +135,7 @@ pub fn flatten_rows(
             .filter(|(_, item)| !searching || item.matches(&lowered))
             .map(|(index, _)| index)
             .collect();
-        if searching && matching.is_empty() {
+        if matching.is_empty() {
             continue;
         }
         let expanded = searching || !collapsed.contains(&group);

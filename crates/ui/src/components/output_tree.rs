@@ -1,51 +1,47 @@
 //! Output tree showing mission runs (newest first), their outcomes, and files.
 
-use std::{collections::BTreeSet, ops::Range, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use gpui_kit::{
-    Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, ParentElement, Render, Role, ScrollStrategy, StatefulInteractiveElement as _,
-    Styled, TestSupportExt as _, WeakEntity, Window,
-    component::{
-        ActiveTheme as _, Theme, VirtualListScrollHandle,
-        menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem},
-        v_virtual_list,
-    },
-    div, px, size,
+    Context, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, Length,
+    ParentElement, Render, Role, ScrollStrategy, StatefulInteractiveElement as _, Styled,
+    TestSupportExt as _, Window,
+    component::{ActiveTheme as _, VirtualListScrollHandle, v_virtual_list},
+    div, px, relative, size,
 };
 
-use crate::{
-    components::{
-        output_model::{
-            OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutputFileKind,
-            flatten_output_rows, flatten_output_rows_matching, logs_key,
-        },
-        output_rows::{
-            render_empty_state, render_error_state, render_file_row_content, render_loading_state,
-            render_logs_row_content, render_run_row_content,
-        },
+use crate::components::{
+    output_model::{
+        OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutcome,
+        RunOutputFileKind, flatten_output_rows, flatten_output_rows_matching, logs_key,
     },
-    tokens::SPACE_2,
+    output_rows::{render_empty_state, render_error_state, render_loading_state},
 };
-
-struct RowVisual<'a> {
-    ix: usize,
-    selected: bool,
-    focused: bool,
-    theme: &'a Theme,
-}
 
 /// Virtualized, keyboard-navigable tree of mission runs and their outputs.
 pub struct OutputTree {
-    state: OutputTreeState,
-    expanded_runs: BTreeSet<String>,
+    pub(super) state: OutputTreeState,
+    pub(super) expanded_runs: BTreeSet<String>,
     /// The sidebar search text. Blank shows every run and file.
-    query: String,
-    rows: Vec<OutputTreeRow>,
-    selected: Option<OutputSelection>,
-    focused_index: Option<usize>,
-    focus_handle: FocusHandle,
-    scroll_handle: VirtualListScrollHandle,
+    pub(super) query: String,
+    /// The tree is as tall as its rows, inside a list the caller scrolls, and each run has a
+    /// record row.
+    pub(super) embedded: bool,
+    /// The keyboard moved, so the row it is on must be scrolled into view.
+    pub(super) reveal: bool,
+    /// Each run's solver miss by iteration.
+    pub(super) sparklines: BTreeMap<String, Vec<f64>>,
+    /// The open mission's path, as runs name it.
+    pub(super) mission: Option<String>,
+    pub(super) rows: Vec<OutputTreeRow>,
+    pub(super) selected: Option<OutputSelection>,
+    pub(super) lit: Option<Option<OutputSelection>>,
+    pub(super) focused_index: Option<usize>,
+    pub(super) focus_handle: FocusHandle,
+    pub(super) scroll_handle: VirtualListScrollHandle,
 }
 
 impl EventEmitter<OutputTreeEvent> for OutputTree {}
@@ -57,8 +53,13 @@ impl OutputTree {
             state: OutputTreeState::Empty,
             expanded_runs: BTreeSet::new(),
             query: String::new(),
+            embedded: false,
+            reveal: false,
+            sparklines: BTreeMap::new(),
+            mission: None,
             rows: Vec::new(),
             selected: None,
+            lit: None,
             focused_index: None,
             focus_handle: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
@@ -85,6 +86,56 @@ impl OutputTree {
         self.query = text.to_owned();
         self.rebuild_rows();
         cx.notify();
+    }
+
+    /// Makes the tree as tall as its rows, for a sidebar that scrolls all of its lists
+    /// together, and adds a record row to each open run.
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
+    }
+
+    /// Sets each run's solver miss by iteration, drawn as a small line on its row.
+    pub fn set_sparklines(&mut self, lines: BTreeMap<String, Vec<f64>>, cx: &mut Context<Self>) {
+        self.sparklines = lines;
+        cx.notify();
+    }
+
+    /// Sets the open mission, so that a run of another mission names it.
+    pub fn set_mission(&mut self, mission: Option<String>, cx: &mut Context<Self>) {
+        self.mission = mission;
+        cx.notify();
+    }
+
+    /// How many runs are listed.
+    pub fn run_count(&self) -> usize {
+        match &self.state {
+            OutputTreeState::Filled(runs) => runs.len(),
+            _ => 0,
+        }
+    }
+
+    /// The outcome of a listed run.
+    pub fn run_outcome(&self, run_id: &str) -> Option<RunOutcome> {
+        let OutputTreeState::Filled(runs) = &self.state else {
+            return None;
+        };
+        runs.iter()
+            .find(|run| run.id == run_id)
+            .map(|run| run.outcome)
+    }
+
+    /// The number of a listed run, counting from 1 for the oldest one.
+    pub fn run_number(&self, run_id: &str) -> Option<usize> {
+        let OutputTreeState::Filled(runs) = &self.state else {
+            return None;
+        };
+        let started = &runs.iter().find(|run| run.id == run_id)?.started_at;
+        let earlier = runs
+            .iter()
+            .filter(|run| (&run.started_at, run.id.as_str()) < (started, run_id))
+            .count();
+        Some(earlier + 1)
     }
 
     pub fn rows(&self) -> &[OutputTreeRow] {
@@ -140,6 +191,9 @@ impl OutputTree {
                 Vec::new()
             }
         };
+        if self.embedded {
+            self.add_record_rows();
+        }
         if self.rows.is_empty() {
             self.focused_index = None;
         } else if let Some(idx) = self.focused_index {
@@ -147,7 +201,28 @@ impl OutputTree {
         }
     }
 
-    fn activate_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Puts a record row first under each open run.
+    fn add_record_rows(&mut self) {
+        let mut rows = Vec::with_capacity(self.rows.len());
+        for row in self.rows.drain(..) {
+            let open = match &row {
+                OutputTreeRow::Run {
+                    run_id, expanded, ..
+                } => expanded.then(|| run_id.clone()),
+                _ => None,
+            };
+            rows.push(row);
+            rows.extend(open.map(|run_id| OutputTreeRow::Record { run_id }));
+        }
+        self.rows = rows;
+    }
+
+    pub(super) fn activate_row(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(row) = self.rows.get(index).cloned() else {
             return;
         };
@@ -160,7 +235,11 @@ impl OutputTree {
         match row {
             OutputTreeRow::Run {
                 run_id, file_count, ..
-            } if file_count > 0 => self.toggle_run(&run_id, cx),
+            } if file_count > 0 || self.embedded => self.toggle_run(&run_id, cx),
+            OutputTreeRow::Record { run_id } => {
+                cx.emit(OutputTreeEvent::OpenRecord { run_id });
+                cx.notify();
+            }
             OutputTreeRow::Logs { run_id, .. } => self.toggle_logs(&run_id, cx),
             OutputTreeRow::File {
                 run_id, file_id, ..
@@ -182,6 +261,7 @@ impl OutputTree {
         self.selected = Some(selection.clone());
         self.scroll_handle
             .scroll_to_item(clamped, ScrollStrategy::Top);
+        self.reveal = true;
         cx.emit(OutputTreeEvent::Select(selection));
         cx.notify();
     }
@@ -208,7 +288,7 @@ impl OutputTree {
                 expanded,
                 ..
             } => {
-                if *file_count == 0 {
+                if *file_count == 0 && !self.embedded {
                     return;
                 }
                 if *expanded {
@@ -226,7 +306,7 @@ impl OutputTree {
                     self.toggle_logs(run_id, cx);
                 }
             }
-            OutputTreeRow::File { .. } => {}
+            OutputTreeRow::File { .. } | OutputTreeRow::Record { .. } => {}
         }
     }
 
@@ -248,6 +328,11 @@ impl OutputTree {
                     self.move_focus(ix, cx);
                 }
             }
+            OutputTreeRow::Record { run_id } => {
+                if let Some(ix) = self.parent_index(run_id, false) {
+                    self.move_focus(ix, cx);
+                }
+            }
             OutputTreeRow::Run { .. } | OutputTreeRow::Logs { .. } => {}
         }
     }
@@ -257,7 +342,7 @@ impl OutputTree {
         self.rows.iter().position(|entry| match entry {
             OutputTreeRow::Run { run_id: id, .. } => !in_logs && id == run_id,
             OutputTreeRow::Logs { run_id: id, .. } => in_logs && id == run_id,
-            OutputTreeRow::File { .. } => false,
+            OutputTreeRow::File { .. } | OutputTreeRow::Record { .. } => false,
         })
     }
 
@@ -285,129 +370,40 @@ impl OutputTree {
         }
         cx.stop_propagation();
     }
-
-    fn render_rows(
-        &mut self,
-        range: Range<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<impl IntoElement + use<>> {
-        let tree_focused = self.focus_handle.is_focused(window);
-        let theme = cx.theme().clone();
-        let selected = self.selected.clone();
-        let focused_index = self.focused_index;
-
-        range
-            .filter_map(|ix| {
-                let row = self.rows.get(ix)?.clone();
-                let style = RowVisual {
-                    ix,
-                    selected: selected.as_ref() == Some(&row.selection()),
-                    focused: tree_focused && focused_index == Some(ix),
-                    theme: &theme,
-                };
-                Some(self.render_row(row, style, cx))
-            })
-            .collect()
-    }
-
-    fn render_row(
-        &self,
-        row: OutputTreeRow,
-        style: RowVisual<'_>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let label = row.accessibility_label();
-        let height = row.height_px();
-        let theme = style.theme;
-        let ix = style.ix;
-        let bg = if style.selected {
-            theme.list_active
-        } else {
-            theme.sidebar
-        };
-        let border_color = if style.focused {
-            theme.ring
-        } else {
-            theme.sidebar
-        };
-        let content = match row {
-            OutputTreeRow::Run { .. } => render_run_row_content(&row, theme).into_any_element(),
-            OutputTreeRow::Logs {
-                count, expanded, ..
-            } => render_logs_row_content(count, expanded, theme).into_any_element(),
-            OutputTreeRow::File { name, kind, .. } => {
-                render_file_row_content(name, kind, theme).into_any_element()
-            }
-        };
-
-        let row = div()
-            .id(ElementId::Name(format!("output-row-{ix}").into()))
-            .test_support()
-            .role(Role::TreeItem)
-            .aria_label(label)
-            .w_full()
-            .h(px(height))
-            .px(px(SPACE_2))
-            .flex()
-            .items_center()
-            .bg(bg)
-            .border_2()
-            .border_color(border_color)
-            .hover(|style| style.bg(theme.list_hover))
-            .cursor_pointer()
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.activate_row(ix, window, cx);
-            }))
-            .child(content);
-        let weak = cx.entity().downgrade();
-        let select = weak.clone();
-        row.on_mouse_down(MouseButton::Right, move |_, window, cx| {
-            let _ = select.update(cx, |tree, cx| tree.select_for_menu(ix, window, cx));
-        })
-        .context_menu(move |menu, _, _| open_menu(menu, &weak, ix))
-    }
-
-    /// A right click selects the row and gives the tree focus. It does not open the row.
-    fn select_for_menu(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_handle.focus(window, cx);
-        self.focused_index = Some(index);
-        if let Some(row) = self.rows.get(index) {
-            let selection = row.selection();
-            self.selected = Some(selection.clone());
-            cx.emit(OutputTreeEvent::Select(selection));
-        }
-        cx.notify();
-    }
-}
-
-/// The row menu: one entry, Open, which does what a click on the row does.
-fn open_menu(menu: PopupMenu, weak: &WeakEntity<OutputTree>, ix: usize) -> PopupMenu {
-    let weak = weak.clone();
-    menu.item(PopupMenuItem::new("Open").on_click(move |_, window, cx| {
-        let _ = weak.update(cx, |tree, cx| tree.activate_row(ix, window, cx));
-    }))
 }
 
 impl Render for OutputTree {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
+        let ring = cx.theme().ring;
         match &self.state {
             OutputTreeState::Empty => render_empty_state(cx).into_any_element(),
-            OutputTreeState::Loading => render_loading_state(&theme).into_any_element(),
+            OutputTreeState::Loading => render_loading_state(cx).into_any_element(),
             OutputTreeState::Error(message) => {
-                render_error_state(message.clone(), &theme).into_any_element()
+                render_error_state(message.clone(), cx).into_any_element()
+            }
+            OutputTreeState::Filled(runs)
+                if self.embedded && self.rows.is_empty() && !runs.is_empty() =>
+            {
+                div().into_any_element()
             }
             OutputTreeState::Filled(_) if self.rows.is_empty() => {
                 render_empty_state(cx).into_any_element()
             }
             OutputTreeState::Filled(_) => {
+                let heights: Vec<f32> = self.rows.iter().map(|row| self.row_px(row, cx)).collect();
+                let full: f32 = heights.iter().sum();
                 let item_sizes = Rc::new(
-                    self.rows
-                        .iter()
-                        .map(|row| size(px(0.0), px(row.height_px())))
+                    heights
+                        .into_iter()
+                        .map(|height| size(px(0.0), px(height)))
                         .collect::<Vec<_>>(),
                 );
+                // Inside the outline the tree is as tall as its rows. Alone it fills.
+                let height: Length = if self.embedded {
+                    px(full).into()
+                } else {
+                    relative(1.0).into()
+                };
                 let entity = cx.entity().clone();
                 let focus_handle = self.focus_handle.clone();
                 let scroll_handle = self.scroll_handle.clone();
@@ -417,13 +413,14 @@ impl Render for OutputTree {
                     .test_support()
                     .role(Role::Tree)
                     .aria_label("Output runs")
-                    .size_full()
+                    .w_full()
+                    .h(height)
                     .min_h_0()
                     .min_w_0()
                     .overflow_hidden()
                     .track_focus(&focus_handle)
                     .tab_stop(true)
-                    .focus_visible(|style| style.border_2().border_color(theme.ring))
+                    .focus_visible(move |style| style.border_2().border_color(ring))
                     .on_key_down(cx.listener(Self::on_key_down))
                     .child(
                         v_virtual_list(entity, "output-tree-list", item_sizes, Self::render_rows)

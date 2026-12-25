@@ -3,36 +3,30 @@
 //! The tree only asks its caller (through `ResourceTreeEvent`); the caller changes the script and
 //! then sets new data. Rows and name rules live in `resource_tree_model.rs`.
 
-use std::{
-    collections::{BTreeSet, HashMap},
-    ops::Range,
-    rc::Rc,
-};
+use std::collections::{BTreeSet, HashMap};
 
 use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
-    InteractiveElement, IntoElement, ParentElement, Render, Role, ScrollStrategy,
+    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
+    InteractiveElement, IntoElement, ParentElement, Render, ScrollStrategy,
     StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Theme, VirtualListScrollHandle,
+        VirtualListScrollHandle,
         input::{Input, InputEvent, InputState},
-        v_flex, v_virtual_list,
+        v_flex,
     },
-    div, px, size,
+    div, px,
 };
 
 use crate::{
     components::{
         add_list::AddListScroll,
         panel_placeholder,
-        resource_tree_menu::with_row_menu,
         resource_tree_model::{
             NameError, ResourceGroup, ResourceItem, ResourceRow, ResourceTreeEvent, check_name,
             flatten_rows,
         },
-        resource_tree_rows::{group_row_content, item_row_content, row_label},
     },
-    tokens::{ROW_HEIGHT, SPACE_2},
+    tokens::SPACE_2,
 };
 
 /// An open rename. The input shows the name being edited.
@@ -53,7 +47,13 @@ pub struct ResourceTree {
     pub(super) query: String,
     /// False when the caller draws the search for this tree, as the sidebar does.
     pub(super) search_shown: bool,
+    /// The tree is as tall as its rows, inside a list the caller scrolls.
+    pub(super) embedded: bool,
+    /// The keyboard moved, so the row it is on must be scrolled into view.
+    pub(super) reveal: bool,
     pub(super) selected: Option<String>,
+    /// The filled row when the owner sets one; see `lit_row`.
+    pub(super) lit: Option<Option<String>>,
     pub(super) focused_index: Option<usize>,
     pub(super) adding: bool,
     pub(super) pending_delete: Option<String>,
@@ -64,7 +64,7 @@ pub struct ResourceTree {
     pub(super) handles: HashMap<String, FocusHandle>,
     pub(super) add_scroll: AddListScroll,
     pub(super) focus_handle: FocusHandle,
-    scroll_handle: VirtualListScrollHandle,
+    pub(super) scroll_handle: VirtualListScrollHandle,
     search: Entity<InputState>,
     _search_sub: Subscription,
 }
@@ -83,7 +83,10 @@ impl ResourceTree {
             rows: flatten_rows(&[], &BTreeSet::new(), ""),
             query: String::new(),
             search_shown: true,
+            embedded: false,
+            reveal: false,
             selected: None,
+            lit: None,
             focused_index: None,
             adding: false,
             pending_delete: None,
@@ -147,6 +150,13 @@ impl ResourceTree {
     /// does. The search text still filters the rows.
     pub fn without_search_box(mut self) -> Self {
         self.search_shown = false;
+        self
+    }
+
+    /// Makes the tree as tall as its rows, for a sidebar that scrolls all of its lists
+    /// together. The keyboard row is kept in view with [`crate::kit::reveal_row`].
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
         self
     }
 
@@ -253,6 +263,7 @@ impl ResourceTree {
         self.focused_index = Some(clamped);
         self.scroll_handle
             .scroll_to_item(clamped, ScrollStrategy::Top);
+        self.reveal = true;
         if let ResourceRow::Item { index, .. } = self.rows[clamped] {
             let name = self.resources[index].name.clone();
             self.select(&name, cx);
@@ -282,139 +293,6 @@ impl ResourceTree {
             .entry(key.to_owned())
             .or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone()
-    }
-
-    fn render_list(&mut self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = cx.theme().clone();
-        let item_sizes = Rc::new(
-            self.rows
-                .iter()
-                .map(|_| size(px(0.0), px(ROW_HEIGHT)))
-                .collect::<Vec<_>>(),
-        );
-        let entity = cx.entity().clone();
-        let focus_handle = self.focus_handle.clone();
-        let scroll_handle = self.scroll_handle.clone();
-        div()
-            .id("resource-tree")
-            .test_support()
-            .role(Role::Tree)
-            .aria_label("Mission resources")
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
-            .overflow_hidden()
-            .track_focus(&focus_handle)
-            .tab_stop(true)
-            .focus_visible(|style| style.border_2().border_color(theme.ring))
-            .on_key_down(cx.listener(Self::on_key_down))
-            .on_action(cx.listener(Self::edit_add))
-            .on_action(cx.listener(Self::edit_clone))
-            .on_action(cx.listener(Self::edit_rename))
-            .on_action(cx.listener(Self::edit_delete))
-            .child(
-                v_virtual_list(entity, "resource-tree-list", item_sizes, Self::render_rows)
-                    .track_scroll(&scroll_handle)
-                    .size_full(),
-            )
-            .into_any_element()
-    }
-
-    fn render_rows(
-        &mut self,
-        range: Range<usize>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<impl IntoElement + use<>> {
-        self.rendered_rows = range.len();
-        let tree_focused = self.focus_handle.is_focused(window);
-        let mut out = Vec::with_capacity(range.len());
-        for ix in range {
-            let Some(row) = self.rows.get(ix).cloned() else {
-                continue;
-            };
-            let focused = tree_focused && self.focused_index == Some(ix);
-            out.push(self.render_row(ix, &row, focused, cx));
-        }
-        out
-    }
-
-    /// The inside of a row. A resource being renamed shows its name box instead of its label.
-    fn row_content(&self, row: &ResourceRow, theme: &Theme) -> AnyElement {
-        let editing = match (row, &self.rename) {
-            (ResourceRow::Item { index, .. }, Some(edit))
-                if self.resources[*index].name == edit.original =>
-            {
-                Some(edit.input.clone())
-            }
-            _ => None,
-        };
-        match (row, editing) {
-            (_, Some(input)) => Input::new(&input)
-                .aria_label("New name for the resource")
-                .w_full()
-                .min_w_0()
-                .into_any_element(),
-            (
-                ResourceRow::Group {
-                    group,
-                    count,
-                    expanded,
-                },
-                None,
-            ) => group_row_content(*group, *count, *expanded, theme).into_any_element(),
-            (ResourceRow::Item { index, .. }, None) => {
-                item_row_content(&self.resources[*index], theme).into_any_element()
-            }
-        }
-    }
-
-    /// One row: its content, its selection and focus ring, and a click that activates it.
-    fn render_row(
-        &mut self,
-        ix: usize,
-        row: &ResourceRow,
-        focused: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
-        let is_selected = match row {
-            ResourceRow::Item { index, .. } => {
-                self.selected.as_deref() == Some(self.resources[*index].name.as_str())
-            }
-            ResourceRow::Group { .. } => false,
-        };
-        let label = row_label(row, &self.resources);
-        let content = self.row_content(row, &theme);
-        let bg = if is_selected {
-            theme.list_active
-        } else {
-            theme.sidebar
-        };
-        let border = if focused { theme.ring } else { theme.sidebar };
-        let weak = cx.entity().downgrade();
-        let row = div()
-            .id(gpui_kit::ElementId::Name(
-                format!("resource-row-{ix}").into(),
-            ))
-            .test_support()
-            .role(Role::TreeItem)
-            .aria_label(label)
-            .w_full()
-            .h(px(ROW_HEIGHT))
-            .px(px(SPACE_2))
-            .flex()
-            .items_center()
-            .bg(bg)
-            .border_2()
-            .border_color(border)
-            .hover(|style| style.bg(theme.list_hover))
-            .cursor_pointer()
-            .on_click(move |_, _, cx| {
-                let _ = weak.update(cx, |this, cx| this.activate_row(ix, cx));
-            })
-            .child(content);
-        with_row_menu(row, ix, cx)
     }
 
     /// Checks `text` as the new name and, when it passes, tells the caller. A refused name keeps
@@ -450,7 +328,9 @@ impl Render for ResourceTree {
         if std::mem::take(&mut self.refocus_tree) {
             self.focus_handle.focus(window, cx);
         }
-        let body = if self.resources.is_empty() {
+        let body = if self.embedded && self.rows.is_empty() {
+            div().into_any_element()
+        } else if self.resources.is_empty() {
             div()
                 .id("resource-tree-empty")
                 .test_support()
@@ -481,7 +361,12 @@ impl Render for ResourceTree {
         };
         let status = self.render_status(cx);
         self.add_scroll.reveal_focused(window);
-        let column = v_flex().size_full().min_h_0().min_w_0().gap(px(SPACE_2));
+        let column = v_flex().w_full().min_h_0().min_w_0().gap(px(SPACE_2));
+        let column = if self.embedded {
+            column
+        } else {
+            column.size_full()
+        };
         let column = if self.search_shown {
             column.child(Input::new(&self.search).aria_label("Search resources by name or type"))
         } else {

@@ -131,6 +131,20 @@ impl MissionTree {
         }
     }
 
+    /// Scrolls the sidebar so the selected command's row shows, on the next draw.
+    pub fn reveal_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(index) = self
+            .rows
+            .iter()
+            .position(|row| self.selected.as_deref() == Some(row.path.as_slice()))
+        else {
+            return;
+        };
+        self.focused_index = Some(index);
+        self.reveal = true;
+        cx.notify();
+    }
+
     /// Expands or collapses a branch. Does nothing for a command that is not a branch.
     pub fn toggle_branch(&mut self, path: &[usize], cx: &mut Context<Self>) {
         let is_branch = command_at(&self.commands, path).is_some_and(|command| command.is_branch);
@@ -152,6 +166,7 @@ impl MissionTree {
         let clamped = next.min(self.rows.len() - 1);
         self.focused_index = Some(clamped);
         self.scroll_to_row(clamped);
+        self.reveal = true;
         let path = self.rows[clamped].path.clone();
         self.select(&path, cx);
         cx.notify();
@@ -167,6 +182,9 @@ impl MissionTree {
             self.toggle_branch(&row.path, cx);
         }
         self.select(&row.path, cx);
+        cx.emit(MissionTreeEvent::Activate {
+            path: row.path.clone(),
+        });
     }
 
     /// Opens an in-place rename of the selected command and moves focus into its name box.

@@ -4,8 +4,9 @@
 use std::collections::BTreeSet;
 
 use super::mission_tree_model::{
-    AddPlace, CommandNameError, MAX_COMMAND_NAME_CHARS, MissionCommand, MissionRow, categories_of,
-    check_command_name, command_at, flatten_mission_rows, types_for_place,
+    AddPlace, BlockEnd, CommandNameError, MAX_COMMAND_NAME_CHARS, MissionCommand, MissionRow,
+    blocks_ending_at, categories_of, check_command_name, command_at, flatten_mission_rows,
+    types_for_place,
 };
 
 fn sample() -> Vec<MissionCommand> {
@@ -152,4 +153,43 @@ fn solver_types_are_offered_only_for_a_place_inside_their_block() {
         vec!["Propagate"]
     );
     assert_eq!(types_for_place(&commands, &common, None), vec!["Propagate"]);
+}
+
+#[test]
+fn each_block_ends_under_its_last_visible_row() {
+    let commands = vec![
+        MissionCommand::new("Target", "", "Solver").branch(vec![
+            MissionCommand::new("Vary", "", "Solver"),
+            MissionCommand::new("If", "", "Control")
+                .branch(vec![MissionCommand::new("Maneuver", "", "Physics")]),
+        ]),
+        MissionCommand::new("While", "", "Control").branch(Vec::new()),
+    ];
+    let ends = |collapsed: &BTreeSet<Vec<usize>>| -> Vec<Vec<(usize, String)>> {
+        let rows = flatten_mission_rows(&commands, collapsed, "", None);
+        (0..rows.len())
+            .map(|index| {
+                blocks_ending_at(&commands, &rows, index)
+                    .into_iter()
+                    .map(|BlockEnd { depth, name }| (depth, name))
+                    .collect()
+            })
+            .collect()
+    };
+    let end = |depth, name: &str| (depth, name.to_owned());
+
+    // Target, Vary, If, Maneuver, While: the inner block closes first.
+    assert_eq!(
+        ends(&none()),
+        [
+            vec![],
+            vec![],
+            vec![],
+            vec![end(1, "EndIf"), end(0, "EndTarget")],
+            vec![end(0, "EndWhile")],
+        ]
+    );
+    // A collapsed block has no End line, and the block around it still has one.
+    let collapsed = BTreeSet::from([vec![0, 1]]);
+    assert_eq!(ends(&collapsed)[2], [end(0, "EndTarget")]);
 }

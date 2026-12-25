@@ -7,7 +7,6 @@
 use std::{
     collections::{BTreeSet, HashMap},
     ops::Range,
-    rc::Rc,
 };
 
 use gpui_kit::{
@@ -19,7 +18,9 @@ use gpui_kit::{
         input::{Input, InputEvent, InputState},
         v_flex, v_virtual_list,
     },
-    div, px, size,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::{
@@ -30,10 +31,12 @@ use crate::{
             AddPlace, CommandNameError, MissionCommand, MissionRow, MissionTreeEvent,
             categories_of, command_at, flatten_mission_rows,
         },
-        mission_tree_rows::{row_content, row_label},
+        mission_tree_rows::{RowLook, end_row, row_content, row_label},
+        outline_row::{outline_empty_line, outline_row_frame},
         panel_placeholder,
     },
-    tokens::{ROW_HEIGHT, SPACE_2},
+    kit::{reveal_row, row_height},
+    tokens::SPACE_2,
 };
 
 /// An open rename. The input shows the command's current name.
@@ -57,7 +60,12 @@ pub struct MissionTree {
     pub(super) filter: Option<String>,
     /// False when the caller draws the search and the category buttons for this tree.
     pub(super) controls_shown: bool,
+    /// The tree is as tall as its rows, inside a list the caller scrolls.
+    embedded: bool,
+    /// The keyboard moved, so the row it is on must be scrolled into view.
+    pub(super) reveal: bool,
     pub(super) selected: Option<Vec<usize>>,
+    pub(super) lit: Option<Option<Vec<usize>>>,
     pub(super) focused_index: Option<usize>,
     pub(super) adding: Option<AddPlace>,
     pub(super) pending_delete: Option<Vec<usize>>,
@@ -89,7 +97,10 @@ impl MissionTree {
             query: String::new(),
             filter: None,
             controls_shown: true,
+            embedded: false,
+            reveal: false,
             selected: None,
+            lit: None,
             focused_index: None,
             adding: None,
             pending_delete: None,
@@ -171,6 +182,13 @@ impl MissionTree {
     /// sidebar does. The search text and the category filter still narrow the rows.
     pub fn without_controls(mut self) -> Self {
         self.controls_shown = false;
+        self
+    }
+
+    /// Makes the tree as tall as its rows, for a sidebar that scrolls all of its lists
+    /// together. The keyboard row is kept in view with [`crate::kit::reveal_row`].
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
         self
     }
 
@@ -283,12 +301,8 @@ impl MissionTree {
     }
 
     fn render_list(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let item_sizes = Rc::new(
-            self.rows
-                .iter()
-                .map(|_| size(px(0.0), px(ROW_HEIGHT)))
-                .collect::<Vec<_>>(),
-        );
+        let row = row_height(cx);
+        let (full, item_sizes) = self.item_sizes(row);
         let entity = cx.entity().clone();
         let focus_handle = self.focus_handle.clone();
         let scroll_handle = self.scroll_handle.clone();
@@ -298,7 +312,13 @@ impl MissionTree {
             .test_support()
             .role(Role::Tree)
             .aria_label("Mission commands")
-            .flex_1()
+            .map(|list| {
+                if self.embedded {
+                    list.flex_none().h(px(full))
+                } else {
+                    list.flex_1()
+                }
+            })
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
@@ -327,15 +347,28 @@ impl MissionTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<impl IntoElement + use<>> {
-        self.rendered_rows = range.len();
-        let tree_focused = self.focus_handle.is_focused(window);
+        let range_len = range.len();
+        self.rendered_rows = range_len;
+        // The ring marks the keyboard row, so a click shows none.
+        let tree_focused = self.focus_handle.is_focused(window) && window.last_input_was_keyboard();
         let mut out = Vec::with_capacity(range.len());
         for ix in range {
             let Some(row) = self.rows.get(ix).cloned() else {
                 continue;
             };
             let focused = tree_focused && self.focused_index == Some(ix);
-            out.push(self.render_row(ix, &row, focused, cx));
+            let mut item = v_flex()
+                .w_full()
+                .child(self.render_row(ix, &row, focused, cx));
+            for end in self.ends_under(ix) {
+                item = item.child(end_row(ix, &end, cx));
+            }
+            out.push(item);
+        }
+        // The list first builds one row to measure it. That row is not drawn, so it does not
+        // use up the request to reveal.
+        if range_len > 1 || self.rows.len() == 1 {
+            self.reveal = false;
         }
         out
     }
@@ -348,52 +381,56 @@ impl MissionTree {
         focused: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let theme = cx.theme().clone();
-        let is_selected = self.selected.as_deref() == Some(row.path.as_slice());
+        let is_selected = self.lit() == Some(&row.path);
         let command = command_at(&self.commands, &row.path);
         let label = command.map_or_else(String::new, |command| row_label(command, row));
+        let group = gpui_kit::SharedString::from(format!("mission-row-group-{ix}"));
+        // The keyboard row shows its chevron without a pointer on it.
+        let look = RowLook {
+            query: &self.query,
+            hover_group: (!focused).then(|| group.clone()),
+        };
         let content = command.map_or_else(
             || div().into_any_element(),
-            |command| row_content(command, row, &theme),
+            |command| row_content(command, row, look, cx).into_any_element(),
         );
-        let bg = if is_selected {
-            theme.list_active
-        } else {
-            theme.sidebar
-        };
-        let border = if focused { theme.ring } else { theme.sidebar };
+        let reveal = (self.reveal && self.focused_index == Some(ix))
+            .then(|| reveal_row(cx))
+            .flatten();
         let weak = cx.entity().downgrade();
-        let row = div()
+        let row = outline_row_frame(div(), is_selected, focused, cx)
             .id(gpui_kit::ElementId::Name(
                 format!("mission-row-{ix}").into(),
             ))
             .test_support()
+            .group(group)
             .role(Role::TreeItem)
             .aria_label(label)
-            .w_full()
-            .h(px(ROW_HEIGHT))
-            .px(px(SPACE_2))
-            .flex()
-            .items_center()
-            .bg(bg)
-            .border_2()
-            .border_color(border)
-            .hover(|style| style.bg(theme.list_hover))
-            .cursor_pointer()
             .on_click(move |_, _, cx| {
                 let _ = weak.update(cx, |this, cx| this.activate_row(ix, cx));
             })
+            .children(reveal)
             .child(content);
         with_row_menu(row, ix, cx)
     }
 }
 
-impl Render for MissionTree {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if std::mem::take(&mut self.refocus_tree) {
-            self.focus_handle.focus(window, cx);
-        }
-        let body = if self.commands.is_empty() {
+impl MissionTree {
+    /// The rows, or the line or placeholder that says why there are none.
+    fn render_tree_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if self.embedded && self.rows.is_empty() && !self.commands.is_empty() {
+            div().into_any_element()
+        } else if self.embedded && self.commands.is_empty() {
+            div()
+                .id("mission-tree-empty")
+                .test_support()
+                .aria_label("No commands yet")
+                .child(outline_empty_line(
+                    "No commands yet. Press + to add one.",
+                    cx,
+                ))
+                .into_any_element()
+        } else if self.commands.is_empty() {
             div()
                 .id("mission-tree-empty")
                 .test_support()
@@ -421,12 +458,22 @@ impl Render for MissionTree {
                 .into_any_element()
         } else {
             self.render_list(cx)
-        };
+        }
+    }
+}
+
+impl Render for MissionTree {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.refocus_tree) {
+            self.focus_handle.focus(window, cx);
+        }
+        let body = self.render_tree_body(cx);
         // The key handler sits on the whole view, so Escape in the rename box reaches it too.
         let status = self.render_status(cx);
         self.add_scroll.reveal_focused(window);
         let mut column = v_flex()
-            .size_full()
+            .w_full()
+            .when(!self.embedded, |column| column.size_full())
             .min_h_0()
             .min_w_0()
             .gap(px(SPACE_2))
