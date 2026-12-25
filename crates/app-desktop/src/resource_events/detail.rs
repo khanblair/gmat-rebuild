@@ -6,6 +6,7 @@ use ui::components::ResourceForm;
 
 use super::DetailLoad;
 use crate::resource_catalog::field_specs_for;
+use crate::resource_line::created_line;
 use crate::resource_ops::fetch_detail;
 use crate::shell::MainWindow;
 
@@ -79,7 +80,13 @@ impl MainWindow {
         {
             return;
         }
-        let errors = load.errors;
+        // A read that lands while an Apply is checked or written would replace the typed
+        // values, so it is asked for again when the Apply ends.
+        if self.resource_book.applying.is_some() && self.resource_book.busy {
+            self.resource_book.reload_wanted = true;
+            return;
+        }
+        let mut errors = load.errors;
         let panel = self.resource_book.panel.clone();
         match load.detail {
             Ok(detail) => {
@@ -89,15 +96,27 @@ impl MainWindow {
                     field_specs_for(&self.resource_book.catalog, &detail),
                 );
                 self.resource_book.form_epoch = load.epoch;
+                let script = self.mission_pane.read(cx).editor().read(cx).text(cx);
+                let line = created_line(&script, &detail.record.type_name, &detail.record.name);
+                let note = self
+                    .resource_book
+                    .write_note
+                    .as_ref()
+                    .filter(|(name, _)| *name == detail.record.name)
+                    .map(|(_, note)| note.clone());
                 panel.update(cx, |panel, cx| {
                     panel.set_form(form, window, cx);
+                    panel.set_created_line(line, cx);
+                    panel.set_note(note, cx);
                     panel.set_truncation(
                         crate::resource_ops::cut_value_names(&detail),
                         detail.fields_truncated,
                         cx,
                     );
-                    panel.set_errors(&errors, cx);
                 });
+                self.end_apply_after_reload(cx);
+                self.put_back_unwritten(&detail.record.name, &mut errors, cx);
+                panel.update(cx, |panel, cx| panel.set_errors(&errors, cx));
             }
             Err(message) => {
                 self.resource_book.notice = Some(message.clone());
@@ -109,8 +128,40 @@ impl MainWindow {
                 panel.update(cx, |panel, cx| {
                     panel.set_load_error(message, notes, window, cx)
                 });
+                self.end_apply_after_reload(cx);
                 cx.notify();
             }
         }
+    }
+
+    /// Puts values that were not written back into the page of `resource`. On another
+    /// resource's page their errors move to the tree row of their own, and leave `errors`.
+    fn put_back_unwritten(
+        &mut self,
+        resource: &str,
+        errors: &mut Vec<(String, String)>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(unwritten) = self.resource_book.unwritten.take() else {
+            return;
+        };
+        if unwritten.resource != resource {
+            for (field, message) in errors.drain(..) {
+                self.refuse_field(Some(&unwritten.resource), field, message, cx);
+            }
+            return;
+        }
+        let panel = self.resource_book.panel.clone();
+        let form = panel.read(cx).form();
+        let found: Vec<(usize, &String)> = unwritten
+            .values
+            .iter()
+            .filter_map(|(name, value)| Some((form.index_of(name)?, value)))
+            .collect();
+        panel.update(cx, |panel, cx| {
+            for (index, value) in found {
+                panel.set_field_text(index, value, cx);
+            }
+        });
     }
 }

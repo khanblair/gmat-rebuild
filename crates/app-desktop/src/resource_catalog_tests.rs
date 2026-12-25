@@ -102,7 +102,8 @@ fn engine_fields_come_from_the_catalog_with_their_types() {
     let types = catalog.catalog().expect("catalog");
     let fields = types.fields("Spacecraft").expect("Spacecraft fields");
 
-    let specs = engine_field_specs(fields, &detail(None, &[("SMA", "7000")]));
+    let script = [("SMA", "7000"), ("Id", "Flight1")];
+    let specs = engine_field_specs(fields, &detail(None, &script));
 
     let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
     assert_eq!(names, ["SMA", "Id", "Epoch"]);
@@ -138,6 +139,35 @@ fn engine_unit_is_shown_beside_its_field_and_a_placeholder_is_left_out() {
 }
 
 #[test]
+fn a_unit_the_app_knows_fills_in_where_the_engine_gives_none() {
+    let fields = [
+        field("SMA", "Real", None),
+        field("TA", "Real", None),
+        field("VX", "Real", None),
+        field("DryMass", "Real", None),
+        field("Cd", "Real", None),
+    ];
+    let units: Vec<Option<String>> = engine_field_specs(&fields, &detail(None, &[]))
+        .into_iter()
+        .map(|spec| spec.unit)
+        .collect();
+    let want = [Some("km"), Some("deg"), Some("km/s"), Some("kg"), None];
+    assert_eq!(units, want.map(|unit| unit.map(str::to_owned)));
+
+    let mut burn = detail(None, &[]);
+    burn.record.type_name = "ImpulsiveBurn".to_owned();
+    let element = [
+        field("Element1", "Real", None),
+        field("Isp", "Real", None),
+        field("DecrementMass", "Boolean", None),
+    ];
+    let specs = engine_field_specs(&element, &burn);
+    assert_eq!(specs[0].unit.as_deref(), Some("km/s"));
+    assert_eq!(specs[1].unit.as_deref(), Some("s"));
+    assert_eq!(specs[2].unit, None);
+}
+
+#[test]
 fn engine_choices_become_the_allowed_values_and_an_over_cap_list_is_dropped() {
     let mut format = field("DateFormat", "Enumeration", Some(false));
     format.choices = vec!["UTCGregorian".to_owned(), "TAIModJulian".to_owned()];
@@ -164,10 +194,31 @@ fn script_field_the_engine_does_not_list_stays_as_text() {
 }
 
 #[test]
+fn a_read_only_field_with_nothing_to_show_is_left_out() {
+    let empty = field("Element1Units", "String", Some(true));
+    let mut defaulted = field("StateType", "String", Some(true));
+    defaulted.default = Some("Cartesian".to_owned());
+    let unset = field("Id", "String", Some(false));
+    let fields = [empty, defaulted, unset];
+    let specs = engine_field_specs(&fields, &detail(None, &[]));
+    let names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
+    assert_eq!(names, ["StateType", "Id"]);
+
+    let mut cut = detail(None, &[]);
+    cut.fields_truncated = true;
+    assert_eq!(
+        engine_field_specs(&fields, &cut).len(),
+        3,
+        "a cut list hides none"
+    );
+}
+
+#[test]
 fn include_resource_is_read_only_in_every_field() {
     let fields = spacecraft_report().resource_types[0].fields.clone();
-    let specs = engine_field_specs(&fields, &detail(Some("inc.txt"), &[]));
+    let specs = engine_field_specs(&fields, &detail(Some("inc.txt"), &[("SMA", "7000")]));
 
+    assert!(!specs.is_empty());
     assert!(specs.iter().all(|spec| spec.read_only));
 }
 
@@ -344,6 +395,7 @@ fn a_repeated_script_field_shows_its_last_value_once() {
             &[
                 ("SMA", "7000"),
                 ("SMA", "7100"),
+                ("Id", "Flight1"),
                 ("Mystery", "1"),
                 ("Mystery", "2"),
             ],

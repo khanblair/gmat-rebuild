@@ -156,3 +156,39 @@ fn apply_writes_the_typed_text_and_then_selects_the_pick(cx: &mut TestAppContext
 
     assert_eq!(tree_selected(cx, &shell).as_deref(), Some("Other"));
 }
+
+#[gpui_kit::test]
+fn a_refusal_for_another_resource_stays_off_the_shown_fields(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("unsaved-other-refusal");
+    let (shell, cx) = open_mission(cx, &env);
+    wait_for_tree(cx, &shell);
+    cx.update(|_, cx| {
+        let tree = shell.read(cx).resource_book.tree.clone();
+        tree.update(cx, |tree, cx| tree.select("Sat", cx));
+    });
+    wait_until(cx, |cx| sma_value(cx, &shell).is_some());
+
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            let op = crate::resource_ops::WriteOp::Set {
+                name: "Other".to_owned(),
+                field: "SMA".to_owned(),
+                value: "1".to_owned(),
+            };
+            this.refuse_writes(&[op], "not now".to_owned(), cx);
+        });
+    });
+
+    cx.update(|_, cx| {
+        let book = &shell.read(cx).resource_book;
+        assert_eq!(
+            book.panel.read(cx).form().error_count(),
+            0,
+            "Sat is not at fault"
+        );
+        assert_eq!(
+            book.item_errors.get("Other").map(String::as_str),
+            Some("SMA: not now")
+        );
+    });
+}

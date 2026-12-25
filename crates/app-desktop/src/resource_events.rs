@@ -18,7 +18,9 @@ use crate::resource_ops::{
 };
 use crate::shell::MainWindow;
 
+mod apply;
 mod detail;
+pub(crate) mod hold;
 mod unsaved;
 
 /// The message for a form edit or a tree action that the script's unsaved text blocks.
@@ -37,6 +39,7 @@ impl MainWindow {
     pub(crate) fn resource_mission_changed(&mut self, cx: &mut Context<Self>) {
         // The engine catalog belongs to the session, so a new mission asks again. Replies and
         // tasks from the old mission are dropped: the epoch moves on and the catalog task ends.
+        self.drop_apply(cx);
         let book = &mut self.resource_book;
         book.mission_epoch = book.mission_epoch.wrapping_add(1);
         book.catalog = CatalogState::NotLoaded;
@@ -92,17 +95,13 @@ impl MainWindow {
     ) {
         match event {
             ResourcePanelEvent::Apply { resource, changes } => {
-                let ops = changes
-                    .into_iter()
-                    .map(|change| WriteOp::Set {
-                        name: resource.clone(),
-                        field: change.name,
-                        value: change.value,
-                    })
-                    .collect();
                 // An edited resource keeps its tab, so the next preview leaves it alone.
                 self.documents.keep(DocKind::Resource, &resource);
-                self.resource_write(ops, window, cx);
+                let changes = changes
+                    .into_iter()
+                    .map(|change| (change.name, change.value))
+                    .collect();
+                self.apply_form(&resource, changes, window, cx);
             }
             ResourcePanelEvent::ShowScript { .. } => self.set_active_tab(WorkTab::Script, cx),
         }
@@ -183,13 +182,9 @@ impl MainWindow {
 
     /// Shows a refusal beside the field of a form edit, or on the tree row of a tree action.
     fn refuse_writes(&mut self, ops: &[WriteOp], message: String, cx: &mut Context<Self>) {
-        // A refused Apply keeps the typed text on the shown resource, so the pick is dropped.
-        self.resource_book.pending_select = None;
         match ops.first() {
-            Some(WriteOp::Set { field, .. }) => {
-                let errors = [(field.clone(), message)];
-                let panel = self.resource_book.panel.clone();
-                panel.update(cx, |panel, cx| panel.set_errors(&errors, cx));
+            Some(WriteOp::Set { name, field, .. }) => {
+                self.refuse_field(Some(name), field.clone(), message, cx);
             }
             Some(op) => {
                 self.resource_book
@@ -221,6 +216,7 @@ impl MainWindow {
             .filter(|op| matches!(op, WriteOp::Rename { .. } | WriteOp::Remove { .. }))
             .cloned()
             .collect();
+        let epoch = self.resource_book.mission_epoch;
         let bg = cx.background_executor().clone();
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = bg
@@ -233,21 +229,35 @@ impl MainWindow {
                 Vec::new()
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                this.sync_resource_tabs(&changes);
-                this.finish_writes(result, window, cx);
+                this.sync_tabs_of(epoch, &changes);
+                this.finish_writes(epoch, result, window, cx);
             });
         });
         self.resource_book.write_task = Some(task);
     }
 
+    /// Tabs follow a rename or a delete only in the read of the mission that made it.
+    fn sync_tabs_of(&mut self, epoch: u64, changes: &[WriteOp]) {
+        if epoch == self.resource_book.mission_epoch {
+            self.sync_resource_tabs(changes);
+        }
+    }
+
     /// Takes the end of a write: records a failure, then reloads the tree and the script.
     fn finish_writes(
         &mut self,
+        epoch: u64,
         result: Result<(), WriteFailure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A write of an earlier read of the mission. `busy` may now belong to another write.
+        if epoch != self.resource_book.mission_epoch {
+            self.resource_reload(Vec::new(), window, cx);
+            return;
+        }
         self.resource_book.busy = false;
+        self.resource_book.reload_wanted = false;
         self.resource_book.write_task = None;
         let pick = self.resource_book.pending_select.take();
         let succeeded = result.is_ok();
@@ -289,7 +299,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A read asked for during a write runs when the write ends.
         if self.resource_book.busy {
+            self.resource_book.reload_wanted = true;
             return;
         }
         let Some((session, path)) = self.resource_target() else {
@@ -334,6 +346,7 @@ impl MainWindow {
             panel.set_form(blank, window, cx);
             panel.set_errors(&[], cx);
         });
+        self.end_apply_after_reload(cx);
     }
 
     fn apply_list(&mut self, load: ListLoad, window: &mut Window, cx: &mut Context<Self>) {
@@ -358,8 +371,10 @@ impl MainWindow {
             Err(message) => {
                 self.resource_book.records.clear();
                 self.resource_book.notice = Some(format!("Resources could not be read. {message}"));
+                self.resource_book.unwritten = None;
                 self.resource_book.push_tree(cx);
                 self.push_completion_names(cx);
+                self.end_apply_after_reload(cx);
             }
         }
     }
@@ -425,14 +440,9 @@ impl MainWindow {
     fn catalog_note(&self) -> Option<String> {
         match &self.resource_book.catalog {
             CatalogState::NotConfigured => Some(
-                "No engine is configured, so the panel shows only the script's fields."
-                    .to_string(),
+                "No engine is configured, so the panel shows only the script's fields.".to_string(),
             ),
-            CatalogState::Ready(_) => Some(
-                "Fields the script does not set are empty. The engine's default applies when the mission runs."
-                    .to_string(),
-            ),
-            CatalogState::NotLoaded | CatalogState::Failed(_) => None,
+            CatalogState::Ready(_) | CatalogState::NotLoaded | CatalogState::Failed(_) => None,
         }
     }
 }

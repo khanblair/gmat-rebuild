@@ -8,7 +8,9 @@ use app_core::engine_catalog::{Catalog, CatalogError, field_choices, field_unit}
 use engine_protocol::ResourceField;
 use ui::components::{FieldKind, FieldSpec, ResourceGroup};
 
+use crate::field_units::known_field_unit;
 use crate::resource_ops::{ResourceDetail, addable_types, group_for_type, unique_fields};
+use crate::resource_rules::{known_choices, settable, shown_default, shown_value};
 
 // Script resource names from the parity list. Factory names that are not resources
 // are deliberately absent. Propagator is named PropSetup by the engine factory.
@@ -131,18 +133,15 @@ pub(crate) fn engine_field_specs(
     detail: &ResourceDetail,
 ) -> Vec<FieldSpec> {
     let from_include = detail.record.include.is_some() || detail.fields_truncated;
+    let integrator = integrator_of(engine_fields, detail);
     let mut specs: Vec<FieldSpec> = engine_fields
         .iter()
-        .map(|field| FieldSpec {
-            name: field.name.clone(),
-            kind: FieldKind::from_engine_type(&field.field_type),
-            value: script_value(detail, &field.name),
-            allowed: field_choices(field),
-            unit: field_unit(field),
-            read_only: from_include
-                || field.read_only.unwrap_or(false)
-                || script_field(detail, &field.name).is_some_and(|value| value.value_truncated),
-            default: field.default.clone(),
+        .map(|field| engine_spec(field, detail, from_include, &integrator))
+        // A read-only field with no value and no default has nothing to show. A cut
+        // field list keeps them all, since a value may be among the lines not read.
+        .filter(|spec| {
+            detail.fields_truncated
+                || !(spec.read_only && spec.value.is_empty() && spec.default.is_none())
         })
         .collect();
     for field in unique_fields(&detail.fields) {
@@ -161,21 +160,69 @@ pub(crate) fn engine_field_specs(
     specs
 }
 
-/// The panel fields for a resource with the catalog. A type the catalog does not list gets the
-/// script's fields only.
-pub(crate) fn field_specs_for(state: &CatalogState, detail: &ResourceDetail) -> Vec<FieldSpec> {
-    match state {
-        CatalogState::Ready(catalog) => {
-            match catalog.fields(match detail.record.type_name.as_str() {
-                "Propagator" => "PropSetup",
-                name => name,
-            }) {
-                Some(fields) => engine_field_specs(fields, detail),
-                None => crate::resource_ops::field_specs(detail),
-            }
-        }
-        _ => crate::resource_ops::field_specs(detail),
+/// The panel field for one engine field of the resource.
+fn engine_spec(
+    field: &ResourceField,
+    detail: &ResourceDetail,
+    from_include: bool,
+    integrator: &str,
+) -> FieldSpec {
+    let kind = detail.record.type_name.as_str();
+    let choices = field_choices(field);
+    let allowed = if choices.is_empty() {
+        known_choices(kind, &field.name, &field.field_type).unwrap_or_default()
+    } else {
+        choices
+    };
+    let locked = field.read_only.unwrap_or(false) && !settable(kind, &field.name, integrator);
+    FieldSpec {
+        name: field.name.clone(),
+        kind: FieldKind::from_engine_type(&field.field_type),
+        value: script_value(detail, &field.name),
+        allowed,
+        unit: field_unit(field).or_else(|| known_field_unit(kind, &field.name).map(str::to_owned)),
+        read_only: from_include
+            || locked
+            || script_field(detail, &field.name).is_some_and(|value| value.value_truncated),
+        default: shown_default(field.default.as_deref()),
     }
+}
+
+/// The propagator's `Type`: the script's, else the engine's default.
+fn integrator_of(engine_fields: &[ResourceField], detail: &ResourceDetail) -> String {
+    let scripted = script_value(detail, "Type");
+    if !scripted.is_empty() {
+        return scripted;
+    }
+    engine_fields
+        .iter()
+        .find(|field| field.name == "Type")
+        .and_then(|field| field.default.clone())
+        .unwrap_or_default()
+}
+
+/// The panel fields for a resource with the catalog. A type the catalog does not list gets the
+/// script's fields only. Values a script holds in quotes are shown without them.
+pub(crate) fn field_specs_for(state: &CatalogState, detail: &ResourceDetail) -> Vec<FieldSpec> {
+    let kind = detail.record.type_name.as_str();
+    let engine_fields = match state {
+        CatalogState::Ready(catalog) => catalog.fields(match kind {
+            "Propagator" => "PropSetup",
+            name => name,
+        }),
+        _ => None,
+    };
+    let specs = match engine_fields {
+        Some(fields) => engine_field_specs(fields, detail),
+        None => crate::resource_ops::field_specs(detail),
+    };
+    specs
+        .into_iter()
+        .map(|mut spec| {
+            spec.value = shown_value(kind, &spec.name, spec.value);
+            spec
+        })
+        .collect()
 }
 
 /// The value the script sets for `name` last, or an empty text when the script does not set it.

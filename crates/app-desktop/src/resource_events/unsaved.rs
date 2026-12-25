@@ -20,6 +20,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.hold_select_for_apply(cx) {
+            return true;
+        }
         let (shown, edited) = {
             let form = self.resource_book.panel.read(cx).form();
             (
@@ -88,6 +91,10 @@ impl MainWindow {
         match choice {
             Some(PROMPT_APPLY) => {
                 panel.update(cx, |panel, cx| panel.apply(cx));
+                // A value the page refuses at once sends nothing, so the pick is dropped.
+                if panel.read(cx).form().error_count() > 0 {
+                    self.resource_book.pending_select = None;
+                }
             }
             Some(PROMPT_DISCARD) => {
                 self.resource_book.pending_select = None;

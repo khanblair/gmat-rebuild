@@ -7,13 +7,16 @@ use std::path::PathBuf;
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement, Styled,
-    Subscription, Task, Window,
-    component::{ActiveTheme as _, v_flex},
-    div,
+    Subscription, Task, Window, component::v_flex,
 };
-use ui::components::{ResourcePanel, ResourcePanelEvent, ResourceTree, ResourceTreeEvent};
+use ui::components::{
+    ResourcePanel, ResourcePanelEvent, ResourceTree, ResourceTreeEvent, outline_empty_line,
+};
+
+use app_core::engine_catalog::Catalog;
 
 use crate::resource_catalog::{CatalogState, addable_types_for};
+use crate::resource_events::hold::{Apply, Unwritten};
 use crate::resource_ops::{ResourceRecord, tree_items};
 use crate::shell::MainWindow;
 use crate::ui_settings::{self, ScriptNameDisplay, ThemeChoice};
@@ -42,6 +45,14 @@ pub(crate) struct ResourceBook {
     pub(crate) form_epoch: u64,
     /// A write is running. A second write waits for the user to try again.
     pub(crate) busy: bool,
+    /// The Apply the window is waiting for. The page stays locked while this is set.
+    pub(crate) applying: Option<Apply>,
+    /// A read was asked for during a write, so one runs when the write ends.
+    pub(crate) reload_wanted: bool,
+    /// Typed values to put back after the next read of the page.
+    pub(crate) unwritten: Option<Unwritten>,
+    /// The resource of the last write and what to say about it under its page's header.
+    pub(crate) write_note: Option<(String, String)>,
     pub(crate) write_task: Option<Task<()>>,
     pub(crate) list_task: Option<Task<()>>,
     pub(crate) detail_task: Option<Task<()>>,
@@ -63,7 +74,11 @@ pub(crate) struct ResourceBook {
 impl ResourceBook {
     /// Creates the tree and the panel, and routes their events to the window.
     pub(crate) fn new(window: &mut Window, cx: &mut Context<MainWindow>) -> Self {
-        let tree = cx.new(|cx| ResourceTree::new(window, cx).without_search_box());
+        let tree = cx.new(|cx| {
+            ResourceTree::new(window, cx)
+                .without_search_box()
+                .embedded()
+        });
         let panel = cx.new(|cx| ResourcePanel::new(window, cx));
         let tree_sub = cx.subscribe_in(
             &tree,
@@ -99,6 +114,10 @@ impl ResourceBook {
             mission_epoch: 0,
             form_epoch: 0,
             busy: false,
+            applying: None,
+            reload_wanted: false,
+            unwritten: None,
+            write_note: None,
             write_task: None,
             list_task: None,
             detail_task: None,
@@ -126,19 +145,19 @@ impl ResourceBook {
 /// header.
 pub(crate) fn render_resources_body(view: &MainWindow, cx: &App) -> impl IntoElement {
     let book = &view.resource_book;
-    let notice = book.notice.clone().map(|message| {
-        div()
-            .px_2()
-            .py_1()
-            .text_sm()
-            .text_color(cx.theme().muted_foreground)
-            .child(message)
-    });
-    v_flex().size_full().min_h_0().children(notice).child(
-        div()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .child(book.tree.clone()),
-    )
+    let notice = book
+        .notice
+        .clone()
+        .map(|message| outline_empty_line(message, cx));
+    v_flex().w_full().children(notice).child(book.tree.clone())
+}
+
+impl MainWindow {
+    /// The engine's describe catalog, once the session has answered.
+    pub(crate) fn engine_catalog(&self) -> Option<&Catalog> {
+        match &self.resource_book.catalog {
+            CatalogState::Ready(catalog) => Some(catalog),
+            _ => None,
+        }
+    }
 }
