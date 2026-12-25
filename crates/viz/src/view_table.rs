@@ -5,23 +5,18 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, InteractiveElement, IntoElement, ParentElement, Stateful,
-    StatefulInteractiveElement as _, Styled, TestSupportExt as _,
-    component::{ActiveTheme as _, Theme, h_flex, v_flex},
-    div,
-    prelude::FluentBuilder as _,
-    px, uniform_list,
+    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _,
+    component::{ActiveTheme as _, Theme, v_flex},
+    uniform_list,
 };
-
-use ui::tokens::{ROW_HEIGHT, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE};
 
 use crate::{
     model::{XyPlotModel, format_value},
+    table_card::{Lead, rows_only, table_frame, table_header, table_line},
     view::XyPlotView,
 };
 
-/// Width of one table column, in pixels.
-const CELL_WIDTH: f32 = 140.0;
 /// Rows moved by Page Up and Page Down.
 const PAGE_ROWS: usize = 20;
 
@@ -44,13 +39,20 @@ pub fn render_table(
             };
             let model = shared.borrow();
             range
-                .map(|row| table_row(&model, row, row == selected, &theme))
+                .map(|row| {
+                    let cells = row_cells(&model, row);
+                    table_line(
+                        ("xy-plot-row", row),
+                        cells,
+                        Lead::Value,
+                        row == selected,
+                        &theme,
+                    )
+                })
                 .collect()
         }),
     )
     .track_scroll(view.table_scroll())
-    .flex_1()
-    .min_h_0()
     .size_full();
 
     v_flex()
@@ -63,55 +65,46 @@ pub fn render_table(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .bg(theme.background)
-        .child(table_header(&model.borrow(), theme))
-        .child(div().flex_1().min_h_0().min_w_0().child(list))
+        .child(table_frame(
+            model.borrow().column_count(),
+            Lead::Value,
+            table_header(
+                column_titles(&model.borrow(), view.units()),
+                Lead::Value,
+                theme,
+            ),
+            rows_only(list).into_any_element(),
+            theme,
+        ))
 }
 
-/// Column names across the top of the table.
-fn table_header(model: &XyPlotModel, theme: &Theme) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .h(px(ROW_HEIGHT))
-        .flex_shrink_0()
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
-        .children((0..model.column_count()).map(|column| {
-            div()
-                .w(px(CELL_WIDTH))
-                .flex_shrink_0()
-                .px(px(SPACE_3))
-                .truncate()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(model.column_name(column))
-        }))
+/// Column names across the top of the table, with the unit of a curve that has one.
+fn column_titles(model: &XyPlotModel, units: &[Option<String>]) -> Vec<String> {
+    (0..model.column_count())
+        .map(|column| {
+            let name = model.column_name(column);
+            let unit = column
+                .checked_sub(1)
+                .and_then(|curve| units.get(curve))
+                .and_then(Option::as_ref);
+            match unit {
+                Some(unit) => format!("{name} ({unit})"),
+                None => name,
+            }
+        })
+        .collect()
 }
 
 /// One row of values. Missing values show as "no value".
-fn table_row(model: &XyPlotModel, row: usize, selected: bool, theme: &Theme) -> Stateful<Div> {
-    h_flex()
-        .id(("xy-plot-row", row))
-        .w_full()
-        .h(px(ROW_HEIGHT))
-        .items_center()
-        .text_size(px(TYPE_DENSE_SIZE))
-        .text_color(theme.foreground)
-        .when(selected, |line| line.bg(theme.accent))
-        .children((0..model.column_count()).map(|column| {
-            let text = model
+fn row_cells(model: &XyPlotModel, row: usize) -> Vec<String> {
+    (0..model.column_count())
+        .map(|column| {
+            model
                 .cell(row, column)
                 .map(format_value)
-                .unwrap_or_default();
-            div()
-                .w(px(CELL_WIDTH))
-                .flex_shrink_0()
-                .px(px(SPACE_3))
-                .truncate()
-                .font_family(theme.mono_font_family.clone())
-                .child(text)
-        }))
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
 /// Row moved to by a key, given the current row and the number of rows.

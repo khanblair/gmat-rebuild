@@ -1,143 +1,210 @@
 //! Plot drawing: the canvas with grid and curves, tick labels, and the legend.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui_kit::{
-    Bounds, Div, Hsla, InteractiveElement, IntoElement, ParentElement, PathBuilder, Pixels, Point,
-    StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window, canvas, component::Theme,
-    component::h_flex, component::v_flex, div, px, relative,
+    AnyElement, Bounds, Context, Div, Hsla, InteractiveElement, IntoElement, ParentElement,
+    PathBuilder, Pixels, Point, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
+    Window, canvas, component::Theme, component::h_flex, component::v_flex, div, px, relative,
 };
 
 use ui::tokens::{SPACE_2, SPACE_3, TYPE_LABEL_SIZE};
 
 use crate::{
-    axis::AxisTick,
+    axis::{AxisRange, AxisTick},
     decimate::CurveLines,
     model::XyPlotModel,
     style::{Marker, SeriesStyle, marker_path, series},
+    view::XyPlotView,
+    xy_hover::hover_layer,
 };
 
 /// Width of the y tick label column, in pixels.
-const Y_GUTTER: f32 = 56.0;
+const Y_GUTTER: f32 = 50.0;
 /// Height of the x tick label row, in pixels.
-const X_GUTTER: f32 = 20.0;
+const X_GUTTER: f32 = 18.0;
+/// Width of the box an x tick label is centred in, in pixels.
+const X_LABEL: f32 = 64.0;
 /// Stroke width of a curve, in pixels.
-const LINE_WIDTH: f32 = 1.5;
+const LINE_WIDTH: f32 = 2.0;
 /// Stroke width of a grid line, in pixels.
 const GRID_WIDTH: f32 = 1.0;
 /// Radius of a marker, in pixels.
 const MARKER_RADIUS: f32 = 4.0;
 
-/// Renders the plot area: axes, tick labels, grid, curves and legend.
-pub fn render_plot(model: Rc<RefCell<XyPlotModel>>, theme: &Theme) -> impl IntoElement {
+/// Renders the plot area: tick labels, grid, curves, the marked point, the x name and, with
+/// more than one curve, the legend.
+pub fn render_plot(
+    view: &XyPlotView,
+    model: Rc<RefCell<XyPlotModel>>,
+    theme: &Theme,
+    cx: &mut Context<XyPlotView>,
+) -> impl IntoElement {
     let text = theme.muted_foreground;
-    let (curves, x_name, y_name, x_ticks, y_ticks) = {
+    let (curves, x_name, x_ticks, y_range) = {
         let m = model.borrow();
         (
             m.curve_count(),
             m.x_axis_name().to_owned(),
-            m.y_axis_name().to_owned(),
             m.x_ticks(),
-            m.y_ticks(),
+            m.y_axis().map(|range| range.nice()),
         )
     };
-
-    let legend = (0..curves).fold(h_flex().gap(px(SPACE_3)).flex_wrap(), |row, curve| {
-        row.child(legend_item(curve, &model.borrow(), theme))
+    let y_labels = y_range.map(y_labels).unwrap_or_default();
+    let marks = match (view.hover(), y_range) {
+        (Some(hover), Some(range)) => {
+            hover_layer(&model.borrow(), hover, range, view.units(), theme)
+        }
+        _ => Vec::new(),
+    };
+    // A marker tells curves apart; one curve needs none, and no legend.
+    let legend = (curves > 1).then(|| {
+        (0..curves).fold(h_flex().gap(px(SPACE_3)).flex_wrap(), |row, curve| {
+            row.child(legend_item(curve, &model.borrow(), theme))
+        })
     });
+
+    let area = plot_area(view, model.clone(), marks, theme, cx);
 
     v_flex()
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .p(px(SPACE_3))
         .gap(px(SPACE_2))
         .child(
             h_flex()
                 .flex_1()
                 .min_h_0()
-                .child(
-                    div()
-                        .relative()
-                        .w(px(Y_GUTTER))
-                        .h_full()
-                        .flex_shrink_0()
-                        .children(y_tick_labels(&y_ticks, text)),
-                )
-                .child(plot_canvas(model, theme)),
+                .gap(px(6.0))
+                .child(y_column(&y_labels, theme))
+                .child(area),
         )
+        .child(x_row(&x_ticks, theme))
         .child(
-            h_flex()
-                .w_full()
-                .h(px(X_GUTTER))
+            div()
                 .flex_shrink_0()
-                .child(div().w(px(Y_GUTTER)).flex_shrink_0())
-                .child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_w_0()
-                        .h_full()
-                        .children(x_tick_labels(&x_ticks, text)),
-                ),
-        )
-        .child(
-            h_flex()
-                .w_full()
-                .justify_between()
+                .text_center()
                 .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(text)
-                .child(div().child(y_name))
-                .child(div().child(x_name)),
+                .child(x_name),
         )
-        .child(legend)
+        .children(legend)
 }
 
-/// The plot canvas. It is painted from the model's cached pixel-column lines.
-fn plot_canvas(model: Rc<RefCell<XyPlotModel>>, theme: &Theme) -> impl IntoElement {
-    let dark = theme.mode.is_dark();
-    let grid = theme.border;
+/// The framed area: the curves, then the marks of the point under the pointer.
+fn plot_area(
+    view: &XyPlotView,
+    model: Rc<RefCell<XyPlotModel>>,
+    marks: Vec<AnyElement>,
+    theme: &Theme,
+    cx: &mut Context<XyPlotView>,
+) -> impl IntoElement {
     div()
         .id("xy-plot-canvas")
         .test_support()
         .aria_label("XY plot area")
+        .relative()
         .flex_1()
         .min_w_0()
         .h_full()
+        .border_l_1()
+        .border_b_1()
+        .border_color(theme.input)
+        .on_mouse_move(cx.listener(XyPlotView::on_plot_move))
+        .on_hover(cx.listener(XyPlotView::on_plot_hover))
+        .child(plot_canvas(model, view.plot_bounds(), theme))
+        .children(marks)
+}
+
+/// The y tick labels, in their column left of the area.
+fn y_column(labels: &[(f64, String)], theme: &Theme) -> Div {
+    div()
+        .relative()
+        .w(px(Y_GUTTER))
+        .h_full()
+        .flex_shrink_0()
+        .children(y_tick_labels(labels, theme.muted_foreground, theme))
+}
+
+/// The x tick labels, in their row under the area.
+fn x_row(ticks: &[AxisTick], theme: &Theme) -> Div {
+    h_flex()
+        .w_full()
+        .h(px(X_GUTTER))
+        .flex_shrink_0()
+        .child(div().w(px(Y_GUTTER + 6.0)).flex_shrink_0())
         .child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, _| {
-                    paint_plot(window, bounds, &model.borrow(), dark, grid);
-                },
-            )
-            .size_full(),
+            div()
+                .relative()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .children(x_tick_labels(ticks, theme.muted_foreground, theme)),
         )
 }
 
-fn y_tick_labels(ticks: &[AxisTick], text: Hsla) -> Vec<Div> {
+/// The curves, painted from the model's cached pixel-column lines. The area they fill is
+/// written to `area`, which the pointer is read against.
+fn plot_canvas(
+    model: Rc<RefCell<XyPlotModel>>,
+    area: Rc<Cell<Bounds<Pixels>>>,
+    theme: &Theme,
+) -> impl IntoElement {
+    let dark = theme.mode.is_dark();
+    let grid = theme.border;
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            area.set(bounds);
+            paint_plot(window, bounds, &model.borrow(), dark, grid);
+        },
+    )
+    .size_full()
+}
+
+/// The y tick labels. Round thousands from ten thousand up are written with a "k".
+fn y_labels(range: AxisRange) -> Vec<(f64, String)> {
+    let ticks = range.ticks();
+    let short = ticks.iter().all(|tick| tick.value % 1000.0 == 0.0)
+        && ticks.iter().any(|tick| tick.value.abs() >= 10_000.0);
     ticks
-        .iter()
-        .map(|tick| {
-            div()
-                .absolute()
-                .right(px(SPACE_2))
-                .top(relative(1.0 - tick.fraction as f32))
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(text)
-                .child(tick.label.clone())
+        .into_iter()
+        .map(|tick| match short && tick.value != 0.0 {
+            true => (tick.fraction, format!("{}k", tick.value / 1000.0)),
+            false => (tick.fraction, tick.label),
         })
         .collect()
 }
 
-fn x_tick_labels(ticks: &[AxisTick], text: Hsla) -> Vec<Div> {
+fn y_tick_labels(labels: &[(f64, String)], text: Hsla, theme: &Theme) -> Vec<Div> {
+    labels
+        .iter()
+        .map(|(fraction, label)| {
+            div()
+                .absolute()
+                .right_0()
+                .top(relative(1.0 - *fraction as f32))
+                .mt(px(-8.0))
+                .font_family(theme.mono_font_family.clone())
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(text)
+                .child(label.clone())
+        })
+        .collect()
+}
+
+fn x_tick_labels(ticks: &[AxisTick], text: Hsla, theme: &Theme) -> Vec<Div> {
     ticks
         .iter()
         .map(|tick| {
             div()
                 .absolute()
                 .left(relative(tick.fraction as f32))
+                .ml(px(-X_LABEL / 2.0))
+                .w(px(X_LABEL))
+                .text_center()
+                .font_family(theme.mono_font_family.clone())
                 .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(text)
                 .child(tick.label.clone())
@@ -168,7 +235,8 @@ fn legend_item(curve: usize, model: &XyPlotModel, theme: &Theme) -> impl IntoEle
         .child(model.column_name(curve + 1))
 }
 
-/// Paints the grid, one stroke per run of each curve, and a marker at each curve's end.
+/// Paints the grid, one stroke per run of each curve, and, with more than one curve, a
+/// marker at each curve's end.
 fn paint_plot(
     window: &mut Window,
     bounds: Bounds<Pixels>,
@@ -176,7 +244,7 @@ fn paint_plot(
     dark: bool,
     grid: Hsla,
 ) {
-    let Some(y_axis) = model.y_axis() else {
+    let Some(y_axis) = model.y_axis().map(|range| range.nice()) else {
         return;
     };
     let width = bounds.size.width.as_f32().max(1.0).floor() as usize;
@@ -184,7 +252,11 @@ fn paint_plot(
     let top = bounds.origin.y.as_f32();
     let height = bounds.size.height.as_f32();
 
-    for tick in model.y_ticks() {
+    for tick in y_axis.ticks() {
+        // The bottom edge is the axis itself.
+        if tick.fraction <= 0.0 {
+            continue;
+        }
         let y = top + (1.0 - tick.fraction as f32) * height;
         let mut builder = PathBuilder::stroke(px(GRID_WIDTH));
         builder.move_to(point_at(left, y));
@@ -198,16 +270,18 @@ fn paint_plot(
         let fraction = y_axis.fraction(value) as f32;
         point_at(left + column as f32, top + (1.0 - fraction) * height)
     };
+    let marked = model.curve_count() > 1;
     for curve in model.lines(width).iter() {
-        paint_curve(window, curve, dark, &to_point);
+        paint_curve(window, curve, dark, marked, &to_point);
     }
 }
 
-/// Paints one curve: a stroke per run, then its marker at the last point.
+/// Paints one curve: a stroke per run, then its marker at the last point when `marked`.
 fn paint_curve(
     window: &mut Window,
     curve: &CurveLines,
     dark: bool,
+    marked: bool,
     to_point: &dyn Fn(usize, f64) -> Point<Pixels>,
 ) {
     let style = series(curve.curve);
@@ -235,7 +309,7 @@ fn paint_curve(
         }
         last = Some(end);
     }
-    if let Some(end) = last {
+    if let Some(end) = last.filter(|_| marked) {
         paint_marker(window, style.marker, end, color);
     }
 }

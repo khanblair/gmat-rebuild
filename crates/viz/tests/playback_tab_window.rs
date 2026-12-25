@@ -20,6 +20,10 @@ fn focused(cx: &mut VisualTestContext) -> Option<FocusHandle> {
     cx.update(|window, app| window.focused(app))
 }
 
+fn has(cx: &mut VisualTestContext, id: &'static str) -> bool {
+    cx.update(|window, _| window.try_find(id).is_some())
+}
+
 fn press(cx: &mut VisualTestContext, keys: &str) {
     cx.simulate_keystrokes(keys);
     settle(cx);
@@ -96,13 +100,12 @@ fn orbit_tab_and_shift_tab_reach_the_playback_controls(cx: &mut TestAppContext) 
     let (view, cx) = open_orbit(cx);
     let table = focused(cx);
     assert!(table.is_some());
+    // The playback row shows once the cursor is set: step to the first epoch.
+    press(cx, ".");
 
-    // Table -> Reset view -> Play.
+    // Data table -> Play.
     press(cx, "tab");
-    let reset = focused(cx);
-    assert_ne!(reset, table, "Tab leaves the Table button");
-    press(cx, "tab");
-    assert_ne!(focused(cx), reset, "Tab moves on to the playback bar");
+    assert_ne!(focused(cx), table, "Tab moves on to the playback row");
     cx.update(|window, app| window.press("enter", app));
     settle(cx);
     let playing = cx.update(|_, app| view.read(app).playback().is_playing());
@@ -111,11 +114,39 @@ fn orbit_tab_and_shift_tab_reach_the_playback_controls(cx: &mut TestAppContext) 
         "Enter on the first playback control starts playback"
     );
 
-    // Back again: Play -> Reset view -> Table.
+    // Back again: Play -> Data table -> Reset view -> Replay.
     press(cx, "shift-tab");
-    assert_eq!(focused(cx), reset, "Shift+Tab returns to Reset view");
+    assert_eq!(focused(cx), table, "Shift+Tab returns to Data table");
     press(cx, "shift-tab");
-    assert_eq!(focused(cx), table, "Shift+Tab returns to the Table button");
+    let reset = focused(cx);
+    assert_ne!(reset, table, "Shift+Tab moves on to Reset view");
+    press(cx, "shift-tab");
+    assert_ne!(focused(cx), reset, "Shift+Tab moves on to Replay");
+}
+
+/// Replay starts playback from the keyboard, and Stop takes the row away and leaves the
+/// focus on Replay.
+#[gpui_kit::test]
+fn replay_shows_the_playback_row_and_stop_returns_to_it(cx: &mut TestAppContext) {
+    let (view, cx) = open_orbit(cx);
+    assert!(!has(cx, "playback-play"), "no playback row before a replay");
+    press(cx, "shift-tab");
+    press(cx, "shift-tab");
+    let replay = focused(cx);
+    cx.update(|window, app| window.press("enter", app));
+    settle(cx);
+    assert!(cx.update(|_, app| view.read(app).playback().is_playing()));
+    assert!(has(cx, "playback-play"), "the row shows while replaying");
+
+    // Replay -> Reset view -> Data table -> Play -> Stop.
+    for _ in 0..4 {
+        press(cx, "tab");
+    }
+    cx.update(|window, app| window.press("enter", app));
+    settle(cx);
+    assert_eq!(cx.update(|_, app| view.read(app).playback().cursor()), None);
+    assert!(!has(cx, "playback-play"), "Stop takes the row away");
+    assert_eq!(focused(cx), replay, "focus goes back to Replay");
 }
 
 // ---- Ground track ---------------------------------------------------------
@@ -163,6 +194,9 @@ fn ground_tab_and_shift_tab_reach_the_playback_controls(cx: &mut TestAppContext)
     let (view, cx) = open_ground(cx);
     let table_button = focused(cx);
     assert!(table_button.is_some());
+
+    // The playback row shows once the cursor is set: step to the first epoch.
+    press(cx, ".");
 
     // Table button -> Play.
     press(cx, "tab");

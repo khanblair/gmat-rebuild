@@ -1,7 +1,7 @@
 //! `OrbitPlotView`: a 3D orbit view around a central body, with a table view of
 //! the same rows, a camera, and its states.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
 use engine_protocol::{PlotEndFrame, PlotOpenFrame, PlotPointsFrame};
@@ -11,28 +11,15 @@ use gpui_kit::{
     ScrollEvent, ScrollStrategy, StatefulInteractiveElement as _, Styled, Task,
     TestSupportExt as _, UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
-    component::{ActiveTheme as _, Theme, h_flex, v_flex},
+    component::{ActiveTheme as _, v_flex},
     div, px,
 };
-use ui::{
-    components::panel_placeholder,
-    tokens::{SPACE_2, SPACE_3},
-};
+use ui::components::panel_placeholder;
 
 use crate::{
-    orbit_camera::OrbitCamera,
-    orbit_chrome::{orbit_canvas, reset_button},
-    orbit_error::error_view,
-    orbit_model::OrbitPlotModel,
-    orbit_start,
-    orbit_state::OrbitPlotState,
-    orbit_table::render_orbit_table,
-    orbit_texture::OrbitTextureState,
-    playback::Playback,
-    playback_chrome::PlaybackFocus,
-    plot_common::{ModeButton, legend, meta_bar, mode_button},
-    state::Status,
-    view_table::row_after_key,
+    orbit_camera::OrbitCamera, orbit_error::error_view, orbit_start, orbit_state::OrbitPlotState,
+    orbit_texture::OrbitTextureState, playback::Playback, playback_chrome::PlaybackFocus,
+    state::Status, view_table::row_after_key,
 };
 
 /// Radius of the default central body, Earth, in kilometres.
@@ -73,8 +60,11 @@ pub struct OrbitPlotView {
     view_size: Rc<Cell<(f32, f32)>>,
     drag: Option<Drag>,
     orbit_focus: FocusHandle,
-    orbit_mode_focus: FocusHandle,
-    table_mode_focus: FocusHandle,
+    /// The focus of the one button that switches between the 3D view and the table.
+    mode_focus: FocusHandle,
+    replay_focus: FocusHandle,
+    /// Which run the data is from, as the bar says it.
+    run_label: Option<String>,
     reset_focus: FocusHandle,
     table_focus: FocusHandle,
     table_scroll: UniformListScrollHandle,
@@ -102,8 +92,9 @@ impl OrbitPlotView {
             // A handle passed to `track_focus` keeps its own tab-stop flag, so the
             // flag is set here; `tab_stop(true)` on the element alone does nothing.
             orbit_focus: cx.focus_handle().tab_stop(true),
-            orbit_mode_focus: cx.focus_handle().tab_stop(true),
-            table_mode_focus: cx.focus_handle().tab_stop(true),
+            mode_focus: cx.focus_handle().tab_stop(true),
+            replay_focus: cx.focus_handle().tab_stop(true),
+            run_label: None,
             reset_focus: cx.focus_handle().tab_stop(true),
             table_focus: cx.focus_handle().tab_stop(true),
             table_scroll: UniformListScrollHandle::new(),
@@ -206,13 +197,22 @@ impl OrbitPlotView {
         cx.notify();
     }
 
-    /// Moves keyboard focus to one of the mode buttons.
-    /// Enter or Space on a focused button switches to its view.
-    pub fn focus_mode_button(&self, mode: OrbitMode, window: &mut Window, cx: &mut App) {
-        match mode {
-            OrbitMode::Orbit => self.orbit_mode_focus.focus(window, cx),
-            OrbitMode::Table => self.table_mode_focus.focus(window, cx),
+    /// Sets which run the bar says the data is from.
+    pub fn set_run_label(&mut self, label: Option<String>, cx: &mut Context<Self>) {
+        if self.run_label != label {
+            self.run_label = label;
+            cx.notify();
         }
+    }
+
+    pub(crate) fn run_label(&self) -> Option<&str> {
+        self.run_label.as_deref()
+    }
+
+    /// Moves keyboard focus to the button that switches between the 3D view and the table.
+    /// Enter or Space on it switches to the other view.
+    pub fn focus_mode_button(&self, _mode: OrbitMode, window: &mut Window, cx: &mut App) {
+        self.mode_focus.focus(window, cx);
     }
 
     /// Moves keyboard focus to the 3D view, so the camera keys reach it.
@@ -237,12 +237,12 @@ impl OrbitPlotView {
         &self.orbit_focus
     }
 
-    pub(crate) fn orbit_mode_focus(&self) -> &FocusHandle {
-        &self.orbit_mode_focus
+    pub(crate) fn mode_focus(&self) -> &FocusHandle {
+        &self.mode_focus
     }
 
-    pub(crate) fn table_mode_focus(&self) -> &FocusHandle {
-        &self.table_mode_focus
+    pub(crate) fn replay_focus(&self) -> &FocusHandle {
+        &self.replay_focus
     }
 
     pub(crate) fn reset_focus(&self) -> &FocusHandle {
@@ -252,74 +252,6 @@ impl OrbitPlotView {
     /// Shared cell the 3D canvas writes its size into, read by the drag pan.
     pub(crate) fn view_size(&self) -> Rc<Cell<(f32, f32)>> {
         Rc::clone(&self.view_size)
-    }
-
-    /// Draws the streaming or filled plot: the top bar, the mode buttons, the body and the legend.
-    fn render_data(
-        &self,
-        model: Rc<RefCell<OrbitPlotModel>>,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let status = self.state.status_line();
-        let name = model.borrow().name().to_owned();
-        let body = match self.mode {
-            OrbitMode::Orbit => orbit_canvas(self, Rc::clone(&model), theme, cx).into_any_element(),
-            OrbitMode::Table => {
-                render_orbit_table(self, Rc::clone(&model), theme, cx).into_any_element()
-            }
-        };
-        let names = model.borrow().objects().to_vec();
-        let legend_row = legend(names, theme);
-        v_flex()
-            .id("orbit-plot")
-            .test_support()
-            .aria_label(format!("{name} orbit view"))
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .bg(theme.background)
-            .on_key_down(cx.listener(OrbitPlotView::on_playback_key))
-            .child(meta_bar(&name, status, theme))
-            .child(
-                h_flex()
-                    .gap(px(SPACE_2))
-                    .px(px(SPACE_3))
-                    .pt(px(SPACE_2))
-                    .flex_shrink_0()
-                    .child(mode_button(
-                        ModeButton {
-                            id: "orbit-plot-mode-orbit",
-                            label: "3D view",
-                            focus: self.orbit_mode_focus(),
-                            selected: self.mode == OrbitMode::Orbit,
-                        },
-                        theme,
-                        cx,
-                        |this: &mut OrbitPlotView, cx| this.set_mode(OrbitMode::Orbit, cx),
-                    ))
-                    .child(mode_button(
-                        ModeButton {
-                            id: "orbit-plot-mode-table",
-                            label: "Table",
-                            focus: self.table_mode_focus(),
-                            selected: self.mode == OrbitMode::Table,
-                        },
-                        theme,
-                        cx,
-                        |this: &mut OrbitPlotView, cx| this.set_mode(OrbitMode::Table, cx),
-                    ))
-                    .child(reset_button(self, theme, cx)),
-            )
-            .child(self.playback_controls(theme, cx))
-            .child(body)
-            .child(
-                div()
-                    .px(px(SPACE_3))
-                    .py(px(SPACE_2))
-                    .flex_shrink_0()
-                    .child(legend_row),
-            )
     }
 
     /// Moves the table cursor for arrow, Page, Home and End keys.

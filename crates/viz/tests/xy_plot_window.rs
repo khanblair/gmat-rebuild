@@ -135,25 +135,32 @@ fn focused_id(cx: &mut VisualTestContext) -> Option<gpui_kit::FocusHandle> {
     cx.update(|window, app| window.focused(app))
 }
 
-/// Tab and Shift+Tab move between the Plot and Table buttons through the Root
+/// Tab and Shift+Tab move between the Data table button and the table, through the Root
 /// wrapper, the same way they do in the app window.
 #[gpui_kit::test]
-fn tab_and_shift_tab_move_between_the_mode_buttons(cx: &mut TestAppContext) {
+fn tab_and_shift_tab_move_between_the_mode_button_and_the_table(cx: &mut TestAppContext) {
     let (view, cx) = open_view(cx);
     update_view(cx, &view, |v, cx| v.open(open_frame(), cx));
     update_view(cx, &view, |v, cx| v.append(points(0, 30), cx));
-    focus_mode(cx, &view, ViewMode::Plot);
-    let plot = focused_id(cx);
+    focus_mode(cx, &view, ViewMode::Table);
+    let button = focused_id(cx);
+    cx.update(|window, app| window.press("enter", app));
+    settle(cx);
 
     cx.simulate_keystrokes("tab");
     settle(cx);
     let table = focused_id(cx);
-    assert!(plot.is_some() && table.is_some());
-    assert_ne!(plot, table, "Tab moves from Plot to Table");
+    assert!(button.is_some() && table.is_some());
+    assert_ne!(button, table, "Tab moves from the button to the table");
 
     cx.simulate_keystrokes("shift-tab");
     settle(cx);
-    assert_eq!(focused_id(cx), plot, "Shift+Tab moves back to Plot");
+    assert_eq!(focused_id(cx), button, "Shift+Tab moves back to the button");
+
+    // The same button leads back to the plot.
+    cx.update(|window, app| window.press("enter", app));
+    settle(cx);
+    assert_eq!(cx.update(|_, app| view.read(app).mode()), ViewMode::Plot);
 }
 
 /// Enter on the focused Table button switches to the table.

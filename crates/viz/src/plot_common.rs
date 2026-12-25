@@ -1,13 +1,11 @@
-//! Pieces the orbit view and the ground track share: the top bar, the mode buttons,
-//! the legend, and the strokes, markers and swatches they paint with.
+//! Pieces the orbit view and the ground track share: the legend, and the strokes,
+//! markers and swatches they paint with.
 
 use gpui_kit::{
-    Bounds, ClickEvent, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, PathBuilder, Pixels, Point, StatefulInteractiveElement as _, Styled,
-    TestSupportExt as _, Window, canvas, component::Theme, component::h_flex, div, point,
-    prelude::FluentBuilder as _, px,
+    Bounds, Div, Hsla, ParentElement, PathBuilder, Pixels, Point, Styled, Window, canvas,
+    component::h_flex, div, point, px,
 };
-use ui::tokens::{CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_2, SPACE_3, TYPE_LABEL_SIZE};
+use ui::tokens::{SPACE_2, SPACE_3, TYPE_LABEL_SIZE};
 
 use crate::style::{Marker, SeriesStyle, marker_path, series};
 
@@ -25,81 +23,8 @@ pub struct Pen<'a> {
     pub dash: Option<&'a [Pixels]>,
 }
 
-/// Top bar with the plot name, and the point count with any dropped points.
-pub fn meta_bar(name: &str, status: String, theme: &Theme) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .h(px(CONTROL_HEIGHT))
-        .flex_shrink_0()
-        .items_center()
-        .justify_between()
-        .gap(px(SPACE_3))
-        .px(px(SPACE_3))
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.foreground)
-                .child(name.to_owned()),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(status),
-        )
-}
-
-/// What one mode button shows and where its focus goes.
-pub struct ModeButton<'a> {
-    /// Element id, unique in the view.
-    pub id: &'static str,
-    pub label: &'static str,
-    pub focus: &'a FocusHandle,
-    /// True when this button's view is the one shown; the button then has a filled background.
-    pub selected: bool,
-}
-
-/// A text button that switches the view mode. Click, Enter or Space runs `select`.
-pub fn mode_button<V: 'static>(
-    button: ModeButton,
-    theme: &Theme,
-    cx: &mut Context<V>,
-    select: impl Fn(&mut V, &mut Context<V>) + Clone + 'static,
-) -> impl IntoElement {
-    let click = select.clone();
-    div()
-        .id(button.id)
-        .track_focus(button.focus)
-        .tab_stop(true)
-        .test_support()
-        .aria_label(button.label)
-        .h(px(CONTROL_HEIGHT))
-        .px(px(SPACE_3))
-        .flex()
-        .items_center()
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(theme.border)
-        .text_size(px(TYPE_LABEL_SIZE))
-        .text_color(theme.foreground)
-        .when(button.selected, |element| element.bg(theme.muted))
-        .child(button.label)
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| click(this, cx)))
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                select(this, cx);
-            }
-        }))
-}
-
 /// Legend: one swatch and name per object, in index order.
-pub fn legend(names: Vec<String>, theme: &Theme) -> impl IntoElement {
+pub fn legend(names: Vec<String>, text: Hsla) -> Div {
     h_flex()
         .gap(px(SPACE_3))
         .flex_wrap()
@@ -109,7 +34,7 @@ pub fn legend(names: Vec<String>, theme: &Theme) -> impl IntoElement {
                 .gap(px(SPACE_2))
                 .items_center()
                 .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.foreground)
+                .text_color(text)
                 .child(
                     div().w(px(SWATCH.0)).h(px(SWATCH.1)).flex_shrink_0().child(
                         canvas(
