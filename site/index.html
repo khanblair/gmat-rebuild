@@ -30,8 +30,10 @@
       </a>
       <nav aria-label="Main">
         <ul class="nav-list">
-          <li><a href="#features">Features</a></li>
+          <li><a href="#tour">Tour</a></li>
+          <li><a href="#agent">Agent</a></li>
           <li><a href="#download">Download</a></li>
+          <li><a href="#questions">Questions</a></li>
           <li><a href="https://github.com/khanblair/gmat-rebuild" target="_blank" rel="noopener noreferrer">GitHub</a></li>
         </ul>
       </nav>
@@ -43,7 +45,7 @@
       <div class="wrap hero-inner">
         <div class="hero-copy">
           <h1 id="hero-title">Design space missions on your Mac</h1>
-          <p class="lede">NASA's GMAT engine, unchanged, behind a new native interface with an AI agent.</p>
+          <p class="lede">NASA's General Mission Analysis Tool (GMAT) engine, its C++ code unchanged, behind a new native interface with an AI agent that writes, runs and checks missions.</p>
           <div class="actions">
             <a class="button button-primary" href="#download">Download for Mac</a>
             <a class="button button-secondary" href="https://github.com/khanblair/gmat-rebuild" target="_blank" rel="noopener noreferrer">View source</a>
@@ -67,17 +69,64 @@
       </div>
     </section>
 
+    <div class="wrap wrap-wide hero-shot">
+      <figure class="shot">
+        <a href="screenshots/script.webp"><img src="screenshots/script.webp" width="1800" height="1072" alt="Periapsis with the resource tree, the script editor, run messages and the agent panel"></a>
+        <figcaption>A transfer to geostationary radius after its run: the solver converged in 7 iterations.</figcaption>
+      </figure>
+    </div>
+
     <section class="block" aria-labelledby="numbers-title">
       <div class="wrap narrow">
         <h2 id="numbers-title">The same numbers as GMAT</h2>
-        <p>The mathematics is GMAT R2026a's own C++ code. Our Apple Silicon build is compared with stock GMAT on its 162 sample missions. The 15 samples with noisy output are not judged on numbers.</p>
+        <p>GMAT is a capable, open source mission analysis system from NASA Goddard Space Flight Center. It is also hard to learn, and hardest to use on a Mac. Periapsis keeps the engine and replaces what is around it.</p>
+        <p>The mathematics is GMAT R2026a's own C++ code. Our Apple Silicon build is compared with stock GMAT on its 162 sample missions, within a tolerance recorded for each kind of value. The 15 samples with noisy output are not judged on numbers.</p>
+        <p>Each mission and run has its own engine process. If one fails, that run ends and the app stays open.</p>
       </div>
     </section>
 
-    <section class="block block-wide" id="features" aria-labelledby="features-title">
-      <div class="wrap">
+    <section class="block" id="tour" aria-labelledby="tour-title">
+      <div class="wrap wrap-wide">
+        <h2 id="tour-title">Watch the run as it happens</h2>
+        <p class="intro">The 3D orbit view, ground tracks on GMAT's Earth map and XY plots fill in while the mission runs. Replay a plot, read its values as a table, or pause and stop the run.</p>
+        <figure class="shot">
+          <a href="screenshots/orbit.webp"><img src="screenshots/orbit.webp" width="1800" height="1072" loading="lazy" alt="3D view of orbits rising from low Earth orbit to geostationary radius"></a>
+          <figcaption>The 3D orbit view. Drag or use the arrow keys to turn it.</figcaption>
+        </figure>
+        <div class="pair">
+          <figure class="shot">
+            <a href="screenshots/ground-track.webp"><img src="screenshots/ground-track.webp" width="1800" height="1072" loading="lazy" alt="Ground track of an inclined orbit over a map of the Earth"></a>
+            <figcaption>Three hours of an inclined low Earth orbit.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a href="screenshots/xy-plot.webp"><img src="screenshots/xy-plot.webp" width="1800" height="1072" loading="lazy" alt="Line plot of orbit radius against elapsed days"></a>
+            <figcaption>Orbit radius against time, with the final and peak values.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="solver-title">
+      <div class="wrap wrap-wide">
+        <h2 id="solver-title">Know whether the solver converged</h2>
+        <p class="intro">GMAT exits successfully even when a targeter fails. Periapsis reads the solver status and says so. The run record lists each goal, what you asked for, what the run reached and how far it missed.</p>
+        <div class="pair">
+          <figure class="shot">
+            <a href="screenshots/run-record.webp"><img src="screenshots/run-record.webp" width="1800" height="1072" loading="lazy" alt="Run record with two goals met and the two burn sizes"></a>
+            <figcaption>Converged: both goals met, with the burns the solver chose.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a href="screenshots/not-converged.webp"><img src="screenshots/not-converged.webp" width="1800" height="1072" loading="lazy" alt="Run record with two goals missed after three iterations"></a>
+            <figcaption>Not converged: the same mission limited to three iterations.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" id="features" aria-labelledby="features-title">
+      <div class="wrap wrap-wide">
         <h2 id="features-title">Write the script or click the tree</h2>
-        <p class="intro">The resource and mission trees stay in step with the script. Load errors show on the line that caused them, and a solver that did not converge says so.</p>
+        <p class="intro">The resource and mission trees stay in step with the script. Edit either one and the other follows. A load error shows on the line that caused it.</p>
         <figure class="code-figure">
           <pre tabindex="0"><code>Target DC1;
    Vary DC1(TOI.Element1 = 1.0);
@@ -87,15 +136,26 @@
 EndTarget;</code></pre>
           <figcaption>A GMAT targeter: find the burn that raises an orbit to geostationary radius.</figcaption>
         </figure>
+        <div class="pair">
+          <figure class="shot">
+            <a href="screenshots/load-error.webp"><img src="screenshots/load-error.webp" width="1800" height="1072" loading="lazy" alt="Script editor with line 10 marked as the cause of a load error"></a>
+            <figcaption>A typing mistake, marked where it is.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a href="screenshots/resource-form.webp"><img src="screenshots/resource-form.webp" width="1800" height="1072" loading="lazy" alt="Form with the epoch and orbit state of a spacecraft"></a>
+            <figcaption>A spacecraft as a form, with units where GMAT reports them.</figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
-    <section class="block" aria-labelledby="agent-title">
-      <div class="wrap">
+    <section class="block" id="agent" aria-labelledby="agent-title">
+      <div class="wrap wrap-wide">
         <div class="split">
           <div>
             <h2 id="agent-title">An agent that asks before it acts</h2>
-            <p>Bring your own key for Claude, OpenAI, OpenRouter, DeepSeek or Gemini, and choose how much the agent may do.</p>
+            <p>Bring your own key for Claude, OpenAI, OpenRouter, DeepSeek or Gemini, and choose how much the agent may do. It works through the same actions as the interface, and every action is written to an audit log.</p>
+            <p>Before it edits a file you see the change line by line. An allowed edit can be undone.</p>
           </div>
           <dl class="modes">
             <div>
@@ -120,15 +180,45 @@ EndTarget;</code></pre>
             </div>
           </dl>
         </div>
+        <div class="pair">
+          <figure class="shot">
+            <a href="screenshots/agent-approval.webp"><img src="screenshots/agent-approval.webp" width="1800" height="1072" loading="lazy" alt="Approval card with a diff that lowers the solver iteration limit"></a>
+            <figcaption>An edit waiting for you. Taken with a scripted test provider in place of a live model.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a href="screenshots/permission-modes.webp"><img src="screenshots/permission-modes.webp" width="1800" height="1072" loading="lazy" alt="Menu that lists the permission modes and what each allows"></a>
+            <figcaption>The mode is chosen in the chat box.</figcaption>
+          </figure>
+        </div>
+        <div class="pair">
+          <figure class="shot">
+            <a href="screenshots/permissions.webp"><img src="screenshots/permissions.webp" width="1800" height="1072" loading="lazy" alt="Permission settings with a rule choice for each action"></a>
+            <figcaption>Saved rules for single actions.</figcaption>
+          </figure>
+          <figure class="shot">
+            <a href="screenshots/providers.webp"><img src="screenshots/providers.webp" width="1800" height="1072" loading="lazy" alt="Provider settings with fields for a key, a model and a base URL"></a>
+            <figcaption>Your keys stay in the macOS Keychain.</figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
-    <section class="block" aria-labelledby="run-title">
-      <div class="wrap narrow">
-        <h2 id="run-title">Watch the run as it happens</h2>
-        <p>XY plots, ground tracks on GMAT's Earth map and a 3D orbit view fill in while the mission runs. Stop a run at any point.</p>
-        <h3>Private by design</h3>
-        <p>Keys stay in the macOS Keychain. Every run starts in a sandbox. The app opens no network port and sends no telemetry.</p>
+    <section class="block" aria-labelledby="private-title">
+      <div class="wrap wrap-wide">
+        <div class="split">
+          <div>
+            <h2 id="private-title">Private by design</h2>
+            <p>Keys stay in the macOS Keychain, never in a file or a log. The app opens no network port and sends no telemetry.</p>
+            <p>The provider you choose receives the conversation, and the script and result text the agent reads. Its terms apply.</p>
+            <p>Every run starts in a sandbox that limits what a mission script can reach. A mission that could write outside your workspace or start other programs is checked before it runs.</p>
+            <h3>Automation</h3>
+            <p>An outside tool that speaks the Model Context Protocol can read and run missions under the same permission rules. A command line runner runs missions without a window. Both are built from the source code.</p>
+          </div>
+          <figure class="shot">
+            <a href="screenshots/light.webp"><img src="screenshots/light.webp" width="1800" height="1072" loading="lazy" alt="The orbit view with the light theme around it"></a>
+            <figcaption>Light and dark, following macOS or your own choice.</figcaption>
+          </figure>
+        </div>
       </div>
     </section>
 
@@ -146,11 +236,42 @@ EndTarget;</code></pre>
 
         <h3>First open</h3>
         <ol class="steps">
+          <li>Compare the file's SHA-256 with the one on the release page: <code>shasum -a 256</code> and the file name.</li>
           <li>Unzip and move Periapsis to your Applications folder.</li>
           <li>Open it once. macOS blocks it because the app is not signed or notarized.</li>
           <li>Open System Settings, Privacy &amp; Security, and choose Open Anyway.</li>
           <li>In Periapsis, open Settings, GMAT engine, and choose your GMAT folder.</li>
         </ol>
+      </div>
+    </section>
+
+    <section class="block" id="questions" aria-labelledby="questions-title">
+      <div class="wrap narrow">
+        <h2 id="questions-title">Questions</h2>
+        <details>
+          <summary>Is this made by NASA?</summary>
+          <p>No. Periapsis is an independent open source project. It uses GMAT, which NASA publishes as open source.</p>
+        </details>
+        <details>
+          <summary>Why do I need my own copy of GMAT?</summary>
+          <p>The app holds the engine but none of GMAT's data files, such as planetary positions and Earth orientation. You point it at your GMAT R2026a folder once.</p>
+        </details>
+        <details>
+          <summary>Why does macOS block it the first time?</summary>
+          <p>The releases are not signed or notarized with Apple. You can also build the app from the source code yourself.</p>
+        </details>
+        <details>
+          <summary>Does it run on an Intel Mac?</summary>
+          <p>No. Releases are for Apple Silicon only.</p>
+        </details>
+        <details>
+          <summary>Do I need the agent or an API key?</summary>
+          <p>No. Editing, running, plots and run records work without any key.</p>
+        </details>
+        <details>
+          <summary>Can I use it for real missions?</summary>
+          <p>Not for flight operations. It is in early development. Check any result you rely on against stock GMAT.</p>
+        </details>
       </div>
     </section>
   </main>

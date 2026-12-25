@@ -369,6 +369,99 @@ a:hover {
   margin-bottom: 2rem;
 }
 
+/* Screenshots */
+
+.wrap-wide {
+  max-width: 1240px;
+}
+
+.shot {
+  margin: 2rem 0 0;
+  min-width: 0;
+}
+
+.shot a {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+
+.shot a:hover {
+  border-color: var(--accent);
+}
+
+.shot img {
+  width: 100%;
+  height: auto;
+}
+
+.shot figcaption {
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.hero-shot {
+  padding-bottom: var(--section-space);
+}
+
+.hero-shot .shot {
+  margin-top: 0;
+}
+
+.pair {
+  display: grid;
+  column-gap: 1.5rem;
+}
+
+@media (min-width: 760px) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Questions */
+
+details {
+  margin-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+details:first-of-type {
+  margin-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+
+summary {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+summary::after {
+  content: "+";
+  margin-inline-start: auto;
+  padding-inline-start: 1rem;
+  color: var(--muted);
+}
+
+details[open] summary::after {
+  content: "-";
+}
+
+details p {
+  padding-bottom: 1rem;
+  color: var(--muted);
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.9375em;
+}
+
 /* Code block */
 
 .code-figure {
@@ -399,6 +492,10 @@ a:hover {
 .split {
   display: grid;
   gap: 2.5rem;
+}
+
+.split > * {
+  min-width: 0;
 }
 
 .modes {
