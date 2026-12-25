@@ -4,11 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# Screenshot and input driver for checking the interface. Never enable it in a release.
+driver = ["gpui-kit/driver"]
+
 [dependencies]
 agent = { path = "../agent" }
 futures.workspace = true
 gpui-kit.workspace = true
 ui = { path = "../ui" }
+updater = { path = "../updater" }
 app-core = { path = "../app-core" }
 engine-protocol = { path = "../engine-protocol" }
 mcp = { path = "../mcp" }

@@ -44,19 +44,26 @@ mod app_menu_tests;
 mod command_templates;
 #[cfg(test)]
 mod completion_live_tests;
+mod confirm_dialog;
 mod documents;
 #[cfg(test)]
 mod documents_window_tests;
+#[cfg(feature = "driver")]
+mod driver_storage;
 #[cfg(test)]
 mod empty_state_tests;
+mod field_units;
 mod gmat_install;
 mod gmat_window;
 mod gmat_wiring;
 #[cfg(test)]
 mod gmat_wiring_tests;
+mod goal_units;
+mod header_miss;
 #[cfg(test)]
 mod help_window_tests;
 mod help_wiring;
+mod load_rows;
 mod mcp_approval;
 #[cfg(test)]
 mod mcp_run_results_window_tests;
@@ -69,6 +76,7 @@ mod mcp_wiring;
 #[cfg(test)]
 mod messages_tests;
 mod mission_book;
+mod mission_close;
 mod mission_events;
 #[cfg(test)]
 mod mission_nested_tests;
@@ -84,6 +92,7 @@ mod model_choice_tests;
 mod new_mission;
 #[cfg(test)]
 mod new_mission_tests;
+mod outline_lit;
 #[cfg(test)]
 mod outline_tests;
 mod output_load;
@@ -108,15 +117,23 @@ mod provider_settings_wiring_tests;
 mod recent_missions;
 #[cfg(test)]
 mod recent_missions_tests;
+mod record_sheet;
+mod record_wiring;
+mod report_writer;
 mod resource_book;
 mod resource_catalog;
 #[cfg(test)]
 mod resource_catalog_tests;
 mod resource_events;
+#[cfg(test)]
+mod resource_forms_tests;
+mod resource_line;
 mod resource_ops;
+mod resource_rules;
 #[cfg(test)]
 mod resource_tests;
 mod run_config;
+mod run_confirm;
 mod run_controller;
 mod run_controller_follow;
 #[cfg(test)]
@@ -169,11 +186,14 @@ mod shell_agent_panel;
 mod shell_body;
 mod shell_documents;
 mod shell_editor_actions;
+mod shell_panels;
 mod shell_provider_settings;
 #[cfg(test)]
 mod shell_test_api;
 #[cfg(test)]
 mod shell_tests;
+mod solver_limit;
+mod solver_shown;
 mod summary_book;
 mod summary_ops;
 #[cfg(test)]
@@ -204,6 +224,14 @@ use ui::tokens::{
 
 use crate::{run_config::RunAppConfig, shell::MainWindow};
 
+/// The saved provider settings. A `driver` build keeps keys in memory, never in the Keychain.
+fn provider_storage(path: std::path::PathBuf) -> provider_settings_store::ProviderStorage {
+    #[cfg(feature = "driver")]
+    return driver_storage::storage(path);
+    #[cfg(not(feature = "driver"))]
+    provider_settings_store::ProviderStorage::keychain(path)
+}
+
 fn main() {
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
@@ -216,7 +244,7 @@ fn main() {
             actions::bind_keys(cx);
             cx.set_menus(app_menu::menus(&[]));
             match run_config::default_settings_path() {
-                Ok(path) => cx.set_global(provider_settings_store::ProviderStorage::keychain(path)),
+                Ok(path) => cx.set_global(provider_storage(path)),
                 Err(err) => eprintln!("{err}"),
             }
 

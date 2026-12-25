@@ -32,6 +32,7 @@ impl gpui_kit::Global for ProviderStorage {}
 
 impl ProviderStorage {
     /// The real storage: the given settings file and the macOS Keychain.
+    #[cfg_attr(feature = "driver", allow(dead_code))]
     pub fn keychain(settings_path: PathBuf) -> Self {
         Self {
             settings: SettingsStore::new(settings_path),
