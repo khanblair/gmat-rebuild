@@ -1,4 +1,5 @@
 #include "host.hpp"
+#include "plugins_off.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -106,6 +107,8 @@ bool EngineHost::write_startup_file(const std::string& path)
       return false;
    std::string line;
    while (std::getline(input, line)) {
+      if (plugin_is_off(line))
+         continue;
       line = startup_line(line);
       output << line << '\n';
    }

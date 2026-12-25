@@ -18,6 +18,7 @@
 #include "Validator.hpp"
 #include "message_receiver.hpp"
 #include "openframes_factory.hpp"
+#include "plugins_off.hpp"
 
 namespace {
 
@@ -62,8 +63,10 @@ bool write_startup(const std::string& engine, const std::string& output,
    if (!input || !out)
       return false;
    std::string line;
-   while (std::getline(input, line))
-      out << startup_line(line, engine, output, data) << '\n';
+   while (std::getline(input, line)) {
+      if (!plugin_is_off(line))
+         out << startup_line(line, engine, output, data) << '\n';
+   }
    return out.good();
 }
 
