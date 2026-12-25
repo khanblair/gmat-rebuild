@@ -78,6 +78,9 @@ pub struct RunRecord {
     pub reason: Option<String>,
     pub engine_status: Option<i32>,
     pub plot_points_dropped: u64,
+    /// Engine plugins the user had turned off when the run started.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugins_off: Vec<String>,
 }
 
 impl RunRecord {
@@ -101,6 +104,7 @@ impl RunRecord {
             reason: None,
             engine_status: None,
             plot_points_dropped: 0,
+            plugins_off: Vec::new(),
         }
     }
 }

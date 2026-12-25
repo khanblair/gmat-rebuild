@@ -19,7 +19,7 @@ use crate::run_check::{
     CHECK_TIME_LIMIT, CheckDir, CheckScope, CheckedStart, RunChecker, classify_checked,
 };
 use crate::run_registry::{
-    LaunchedRun, RunLaunchError, RunLauncher, RunRegistry, RunRegistryError, RunSlot,
+    LaunchPaths, LaunchedRun, RunLaunchError, RunLauncher, RunRegistry, RunRegistryError, RunSlot,
 };
 use crate::run_store::RunInspection;
 
@@ -106,6 +106,25 @@ impl RunHandles {
             std::mem::replace(&mut config.registry, registry)
         };
         drop(old);
+    }
+
+    /// Points later launches at another engine and install. The registry stays, with its live
+    /// runs and messages.
+    pub(crate) fn set_engine(&self, engine: Option<EnginePaths>, install: Option<PathBuf>) {
+        let data_dir = data_dir_of(install.as_deref());
+        let (host_binary, engine_dir) = engine.clone().unzip();
+        let registry = {
+            let mut config = lock_config(&self.config);
+            config.engine = engine;
+            config.install = install;
+            config.registry.clone()
+        };
+        // Outside the lock: closing a kept host can wait on its process.
+        registry.set_launch_paths(LaunchPaths {
+            host_binary,
+            engine_dir,
+            data_dir,
+        });
     }
 
     /// The registry as it is now. A call takes one snapshot and uses it throughout.

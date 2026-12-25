@@ -1,17 +1,17 @@
 //! Deleting every saved run of a workspace, on temporary workspaces only.
 
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use app_core::RunDeleteError;
 use app_core::actions::{ActionOutput, ActionSession, CallOutcome, MINIMAL_MISSION_SCRIPT};
 use app_core::audit::{AuditLog, RotationConfig};
 use app_core::run_registry::{LaunchedRun, RunControl, RunLaunchError, RunLauncher};
 use app_core::run_store::RunStoreError;
+use app_core::{DeletedRuns, RunDeleteError};
 use engine_client::{LaunchConfig, RunEnd, RunEvent};
 use engine_protocol::EndStatus;
 use futures::SinkExt;
@@ -49,6 +49,16 @@ impl TestEnv {
         ActionSession::new(&self.workspace, Arc::new(audit)).expect("session")
     }
 
+    /// The audit lines of "delete all", oldest first.
+    fn delete_lines(&self) -> Vec<String> {
+        fs::read_to_string(&self.audit_path)
+            .expect("audit log")
+            .lines()
+            .filter(|line| line.contains("run.delete_all"))
+            .map(str::to_owned)
+            .collect()
+    }
+
     fn runs(&self) -> PathBuf {
         self.workspace.join(".gmat-rebuild/runs")
     }
@@ -77,12 +87,19 @@ impl Drop for TestEnv {
     }
 }
 
+fn deleted(removed: usize) -> DeletedRuns {
+    DeletedRuns {
+        removed,
+        audit_problem: None,
+    }
+}
+
 fn assert_sentinel(outside: &std::path::Path) {
     let text = fs::read_to_string(outside.join("sentinel.txt")).expect("sentinel is still there");
     assert_eq!(text, "keep me");
 }
 
-fn assert_refused_link(result: Result<usize, RunDeleteError>) {
+fn assert_refused_link(result: Result<DeletedRuns, RunDeleteError>) {
     assert!(
         matches!(
             result,
@@ -111,7 +128,7 @@ fn every_run_folder_goes_and_the_audit_log_stays() {
     fs::create_dir_all(&other).expect("other state");
 
     assert_eq!(session.run_folder_count().expect("count"), 2);
-    assert_eq!(session.delete_all_runs().expect("delete"), 2);
+    assert_eq!(session.delete_all_runs().expect("delete"), deleted(2));
 
     assert_eq!(session.run_folder_count().expect("count"), 0);
     assert!(!env.runs().join("20260101000000-0001").exists());
@@ -119,10 +136,50 @@ fn every_run_folder_goes_and_the_audit_log_stays() {
     assert!(env.runs().join("note").is_file());
     assert!(other.is_dir());
     assert!(env.workspace.join("m.script").is_file());
-    let log = fs::read_to_string(&env.audit_path).expect("audit log");
-    let line = log.lines().last().expect("audit line");
-    assert!(line.contains("run.delete_all"), "{line}");
-    assert!(line.contains("user"), "{line}");
+    // One line before the delete and one after it.
+    let lines = env.delete_lines();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("recorded"), "{}", lines[0]);
+    assert!(lines[1].contains("succeeded"), "{}", lines[1]);
+    assert!(lines.iter().all(|line| line.contains("user")), "{lines:?}");
+}
+
+#[test]
+fn a_delete_that_stops_part_way_says_how_many_runs_went() {
+    let env = TestEnv::new("partial");
+    let session = env.session();
+    env.add_run("20260101000000-0001");
+    let second = env.add_run("20260101000000-0002");
+    let locked = second.join("output/locked");
+    fs::create_dir_all(&locked).expect("locked folder");
+    fs::write(locked.join("held"), "x").expect("held file");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).expect("lock");
+
+    let result = session.delete_all_runs();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).expect("unlock");
+
+    let message = result.expect_err("the delete stops").to_string();
+    assert!(message.contains("removed 1 of 2 runs"), "{message}");
+    assert!(!env.runs().join("20260101000000-0001").exists());
+    assert!(second.exists());
+    let lines = env.delete_lines();
+    assert!(lines.last().expect("line").contains("failed"), "{lines:?}");
+}
+
+#[test]
+fn an_audit_write_that_fails_after_the_delete_does_not_fail_the_delete() {
+    let env = TestEnv::new("audit-after");
+    // The log sits in a run folder, so the delete itself takes away the place to write to.
+    let run = env.add_run("20260101000000-0001");
+    let audit =
+        AuditLog::open(run.join("log/audit.jsonl"), RotationConfig::default()).expect("audit");
+    let session = ActionSession::new(&env.workspace, Arc::new(audit)).expect("session");
+
+    let done = session.delete_all_runs().expect("the delete went through");
+
+    assert_eq!(done.removed, 1);
+    assert!(done.audit_problem.is_some(), "the missing line is reported");
+    assert!(!run.exists());
 }
 
 #[test]
@@ -130,7 +187,7 @@ fn a_workspace_with_no_runs_deletes_nothing() {
     let env = TestEnv::new("none");
     let session = env.session();
     assert_eq!(session.run_folder_count().expect("count"), 0);
-    assert_eq!(session.delete_all_runs().expect("delete"), 0);
+    assert_eq!(session.delete_all_runs().expect("delete"), deleted(0));
 }
 
 #[test]
@@ -189,7 +246,7 @@ fn a_link_inside_a_run_is_removed_and_never_followed() {
     symlink(&outside, run.join("output/.engine-paths/data")).expect("folder link");
     symlink(outside.join("sentinel.txt"), run.join("output/file-link")).expect("file link");
 
-    assert_eq!(session.delete_all_runs().expect("delete"), 1);
+    assert_eq!(session.delete_all_runs().expect("delete"), deleted(1));
 
     assert!(!run.exists());
     assert_sentinel(&outside);
@@ -260,14 +317,22 @@ fn nothing_is_deleted_while_a_run_is_live() {
         matches!(refused, Err(RunDeleteError::RunActive)),
         "{refused:?}"
     );
-    assert!(env.runs().join(&run_id).join("record.json").is_file());
+    let record_kept = env.runs().join(&run_id).join("record.json").is_file();
+    let lines = env.delete_lines();
+    let open = session.has_open_runs();
 
     launcher.end_all();
+    assert!(open, "a live run is open");
+    assert!(record_kept);
+    assert!(
+        lines.last().is_some_and(|line| line.contains("refused")),
+        "{lines:?}"
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match session.delete_all_runs() {
-            Ok(count) => {
-                assert_eq!(count, 1);
+            Ok(done) => {
+                assert_eq!(done, deleted(1));
                 break;
             }
             Err(RunDeleteError::RunActive) => {
@@ -278,4 +343,5 @@ fn nothing_is_deleted_while_a_run_is_live() {
         }
     }
     assert!(!env.runs().join(&run_id).exists());
+    assert!(!session.has_open_runs());
 }

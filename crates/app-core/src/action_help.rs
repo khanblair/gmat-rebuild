@@ -53,8 +53,9 @@ impl ActionSession {
     /// The help pages: the install's `docs/help/html` when it exists, else the engine
     /// folder's pages. None when there is neither.
     pub fn help_library(&self) -> Option<HelpLibrary> {
-        let engine_dir = self.engine.as_ref().map(|(_, dir)| dir.as_path());
-        crate::gmat_install::help_library(self.gmat_install.as_deref(), engine_dir)
+        let engine = self.runs.engine();
+        let engine_dir = engine.as_ref().map(|(_, dir)| dir.as_path());
+        crate::gmat_install::help_library(self.runs.install().as_deref(), engine_dir)
     }
 }
 

@@ -56,11 +56,9 @@ pub struct ActionSession {
     store: Arc<RunStore>,
     launcher: Arc<dyn RunLauncher>,
     checker: Arc<dyn RunChecker>,
-    pub(crate) engine: Option<(PathBuf, PathBuf)>,
-    /// The GMAT install folder set by `with_gmat_install`.
-    pub(crate) gmat_install: Option<PathBuf>,
     pub(crate) workspace: PathBuf,
-    pub(crate) catalog: std::sync::OnceLock<Arc<crate::engine_catalog::EngineCatalog>>,
+    /// Made on first use. Cleared when the engine configuration changes.
+    pub(crate) catalog: Mutex<Option<Arc<crate::engine_catalog::EngineCatalog>>>,
 }
 
 impl ActionSession {
@@ -78,7 +76,7 @@ impl ActionSession {
         let workspace = undo.workspace_root().to_path_buf();
         let mut session = Self {
             workspace,
-            catalog: std::sync::OnceLock::new(),
+            catalog: Mutex::default(),
             state: Arc::new(Mutex::new(SessionState {
                 mode: PermissionMode::default(),
                 allowances: SessionAllowances::new(),
@@ -105,10 +103,8 @@ impl ActionSession {
             store,
             launcher,
             checker,
-            engine: None,
-            gmat_install: None,
         };
-        session.rebuild_runs();
+        session.rebuild_runs(None, None);
         Ok(session)
     }
 
@@ -121,9 +117,8 @@ impl ActionSession {
         host_binary: impl Into<PathBuf>,
         engine_dir: impl Into<PathBuf>,
     ) -> Self {
-        self.engine = Some((host_binary.into(), engine_dir.into()));
-        self.catalog = std::sync::OnceLock::new();
-        self.rebuild_runs();
+        let engine = (host_binary.into(), engine_dir.into());
+        self.rebuild_runs(Some(engine), self.runs.install());
         self
     }
 
@@ -131,9 +126,7 @@ impl ActionSession {
     /// Every engine host launch then gets `<install>/data` as its data folder, and the help
     /// pages come from `<install>/docs/help/html`. Same timing rule as `with_engine_paths`.
     pub fn with_gmat_install(mut self, install: impl Into<PathBuf>) -> Self {
-        self.gmat_install = Some(install.into());
-        self.catalog = std::sync::OnceLock::new();
-        self.rebuild_runs();
+        self.rebuild_runs(self.runs.engine(), Some(install.into()));
         self
     }
 
@@ -141,7 +134,7 @@ impl ActionSession {
     /// pass a fake. Same timing rule as `with_engine_paths`.
     pub fn with_run_launcher(mut self, launcher: Arc<dyn RunLauncher>) -> Self {
         self.launcher = launcher;
-        self.rebuild_runs();
+        self.rebuild_runs(self.runs.engine(), self.runs.install());
         self
     }
 
@@ -149,17 +142,14 @@ impl ActionSession {
     /// pass a fake. Same timing rule as `with_engine_paths`.
     pub fn with_run_checker(mut self, checker: Arc<dyn RunChecker>) -> Self {
         self.checker = checker;
-        self.rebuild_runs();
+        self.rebuild_runs(self.runs.engine(), self.runs.install());
         self
     }
 
     /// Swaps the registry inside the shared run cell, so every handle sees it.
-    fn rebuild_runs(&mut self) {
-        let (host, dir) = match &self.engine {
-            Some((host, dir)) => (Some(host.clone()), Some(dir.clone())),
-            None => (None, None),
-        };
-        let data_dir = data_dir_of(self.gmat_install.as_deref());
+    fn rebuild_runs(&mut self, engine: Option<(PathBuf, PathBuf)>, install: Option<PathBuf>) {
+        let (host, dir) = engine.clone().unzip();
+        let data_dir = data_dir_of(install.as_deref());
         self.runs.replace(
             RunRegistry::with_launcher(
                 Arc::clone(&self.store),
@@ -168,10 +158,11 @@ impl ActionSession {
                 data_dir,
                 Arc::clone(&self.launcher),
             ),
-            self.engine.clone(),
-            self.gmat_install.clone(),
+            engine,
+            install,
             Arc::clone(&self.checker),
         );
+        self.catalog = Mutex::default();
     }
 
     /// Returns a restricted handle for the AI agent.

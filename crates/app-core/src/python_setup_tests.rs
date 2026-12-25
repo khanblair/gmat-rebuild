@@ -47,6 +47,7 @@ impl Engine {
         EngineFiles {
             dir: self.dir.clone(),
             python_library,
+            plugins_off: Vec::new(),
         }
     }
 }
@@ -137,6 +138,20 @@ fn python_call_with_plugin_absent_gives_the_setup_sentence_first() {
         assert_eq!(kinds(&findings), vec!["python-setup", "python"], "{label}");
         assert_eq!(findings[0].name, PYTHON_HINT, "{label}");
     }
+}
+
+#[test]
+fn a_turned_off_python_plugin_gives_the_setup_sentence() {
+    let engine = Engine::new("turned-off");
+    engine.startup(PLUGIN_LINE);
+    engine.plugin();
+    let mut files = engine.files(|_| true);
+    // The name is the last part of the path on the PLUGIN line, as the host compares it.
+    let line = PLUGIN_LINE.trim();
+    let name = line.rsplit('/').next().expect("plugin name");
+    files.plugins_off = vec![name.to_owned()];
+    let (_, findings) = classify_checked(Ok(python_frame(1)), &CheckScope::empty(), Some(&files));
+    assert_eq!(kinds(&findings), vec!["python-setup", "python"]);
 }
 
 #[test]

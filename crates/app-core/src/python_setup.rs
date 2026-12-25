@@ -18,6 +18,8 @@ pub(crate) type LibraryPresent = fn(u32) -> bool;
 pub(crate) struct EngineFiles {
     pub(crate) dir: PathBuf,
     pub(crate) python_library: LibraryPresent,
+    /// Plugins the user turned off. The host leaves them out of its startup file.
+    pub(crate) plugins_off: Vec<String>,
 }
 
 impl EngineFiles {
@@ -26,12 +28,13 @@ impl EngineFiles {
         Self {
             dir: dir.to_path_buf(),
             python_library: default_python_library,
+            plugins_off: engine_client::plugins_off(),
         }
     }
 
     /// True when a PythonInterface plugin is enabled, installed, and its Python is present.
     pub(crate) fn python_ready(&self) -> bool {
-        let Some(stem) = enabled_python_plugin(&self.dir) else {
+        let Some(stem) = enabled_python_plugin(&self.dir, &self.plugins_off) else {
             return false;
         };
         let Some(minor) = python_minor(&stem) else {
@@ -45,8 +48,9 @@ impl EngineFiles {
     }
 }
 
-/// The file stem of the first enabled PLUGIN line that names a PythonInterface plugin.
-fn enabled_python_plugin(dir: &Path) -> Option<String> {
+/// The file stem of the first enabled PLUGIN line that names a PythonInterface plugin and that
+/// the user has not turned off.
+fn enabled_python_plugin(dir: &Path, off: &[String]) -> Option<String> {
     let text = fs::read_to_string(dir.join(STARTUP_FILE)).ok()?;
     text.lines().find_map(|line| {
         let line = line.trim();
@@ -58,6 +62,10 @@ fn enabled_python_plugin(dir: &Path) -> Option<String> {
             return None;
         }
         let file = value.trim().rsplit('/').next()?;
+        // The host matches a turned-off name against this part of the line.
+        if off.iter().any(|name| name == file) {
+            return None;
+        }
         let stem = file.strip_suffix(".dylib").unwrap_or(file);
         stem.starts_with(PLUGIN_PREFIX).then(|| stem.to_owned())
     })

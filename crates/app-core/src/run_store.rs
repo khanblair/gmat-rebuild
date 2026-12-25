@@ -195,7 +195,8 @@ impl RunStore {
             .join(RUNS_DIR)
             .join(&id)
             .join(OUTPUT_DIR);
-        let record = RunRecord::queued(id, validated.relative, sha256_hex(&script), started);
+        let mut record = RunRecord::queued(id, validated.relative, sha256_hex(&script), started);
+        record.plugins_off = engine_client::plugins_off();
         self.save(&record)?;
         lock(&self.sources).insert(
             record.id.clone(),

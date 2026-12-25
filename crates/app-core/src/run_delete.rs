@@ -9,15 +9,15 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::MutexGuard;
+use std::sync::{Arc, MutexGuard};
 
 use rustix::fs::FileType;
 use thiserror::Error;
 
-use crate::action_dispatch::{AuditCtx, SessionState};
+use crate::action_dispatch::SessionState;
 use crate::action_types::{ActionError, RESERVED_DIR};
 use crate::actions::ActionSession;
-use crate::audit::{Actor, ArgumentDigest, AuditResult};
+use crate::audit::{Actor, ArgumentDigest, AuditEvent, AuditLog, AuditResult};
 use crate::dir_handle::{HandleError, Root};
 use crate::permissions::Decision;
 use crate::run_store::{RUNS_DIR, RunStoreError, is_valid_id};
@@ -28,6 +28,14 @@ const MAX_DEPTH: usize = 32;
 /// Tries to remove a run folder that a closing host still writes to.
 const REMOVE_TRIES: u32 = 3;
 
+/// What a delete that went through did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedRuns {
+    pub removed: usize,
+    /// Why the audit line after the delete could not be written. The runs are gone.
+    pub audit_problem: Option<String>,
+}
+
 /// Why the runs could not be deleted.
 #[derive(Debug, Error)]
 pub enum RunDeleteError {
@@ -37,6 +45,13 @@ pub enum RunDeleteError {
     Store(#[from] RunStoreError),
     #[error(transparent)]
     Action(#[from] ActionError),
+    /// The delete stopped after it began to remove files.
+    #[error("removed {removed} of {total} runs, then stopped: {source}")]
+    Partial {
+        removed: usize,
+        total: usize,
+        source: RunStoreError,
+    },
 }
 
 impl ActionSession {
@@ -45,36 +60,44 @@ impl ActionSession {
         Ok(run_folders(&self.workspace)?.len())
     }
 
-    /// Deletes every saved run of this workspace and returns how many there were. Nothing is
+    /// Records a delete the window refused before it asked for one, such as during a run.
+    pub fn note_delete_refused(&self) {
+        let Ok(audit) = self.lock_state().map(|state| Arc::clone(&state.audit)) else {
+            return;
+        };
+        // The refusal stands. A log that cannot take it changes nothing.
+        let _ = record(&audit, Decision::Refuse, AuditResult::Refused);
+    }
+
+    /// Deletes every saved run of this workspace and says how many there were. Nothing is
     /// deleted while a run is live or reserved.
     ///
     /// This is for the user's own click. It is not an action, so no agent or MCP client can
-    /// call it. The audit log records it.
-    pub fn delete_all_runs(&self) -> Result<usize, RunDeleteError> {
-        self.lock_state()?
-            .audit
-            .ensure_writable()
-            .map_err(ActionError::from)?;
+    /// call it. The audit log gets a line before the delete and one with its result. When the
+    /// first line cannot be written, nothing is deleted.
+    pub fn delete_all_runs(&self) -> Result<DeletedRuns, RunDeleteError> {
+        let audit = Arc::clone(&self.lock_state()?.audit);
+        record(&audit, Decision::Allow, AuditResult::Recorded)?;
         // The state lock is not held here: a run start takes it before it takes a run slot.
         let deleted = self
             .runs
             .registry()
-            .while_idle(|| delete_run_folders(&self.workspace))
-            .ok_or(RunDeleteError::RunActive)?;
-        let digest = ArgumentDigest::of_str("all");
-        let ctx = AuditCtx {
-            actor: Actor::User,
-            action: "run.delete_all",
-            arg_digest: &digest,
+            .while_idle(|| delete_run_folders(&self.workspace));
+        let Some(deleted) = deleted else {
+            // The refusal is the answer. A log that cannot take it changes nothing.
+            let _ = record(&audit, Decision::Refuse, AuditResult::Refused);
+            return Err(RunDeleteError::RunActive);
         };
         let result = if deleted.is_ok() {
             AuditResult::Succeeded
         } else {
             AuditResult::Failed
         };
-        self.lock_state()?
-            .record_audit(&ctx, Decision::Allow, result)?;
-        Ok(deleted?)
+        let after = record(&audit, Decision::Allow, result);
+        Ok(DeletedRuns {
+            removed: deleted?,
+            audit_problem: after.err().map(|err| err.to_string()),
+        })
     }
 
     fn lock_state(&self) -> Result<MutexGuard<'_, SessionState>, ActionError> {
@@ -82,7 +105,19 @@ impl ActionSession {
     }
 }
 
-/// The names of the run folders, after checking every folder on the way to them.
+/// One audit line of the delete. It is always the user's.
+fn record(audit: &AuditLog, decision: Decision, result: AuditResult) -> Result<(), ActionError> {
+    audit.record(AuditEvent {
+        actor: Actor::User,
+        action: "run.delete_all".to_owned(),
+        arg_digest: ArgumentDigest::of_str("all"),
+        decision,
+        result,
+    })?;
+    Ok(())
+}
+
+/// The names of the run folders, oldest first, after checking every folder on the way to them.
 fn run_folders(workspace: &Path) -> Result<Vec<OsString>, RunStoreError> {
     let runs_path = runs_path(workspace);
     let root = Root::open(workspace).map_err(|err| handle_error(&runs_path, err))?;
@@ -106,15 +141,22 @@ fn run_folders(workspace: &Path) -> Result<Vec<OsString>, RunStoreError> {
             _ => {}
         }
     }
+    ids.sort();
     Ok(ids)
 }
 
-fn delete_run_folders(workspace: &Path) -> Result<usize, RunStoreError> {
+fn delete_run_folders(workspace: &Path) -> Result<usize, RunDeleteError> {
     let ids = run_folders(workspace)?;
     let runs_path = runs_path(workspace);
     let root = Root::open(workspace).map_err(|err| handle_error(&runs_path, err))?;
-    for id in &ids {
-        remove_run_folder(&root, id, &runs_path.join(id))?;
+    for (removed, id) in ids.iter().enumerate() {
+        remove_run_folder(&root, id, &runs_path.join(id)).map_err(|source| {
+            RunDeleteError::Partial {
+                removed,
+                total: ids.len(),
+                source,
+            }
+        })?;
     }
     Ok(ids.len())
 }

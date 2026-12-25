@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 use std::thread::JoinHandle;
 
 use super::RunRegistry;
@@ -29,14 +29,20 @@ pub(crate) struct LiveRun {
     pub(crate) started: u64,
 }
 
-/// State shared by a registry and its follow threads.
-pub(crate) struct RegistryInner<L> {
-    pub(crate) store: Arc<RunStore>,
-    pub(crate) launcher: L,
+/// Where the next host launch finds the engine. A live run keeps what it was started with.
+#[derive(Clone, Default)]
+pub(crate) struct LaunchPaths {
     pub(crate) host_binary: Option<PathBuf>,
     pub(crate) engine_dir: Option<PathBuf>,
     /// The GMAT data folder of the install, given to every host launch.
     pub(crate) data_dir: Option<PathBuf>,
+}
+
+/// State shared by a registry and its follow threads.
+pub(crate) struct RegistryInner<L> {
+    pub(crate) store: Arc<RunStore>,
+    pub(crate) launcher: L,
+    paths: Mutex<LaunchPaths>,
     slots: Mutex<usize>,
     pub(crate) live: Mutex<HashMap<String, Arc<LiveRun>>>,
     /// Trackers of the newest ended runs, oldest first, for their messages.
@@ -58,9 +64,11 @@ impl<L> RegistryInner<L> {
         Self {
             store,
             launcher,
-            host_binary,
-            engine_dir,
-            data_dir,
+            paths: Mutex::new(LaunchPaths {
+                host_binary,
+                engine_dir,
+                data_dir,
+            }),
             slots: Mutex::new(0),
             live: Mutex::new(HashMap::new()),
             kept: Mutex::new(VecDeque::new()),
@@ -68,6 +76,10 @@ impl<L> RegistryInner<L> {
             follow_errors: Mutex::new(HashMap::new()),
             kept_host: Mutex::new(KeptSlot::default()),
         }
+    }
+
+    pub(crate) fn launch_paths(&self) -> LaunchPaths {
+        lock(&self.paths).clone()
     }
 
     /// Takes one slot, or returns `None` when all are in use.
@@ -163,6 +175,24 @@ impl<L> Drop for RegistryOwner<L> {
 }
 
 impl<L> RunRegistry<L> {
+    /// Changes where later launches find the engine. Live runs and the messages of ended runs
+    /// stay. The kept host of the last run is closed, because it runs the engine as it was.
+    pub(crate) fn set_launch_paths(&self, paths: LaunchPaths) {
+        let inner = &self.owner.inner;
+        *lock(&inner.paths) = paths;
+        inner.close_kept_host();
+    }
+
+    /// True while no run is live or reserved. Never waits: a delete that holds the slots
+    /// counts as not idle.
+    pub(crate) fn is_idle(&self) -> bool {
+        match self.owner.inner.slots.try_lock() {
+            Ok(slots) => *slots == 0,
+            Err(TryLockError::Poisoned(slots)) => *slots.into_inner() == 0,
+            Err(TryLockError::WouldBlock) => false,
+        }
+    }
+
     /// Runs `work` only while no run is live or reserved, and holds the slots so that none can
     /// start before it ends. The kept host of the last run is closed first, and the messages
     /// held for ended runs are dropped. `None` when a run is live or reserved.

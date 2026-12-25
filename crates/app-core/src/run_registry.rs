@@ -27,6 +27,7 @@ mod registry_summary;
 mod run_registry_tests;
 
 pub use registry_host::{EngineRunLauncher, LaunchedRun, RunControl, RunLaunchError, RunLauncher};
+pub(crate) use registry_state::LaunchPaths;
 pub use registry_state::RunSlot;
 
 use registry_state::{
@@ -180,9 +181,8 @@ where
             return Err(RunRegistryError::ForeignSlot);
         }
         // Check the engine paths before any run folder is made.
-        let (Some(host_binary), Some(engine_dir)) =
-            (inner.host_binary.clone(), inner.engine_dir.clone())
-        else {
+        let paths = inner.launch_paths();
+        let (Some(host_binary), Some(engine_dir)) = (paths.host_binary, paths.engine_dir) else {
             return Err(RunRegistryError::MissingEnginePaths);
         };
         slot.consume();
@@ -208,8 +208,8 @@ where
             started,
         });
         lock(&inner.live).insert(id.clone(), Arc::clone(&live_run));
-        let (control, events) =
-            self.launch_host(&id, &tracker, (host_binary, engine_dir), prepared)?;
+        let engine = (host_binary, engine_dir, paths.data_dir);
+        let (control, events) = self.launch_host(&id, &tracker, engine, prepared)?;
         let stop_now = install_control(&live_run, Arc::clone(&control));
         if stop_now && let Err(source) = control.stop() {
             inner.record_follow_error(&id, source.to_string());
@@ -222,11 +222,11 @@ where
         &self,
         id: &str,
         tracker: &Arc<Mutex<RunTracker>>,
-        paths: (PathBuf, PathBuf),
+        paths: (PathBuf, PathBuf, Option<PathBuf>),
         prepared: crate::run_store::PreparedRun,
     ) -> Result<(Arc<dyn RunControl>, Receiver<RunEvent>), RunRegistryError> {
-        let (host_binary, engine_dir) = paths;
-        let config = LaunchConfig::new(
+        let (host_binary, engine_dir, data_dir) = paths;
+        let mut config = LaunchConfig::new(
             host_binary,
             engine_dir,
             prepared.mission_path,
@@ -234,7 +234,9 @@ where
             true,
         )
         .with_keep_alive_after_end(KEPT_HOST_IDLE);
-        let config = with_data_dir(config, self.inner().data_dir.as_deref());
+        // The host leaves out exactly the plugins the record names.
+        config.plugins_off = prepared.record.plugins_off.clone();
+        let config = with_data_dir(config, data_dir.as_deref());
         let launched = match self.inner().launcher.launch(config) {
             Ok(launched) => launched,
             Err(source) => {

@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use engine_client::LaunchConfig;
 
@@ -27,7 +27,7 @@ impl ActionSession {
     /// Whether the session has engine paths, so a catalog can be asked for.
     #[must_use]
     pub fn has_engine(&self) -> bool {
-        self.engine.is_some()
+        self.runs.engine_ready()
     }
 
     /// The engine's describe catalog. Blocking: it can start the engine host, so call it off
@@ -35,19 +35,27 @@ impl ActionSession {
     /// `mission`; the engine only starts with that script and does not read it. Later calls
     /// return the kept answer.
     pub fn engine_catalog(&self, mission: &Path) -> Result<Arc<Catalog>, CatalogError> {
-        let Some((host, dir)) = self.engine.clone() else {
-            return Err(CatalogError::NotConfigured);
-        };
-        let describe = self.workspace.join(RESERVED_DIR).join(DESCRIBE_DIR);
-        let catalog = self.catalog.get_or_init(|| {
-            let config =
-                describe_config(host, dir, mission, describe, self.gmat_install.as_deref());
-            Arc::new(EngineCatalog::engine(Some(config)))
-        });
+        let catalog = self.kept_catalog(mission)?;
         make_describe_folder(&self.workspace).map_err(CatalogError::Folder)?;
         let answer = catalog.catalog();
         empty_describe_folder(&self.workspace);
         answer
+    }
+
+    /// The session's catalog, made from the engine configuration in use when there is none.
+    /// The lock is not held while the engine is asked.
+    fn kept_catalog(&self, mission: &Path) -> Result<Arc<EngineCatalog>, CatalogError> {
+        let mut kept = self.catalog.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((host, dir)) = self.runs.engine() else {
+            return Err(CatalogError::NotConfigured);
+        };
+        let catalog = kept.get_or_insert_with(|| {
+            let describe = self.workspace.join(RESERVED_DIR).join(DESCRIBE_DIR);
+            let install = self.runs.install();
+            let config = describe_config(host, dir, mission, describe, install.as_deref());
+            Arc::new(EngineCatalog::engine(Some(config)))
+        });
+        Ok(Arc::clone(catalog))
     }
 }
 

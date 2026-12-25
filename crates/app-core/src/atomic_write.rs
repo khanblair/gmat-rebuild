@@ -24,6 +24,12 @@ enum TempMode {
     Private,
 }
 
+/// Writes `bytes` to `target` as a private file (0600), through a temporary file beside it that
+/// is renamed over it. A failure leaves the old file in place.
+pub fn write_private_file(target: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_atomic(target, bytes, FileModePolicy::Private)
+}
+
 /// A written and synced temporary file ready to be renamed over `target`.
 ///
 /// If dropped without calling `commit`, the temporary file is removed.
