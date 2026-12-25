@@ -32,6 +32,7 @@ mod arg_digest;
 mod atomic_write;
 pub mod audit;
 mod audit_rotation;
+pub mod candidate_check;
 mod dir_handle;
 pub mod engine_catalog;
 pub mod function_signature;

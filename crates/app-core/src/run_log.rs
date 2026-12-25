@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 
+use crate::audit::utc_now_rfc3339;
 use crate::runs::truncate_chars;
 
 /// Most messages kept for one run.
@@ -21,6 +22,8 @@ pub const MAX_LOG_LINE_CHARS: usize = 4096;
 pub struct RunMessage {
     pub seq: u64,
     pub text: String,
+    /// When the window's process received the line: UTC, RFC 3339.
+    pub received: String,
 }
 
 /// The messages kept for a run, and how many older ones were dropped.
@@ -59,7 +62,12 @@ impl RunLog {
         let seq = self.next_seq;
         self.next_seq += 1;
         self.bytes += text.len();
-        self.lines.push_back(RunMessage { seq, text });
+        let received = utc_now_rfc3339();
+        self.lines.push_back(RunMessage {
+            seq,
+            text,
+            received,
+        });
         while self.lines.len() > MAX_LOG_LINES || self.bytes > MAX_LOG_BYTES {
             let Some(old) = self.lines.pop_front() else {
                 break;
@@ -87,5 +95,26 @@ impl RunLog {
 impl Default for RunLog {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunLog;
+
+    #[test]
+    fn each_message_is_stamped_with_the_utc_time_it_arrived() {
+        let mut log = RunLog::new();
+        log.push("first");
+        let received = log.since(0).messages[0].received.clone();
+        assert_eq!(
+            received.len(),
+            "2026-12-25T00:00:00.000Z".len(),
+            "{received}"
+        );
+        assert!(
+            received.ends_with('Z') && received.contains('T'),
+            "{received}"
+        );
     }
 }
