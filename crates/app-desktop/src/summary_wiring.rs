@@ -4,7 +4,7 @@
 //! state lives in `MissionBook::summary`.
 
 use gpui_kit::{Context, Window};
-use ui::components::{CommandSummaryEvent, CommandSummaryState};
+use ui::components::{CommandSummaryEvent, CommandSummaryState, SummaryHeading, command_label};
 
 use crate::documents::DocKind;
 use crate::mission_ops::listed_at;
@@ -317,6 +317,24 @@ impl MainWindow {
         self.summary_set(state, window, cx);
     }
 
+    /// The title line for the selected command, with the number of the run the kept answer is
+    /// from.
+    fn summary_heading(&self, cx: &Context<Self>) -> Option<SummaryHeading> {
+        let path = self.mission_book.summary.selected.as_deref()?;
+        let command = listed_at(&self.mission_book.listing.commands, path)?;
+        let run = self
+            .mission_book
+            .summary
+            .answer
+            .as_ref()
+            .and_then(|answer| self.output_tree.read(cx).run_number(&answer.run_id));
+        Some(SummaryHeading {
+            title: command_label(&command.kind, command.name.as_deref(), &command.text),
+            kind: command.kind.clone(),
+            run,
+        })
+    }
+
     /// Sets what the view shows.
     fn summary_set(
         &mut self,
@@ -324,7 +342,11 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let heading = self.summary_heading(cx);
         let view = self.mission_book.summary.view.clone();
-        view.update(cx, |view, cx| view.set_state(state, window, cx));
+        view.update(cx, |view, cx| {
+            view.set_heading(heading, cx);
+            view.set_state(state, window, cx);
+        });
     }
 }
