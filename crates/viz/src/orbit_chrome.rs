@@ -128,6 +128,8 @@ pub fn orbit_canvas(
         .flex_1()
         .min_w_0()
         .min_h_0()
+        // A zoomed body is larger than the view and would paint over what is around it.
+        .overflow_hidden()
         .bg(rgb(SPACE))
         .child(scene_canvas(view, model, theme))
         .child(overlay(names, theme))
