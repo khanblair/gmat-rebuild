@@ -1,34 +1,27 @@
 //! `GroundTrackView`: an equirectangular map of ground tracks, with ground stations,
 //! an optional map image, a table view of the same rows, and its states.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{
-    App, AsyncApp, Context, Div, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
+    App, AsyncApp, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Render, RenderImage, ScrollStrategy, StatefulInteractiveElement as _, Styled,
     Task, TestSupportExt as _, UniformListScrollHandle, WeakEntity, Window,
     assets::IconName as LucideIcon,
-    canvas,
-    component::{ActiveTheme as _, Icon, Sizable as _, Theme, h_flex, v_flex},
-    div, px, relative,
+    component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex},
+    div, px,
 };
 use ui::{
     components::panel_placeholder,
-    tokens::{ICON_SMALL, SPACE_2, SPACE_3, SPACE_4, TYPE_DENSE_SIZE},
+    tokens::{ICON_SMALL, SPACE_2, SPACE_4, TYPE_DENSE_SIZE},
 };
 
 use crate::{
-    ground_model::{GroundPoint, GroundStation, GroundTrackModel, clamp_latitude, wrap_longitude},
-    ground_paint::{MapColors, paint_map},
-    ground_scene,
+    ground_model::{GroundPoint, GroundStation, clamp_latitude, wrap_longitude},
     ground_state::GroundTrackState,
-    ground_table::render_ground_table,
     playback::Playback,
     playback_chrome::PlaybackFocus,
-    plot_common::{ModeButton, legend, meta_bar, mode_button},
     state::Status,
     texture::{load_render_image, world_map_path},
     view_table::row_after_key,
@@ -51,8 +44,11 @@ pub struct GroundTrackView {
     map_request: u64,
     /// The load in progress. Replacing or dropping it cancels the load.
     map_load: Option<Task<()>>,
-    map_mode_focus: FocusHandle,
-    table_mode_focus: FocusHandle,
+    /// The focus of the one button that switches between the map and the table.
+    mode_focus: FocusHandle,
+    replay_focus: FocusHandle,
+    /// Which run the data is from, as the bar says it.
+    run_label: Option<String>,
     /// The map as a tab stop. Playback keys reach the view while the map has focus.
     map_focus: FocusHandle,
     table_focus: FocusHandle,
@@ -78,8 +74,9 @@ impl GroundTrackView {
             map_load: None,
             // A handle passed to `track_focus` keeps its own tab-stop flag, so the
             // flag is set here; `tab_stop(true)` on the element alone does nothing.
-            map_mode_focus: cx.focus_handle().tab_stop(true),
-            table_mode_focus: cx.focus_handle().tab_stop(true),
+            mode_focus: cx.focus_handle().tab_stop(true),
+            replay_focus: cx.focus_handle().tab_stop(true),
+            run_label: None,
             map_focus: cx.focus_handle().tab_stop(true),
             table_focus: cx.focus_handle().tab_stop(true),
             table_scroll: UniformListScrollHandle::new(),
@@ -183,13 +180,22 @@ impl GroundTrackView {
         self.set_map_image(folder.as_deref().map(world_map_path), cx);
     }
 
-    /// Moves keyboard focus to one of the mode buttons.
-    /// Enter or Space on a focused button switches to its view.
-    pub fn focus_mode_button(&self, mode: GroundMode, window: &mut Window, cx: &mut App) {
-        match mode {
-            GroundMode::Map => self.map_mode_focus.focus(window, cx),
-            GroundMode::Table => self.table_mode_focus.focus(window, cx),
+    /// Sets which run the bar says the data is from.
+    pub fn set_run_label(&mut self, label: Option<String>, cx: &mut Context<Self>) {
+        if self.run_label != label {
+            self.run_label = label;
+            cx.notify();
         }
+    }
+
+    pub(crate) fn run_label(&self) -> Option<&str> {
+        self.run_label.as_deref()
+    }
+
+    /// Moves keyboard focus to the button that switches between the map and the table.
+    /// Enter or Space on it switches to the other view.
+    pub fn focus_mode_button(&self, _mode: GroundMode, window: &mut Window, cx: &mut App) {
+        self.mode_focus.focus(window, cx);
     }
 
     /// Moves keyboard focus to the map, so the playback shortcut keys reach the view.
@@ -210,12 +216,20 @@ impl GroundTrackView {
         &self.table_focus
     }
 
-    pub(crate) fn map_mode_focus(&self) -> &FocusHandle {
-        &self.map_mode_focus
+    pub(crate) fn mode_focus(&self) -> &FocusHandle {
+        &self.mode_focus
     }
 
-    pub(crate) fn table_mode_focus(&self) -> &FocusHandle {
-        &self.table_mode_focus
+    pub(crate) fn replay_focus(&self) -> &FocusHandle {
+        &self.replay_focus
+    }
+
+    pub(crate) fn map_focus(&self) -> &FocusHandle {
+        &self.map_focus
+    }
+
+    pub(crate) fn map_image(&self) -> Option<Arc<RenderImage>> {
+        self.map_image.clone()
     }
     /// Moves the table cursor for arrow, Page, Home and End keys.
     pub(crate) fn on_table_key(
@@ -231,151 +245,6 @@ impl GroundTrackView {
             cx.notify();
         }
     }
-
-    /// The map: the image, the grid, the trails and the stations, with the labels on top.
-    fn render_map(&self, model: Rc<RefCell<GroundTrackModel>>, theme: &Theme) -> impl IntoElement {
-        let stations = self.stations.clone();
-        let labels = map_labels(&stations, theme);
-        let image = self.map_image.clone();
-        let cursor = self.playback.cursor();
-        let grid = theme.foreground;
-        let station_color = theme.foreground;
-        div()
-            .id("ground-track-map")
-            .test_support()
-            .aria_label("Ground track map")
-            .track_focus(&self.map_focus)
-            .tab_stop(true)
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .bg(theme.background)
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        let width = f32::from(bounds.size.width);
-                        let height = f32::from(bounds.size.height);
-                        let plan = ground_scene::build_plan_at(
-                            &model.borrow(),
-                            &stations,
-                            width,
-                            height,
-                            cursor,
-                        );
-                        paint_map(
-                            window,
-                            bounds,
-                            &plan,
-                            image.as_ref(),
-                            MapColors {
-                                grid,
-                                station: station_color,
-                            },
-                        );
-                    },
-                )
-                .size_full(),
-            )
-            .children(labels)
-    }
-
-    /// Draws the streaming or filled track: the top bar, the mode buttons, the body and the legend.
-    fn render_data(
-        &self,
-        model: Rc<RefCell<GroundTrackModel>>,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let status = self.state.status_line();
-        let name = model.borrow().name().to_owned();
-        let body = match self.mode {
-            GroundMode::Map => self.render_map(Rc::clone(&model), theme).into_any_element(),
-            GroundMode::Table => {
-                render_ground_table(self, Rc::clone(&model), theme, cx).into_any_element()
-            }
-        };
-        let names = model.borrow().objects().to_vec();
-        let epoch = self.epoch_text(&model.borrow());
-        v_flex()
-            .id("ground-track")
-            .test_support()
-            .aria_label(format!("{name} ground track"))
-            .size_full()
-            .min_h_0()
-            .min_w_0()
-            .bg(theme.background)
-            .on_key_down(cx.listener(GroundTrackView::on_playback_key))
-            .child(meta_bar(&name, status, theme))
-            .child(
-                h_flex()
-                    .gap(px(SPACE_2))
-                    .px(px(SPACE_3))
-                    .pt(px(SPACE_2))
-                    .flex_shrink_0()
-                    .child(mode_button(
-                        ModeButton {
-                            id: "ground-track-mode-map",
-                            label: "Map",
-                            focus: self.map_mode_focus(),
-                            selected: self.mode == GroundMode::Map,
-                        },
-                        theme,
-                        cx,
-                        |this: &mut GroundTrackView, cx| this.set_mode(GroundMode::Map, cx),
-                    ))
-                    .child(mode_button(
-                        ModeButton {
-                            id: "ground-track-mode-table",
-                            label: "Table",
-                            focus: self.table_mode_focus(),
-                            selected: self.mode == GroundMode::Table,
-                        },
-                        theme,
-                        cx,
-                        |this: &mut GroundTrackView, cx| this.set_mode(GroundMode::Table, cx),
-                    )),
-            )
-            .child(self.playback_controls(epoch, theme, cx))
-            .child(body)
-            .child(
-                div()
-                    .px(px(SPACE_3))
-                    .py(px(SPACE_2))
-                    .flex_shrink_0()
-                    .child(legend(names, theme)),
-            )
-    }
-}
-
-/// Labels for the grid and the stations, placed as fractions of the map so they follow its size.
-fn map_labels(stations: &[GroundStation], theme: &Theme) -> Vec<Div> {
-    let mut labels = Vec::new();
-    for lat in [-60.0_f64, -30.0, 0.0, 30.0, 60.0] {
-        let top = ((90.0 - lat) / 180.0) as f32;
-        labels.push(map_label(format!("{lat:.0}°"), 0.0, top, theme));
-    }
-    for lon in (-180..=150).step_by(30) {
-        let left = ((f64::from(lon) + 180.0) / 360.0) as f32;
-        labels.push(map_label(format!("{lon}°"), left, 0.0, theme));
-    }
-    for station in stations {
-        let left = ((station.longitude_deg + 180.0) / 360.0) as f32;
-        let top = ((90.0 - station.latitude_deg) / 180.0) as f32;
-        labels.push(map_label(station.name.clone(), left, top, theme).ml(px(SPACE_2)));
-    }
-    labels
-}
-
-fn map_label(text: String, left: f32, top: f32, theme: &Theme) -> Div {
-    div()
-        .absolute()
-        .left(relative(left))
-        .top(relative(top))
-        .text_size(px(TYPE_DENSE_SIZE))
-        .text_color(theme.muted_foreground)
-        .child(text)
 }
 
 /// Loads the map image in the background, then stores it in the view if the view still exists.

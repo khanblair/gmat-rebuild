@@ -22,7 +22,7 @@ use ui::{
 use crate::{
     dynamic_data_model::{Cell, CellUpdate, Grid, Level, Limits, cursor_after_key},
     dynamic_data_state::{DynamicDataState, UpdateError},
-    plot_common::meta_bar,
+    plot_bar::plot_bar,
     state::Status,
 };
 
@@ -180,7 +180,7 @@ impl DynamicDataView {
             .min_h_0()
             .min_w_0()
             .bg(theme.background)
-            .child(meta_bar(&name, status, theme))
+            .child(plot_bar(&name, vec![status], Vec::new(), theme))
             .children(readout)
             .child(div().flex_1().min_h_0().min_w_0().child(list))
     }

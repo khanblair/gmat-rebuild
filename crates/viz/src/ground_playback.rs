@@ -46,11 +46,22 @@ impl GroundTrackView {
         keep_going
     }
 
+    /// Plays the whole track again from its first epoch.
+    pub(crate) fn replay(&mut self, cx: &mut Context<Self>) {
+        self.playback_action(PlaybackAction::Stop, cx);
+        self.playback_action(PlaybackAction::PlayPause, cx);
+    }
+
+    /// True while the playback row shows: while playing, and while the cursor is set.
+    pub(crate) fn replaying(&self) -> bool {
+        self.playback.is_playing() || self.playback.cursor().is_some()
+    }
+
     /// Shortcut keys for playback. They work while a control in this view has focus.
     pub(crate) fn on_playback_key(
         &mut self,
         event: &KeyDownEvent,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let modifiers = event.keystroke.modifiers;
@@ -58,6 +69,10 @@ impl GroundTrackView {
             return;
         }
         if let Some(action) = playback_key(event.keystroke.key.as_str()) {
+            // Stop takes the row away, so focus in it moves to Replay.
+            if action == PlaybackAction::Stop && self.playback_focus.is_focused(window) {
+                self.replay_focus().focus(window, cx);
+            }
             self.playback_action(action, cx);
         }
     }
@@ -82,6 +97,7 @@ impl GroundTrackView {
             epoch,
             speed: self.playback.speed_text(),
             focus: &self.playback_focus,
+            after_stop: self.replay_focus(),
         };
         playback_bar(bar, theme, cx, Self::playback_action)
     }

@@ -3,14 +3,17 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    BorderStyle, Bounds, Corners, Hsla, Pixels, Point, RenderImage, Window, point, px, quad, rgb,
-    size, transparent_black,
+    App, BorderStyle, Bounds, Corners, Font, Hsla, Pixels, Point, RenderImage, SharedString,
+    TextAlign, TextRun, Window, point, px, quad, rgb, size, transparent_black,
 };
 
 use crate::orbit_scene::{ScenePlan, Trail};
 use crate::plot_common::{MARKER_RADIUS, Pen, TRAIL_WIDTH, paint_marker, stroke};
 use crate::style::{SeriesStyle, marker_path};
 
+/// Size of an axis name, and its distance from the end of the axis, in pixels.
+const AXIS_TEXT_SIZE: f32 = 12.0;
+const AXIS_GAP: f32 = 4.0;
 /// Stroke width of a grid line, in pixels.
 const GRID_WIDTH: f32 = 1.0;
 /// Concentric discs that make up the shading of the body.
@@ -62,6 +65,42 @@ pub fn paint_plan(
     let halo = disc.map(|_| Hsla::from(rgb(HALO_RGB)));
     for trail in &plan.trails {
         paint_trail(window, origin, trail, style(trail.object), halo);
+    }
+}
+
+/// The axis names to write, where they go, and how they look.
+pub struct AxisNames<'a> {
+    pub names: &'a [(&'static str, (f32, f32))],
+    pub font: &'a Font,
+    pub color: Hsla,
+}
+
+/// Writes each axis name just past the end of its axis.
+pub fn paint_axis_names(
+    window: &mut Window,
+    cx: &mut App,
+    origin: Point<Pixels>,
+    axes: AxisNames<'_>,
+) {
+    for &(name, (x, y)) in axes.names {
+        let run = TextRun {
+            len: name.len(),
+            font: axes.font.clone(),
+            color: axes.color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = window.text_system().shape_line(
+            SharedString::from(name),
+            px(AXIS_TEXT_SIZE),
+            &[run],
+            None,
+        );
+        let at = origin + point(px(x + AXIS_GAP), px(y - AXIS_TEXT_SIZE));
+        // A name that cannot be painted leaves its axis without one, nothing else.
+        line.paint(at, px(AXIS_TEXT_SIZE), TextAlign::Left, None, window, cx)
+            .ok();
     }
 }
 

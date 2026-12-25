@@ -66,6 +66,24 @@ impl AxisRange {
         }
     }
 
+    /// This range widened to the tick step on both sides, so the lowest and highest values
+    /// sit inside the plot and the ends are labelled. A range too wide to step stays.
+    #[must_use]
+    pub fn nice(&self) -> Self {
+        let span = self.hi - self.lo;
+        if !span.is_finite() {
+            return *self;
+        }
+        let step = nice_step(span / TARGET_TICKS);
+        let lo = (self.lo / step).floor() * step;
+        let hi = (self.hi / step).ceil() * step;
+        if lo.is_finite() && hi.is_finite() && lo < hi {
+            Self { lo, hi }
+        } else {
+            *self
+        }
+    }
+
     /// Nice tick positions inside the range, each with its label.
     pub fn ticks(&self) -> Vec<AxisTick> {
         // Halved values keep the span finite when it would overflow.

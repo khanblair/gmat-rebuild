@@ -109,6 +109,31 @@ pub fn plan_at(
     }
 }
 
+/// Where the names of the three axes go, in pixels. Empty when the script draws no axes.
+/// A name behind the body is left out.
+pub fn axis_names(
+    model: &OrbitPlotModel,
+    camera: &OrbitCamera,
+    (width, height): (f32, f32),
+    body_radius: f32,
+) -> Vec<(&'static str, (f32, f32))> {
+    if !model.view().axes {
+        return Vec::new();
+    }
+    let end = camera.extent;
+    [
+        ("X", [end, 0.0, 0.0]),
+        ("Y", [0.0, end, 0.0]),
+        ("Z", [0.0, 0.0, end]),
+    ]
+    .into_iter()
+    .filter_map(|(name, tip)| {
+        let point = camera.project(tip, width, height, body_radius)?;
+        (!point.hidden).then_some((name, (point.x, point.y)))
+    })
+    .collect()
+}
+
 /// The view a plan is made for: the camera, the size in pixels, and the body radius.
 #[derive(Clone, Copy)]
 struct Viewport<'a> {

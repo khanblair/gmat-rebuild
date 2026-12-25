@@ -34,6 +34,11 @@ pub struct XyPlotModel {
     widest: usize,
     x_span: Option<(f64, f64)>,
     y_span: Option<(f64, f64)>,
+    /// The highest finite value of each curve.
+    peaks: Vec<Option<f64>>,
+    /// The x of the last point, and whether any x was lower than the one before it.
+    last_x: Option<f64>,
+    went_back: bool,
     /// The x range for ticks and for drawing columns. It changes only when
     /// the data leaves it, so the drawing data stays valid between appends.
     x_range: Option<AxisRange>,
@@ -55,6 +60,9 @@ impl XyPlotModel {
             widest: 0,
             x_span: None,
             y_span: None,
+            peaks: Vec::new(),
+            last_x: None,
+            went_back: false,
             x_range: None,
             dropped: 0,
             cache: RefCell::new(None),
@@ -136,9 +144,48 @@ impl XyPlotModel {
                 self.y_span = Some(extend(self.y_span, value));
             }
             self.widest = self.widest.max(point.y.len());
+            self.track(point);
         }
         self.points.extend(points);
         self.widen_x_range();
+    }
+
+    /// Keeps each curve's highest value, and notes an x that is lower than the one before.
+    fn track(&mut self, point: &XyPoint) {
+        if point.x.is_finite() {
+            self.went_back |= self.last_x.is_some_and(|last| point.x < last);
+            self.last_x = Some(point.x);
+        }
+        if self.peaks.len() < point.y.len() {
+            self.peaks.resize(point.y.len(), None);
+        }
+        for (peak, value) in self.peaks.iter_mut().zip(&point.y) {
+            if value.is_finite() {
+                *peak = Some(peak.map_or(*value, |old| old.max(*value)));
+            }
+        }
+    }
+
+    /// The highest value of a curve.
+    pub fn peak(&self, curve: usize) -> Option<f64> {
+        self.peaks.get(curve).copied().flatten()
+    }
+
+    /// The value of a curve at the newest point.
+    pub fn last_value(&self, curve: usize) -> Option<f64> {
+        let value = *self.points.last()?.y.get(curve)?;
+        value.is_finite().then_some(value)
+    }
+
+    /// True when the x value went back at some point, as it does when the engine plots
+    /// more than one pass over the same time.
+    pub fn x_goes_back(&self) -> bool {
+        self.went_back
+    }
+
+    /// Every stored point, in arrival order.
+    pub fn points(&self) -> &[XyPoint] {
+        &self.points
     }
 
     /// Moves the x range only when the data has left it.

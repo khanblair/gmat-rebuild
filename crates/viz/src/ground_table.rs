@@ -6,23 +6,17 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::{
-    Context, Div, InteractiveElement, IntoElement, ParentElement, Stateful,
-    StatefulInteractiveElement as _, Styled, TestSupportExt as _,
-    component::{ActiveTheme as _, Theme, h_flex, v_flex},
-    div,
-    prelude::FluentBuilder as _,
-    px, uniform_list,
+    Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _,
+    component::{ActiveTheme as _, Theme, v_flex},
+    uniform_list,
 };
-
-use ui::tokens::{ROW_HEIGHT, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE};
 
 use crate::{
-    ground_model::{GROUND_COLUMN_NAMES, GroundRow, GroundTrackModel},
+    ground_model::{GROUND_COLUMN_NAMES, GroundTrackModel},
     ground_view::GroundTrackView,
+    table_card::{Lead, rows_only, table_frame, table_header, table_line},
 };
-
-/// Width of one table column, in pixels.
-const CELL_WIDTH: f32 = 140.0;
 
 /// Table of every stored row. Keyboard: arrows, Page Up and Page Down, Home and End.
 pub fn render_ground_table(
@@ -44,14 +38,21 @@ pub fn render_ground_table(
                 };
                 let model = shared.borrow();
                 range
-                    .map(|row| table_row(&model, row, row == selected, &theme))
+                    .map(|row| {
+                        let cells = row_cells(&model, row);
+                        table_line(
+                            ("ground-track-row", row),
+                            cells,
+                            Lead::Name,
+                            row == selected,
+                            &theme,
+                        )
+                    })
                     .collect()
             },
         ),
     )
     .track_scroll(view.table_scroll())
-    .flex_1()
-    .min_h_0()
     .size_full();
 
     v_flex()
@@ -64,58 +65,29 @@ pub fn render_ground_table(
         .flex_1()
         .min_h_0()
         .min_w_0()
-        .bg(theme.background)
-        .child(table_header(theme))
-        .child(div().flex_1().min_h_0().min_w_0().child(list))
+        .child(table_frame(
+            GROUND_COLUMN_NAMES.len(),
+            Lead::Name,
+            table_header(column_names(), Lead::Name, theme),
+            rows_only(list).into_any_element(),
+            theme,
+        ))
 }
 
-/// Column names across the top of the table.
-fn table_header(theme: &Theme) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .h(px(ROW_HEIGHT))
-        .flex_shrink_0()
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
-        .children(GROUND_COLUMN_NAMES.iter().map(|name| {
-            div()
-                .w(px(CELL_WIDTH))
-                .flex_shrink_0()
-                .px(px(SPACE_3))
-                .truncate()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(*name)
-        }))
+fn column_names() -> Vec<String> {
+    GROUND_COLUMN_NAMES
+        .iter()
+        .map(|name| (*name).to_owned())
+        .collect()
 }
 
 /// One row of values. Missing values show as "no value".
-fn table_row(
-    model: &GroundTrackModel,
-    index: usize,
-    selected: bool,
-    theme: &Theme,
-) -> Stateful<Div> {
-    let row: Option<&GroundRow> = model.rows().get(index);
-    h_flex()
-        .id(("ground-track-row", index))
-        .w_full()
-        .h(px(ROW_HEIGHT))
-        .items_center()
-        .text_size(px(TYPE_DENSE_SIZE))
-        .text_color(theme.foreground)
-        .when(selected, |line| line.bg(theme.accent))
-        .children((0..GROUND_COLUMN_NAMES.len()).map(|column| {
-            let text = row
-                .map(|row| model.cell_text(row, column))
-                .unwrap_or_default();
-            div()
-                .w(px(CELL_WIDTH))
-                .flex_shrink_0()
-                .px(px(SPACE_3))
-                .truncate()
-                .font_family(theme.mono_font_family.clone())
-                .child(text)
-        }))
+fn row_cells(model: &GroundTrackModel, index: usize) -> Vec<String> {
+    let row = model.rows().get(index);
+    (0..GROUND_COLUMN_NAMES.len())
+        .map(|column| {
+            row.map(|row| model.cell_text(row, column))
+                .unwrap_or_default()
+        })
+        .collect()
 }
