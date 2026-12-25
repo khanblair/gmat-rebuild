@@ -20,6 +20,11 @@ use crate::tools::{action_name, tool_list};
 /// Longest time a pending request waits for the approver's decision.
 pub const DEFAULT_APPROVAL_LIMIT: Duration = Duration::from_secs(300);
 
+/// The action the approver may hold before the session sees it.
+const RUN_START: &str = "run.start";
+/// The result of a call whose client left while it waited.
+const WITHDRAWN: &str = "the client cancelled or disconnected; the request was withdrawn";
+
 /// The app's actions as MCP tools, for one client connection.
 #[derive(Clone)]
 pub struct McpServer {
@@ -61,6 +66,18 @@ impl McpServer {
         let Some(name) = action_name(tool_name) else {
             return error_result(format!("unknown action: {tool_name}"));
         };
+        tokio::pin!(withdrawn);
+        if name == RUN_START {
+            // A client that has left must not start a run when the wait ends.
+            let held = tokio::select! {
+                biased;
+                () = &mut withdrawn => Err(WITHDRAWN.to_string()),
+                held = self.approver.before_run_start() => held,
+            };
+            if let Err(reason) = held {
+                return error_result(reason);
+            }
+        }
         match self.invoke(name.to_string(), args).await {
             Err(message) => error_result(message),
             Ok(CallOutcome::Completed { output }) => output_result(&output),
@@ -98,9 +115,7 @@ impl McpServer {
         let verdict = tokio::select! {
             () = withdrawn => {
                 self.reject(id).await;
-                return error_result(
-                    "the client cancelled or disconnected; the request was withdrawn".to_string(),
-                );
+                return error_result(WITHDRAWN.to_string());
             }
             timed = tokio::time::timeout(limit, decision) => match timed {
                 Ok(verdict) => verdict,

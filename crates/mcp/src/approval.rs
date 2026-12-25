@@ -33,4 +33,13 @@ pub enum Verdict {
 /// unless `decide` returns `Verdict::Approve` and that run is awaited.
 pub trait Approver: Send + Sync {
     fn decide(&self, request: PendingSummary) -> BoxedFuture<'_, Verdict>;
+
+    /// Awaited before a `run.start` call reaches the session, so the app can hold it while
+    /// something changes the files a run reads. The permission check comes after the wait, on
+    /// the files as they then are, so this never takes the place of it. `Err` refuses the call
+    /// with that reason. The server drops the future on a client cancel or a disconnect, and
+    /// then nothing starts.
+    fn before_run_start(&self) -> BoxedFuture<'_, Result<(), String>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
 }
