@@ -3,7 +3,7 @@
 use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
 use crate::{
-    components::safe_text::{escape_layout_text, escape_visible_text, layout_rows},
+    components::safe_text::{escape_layout_text, escape_visible_text, layout_rows, message_block},
     tokens::{SPACE_1, TYPE_DENSE_LINE},
 };
 
@@ -12,9 +12,9 @@ use crate::{
 pub const MESSAGE_WRAP_COLS: usize = 64;
 
 pub(crate) const RUN_HEADER_HEIGHT: f32 = 28.0;
-/// Vertical space around a message row: its 2 px focus border on the top and
-/// bottom. The row has no other vertical padding, so a one-line row is 20 px.
-pub(crate) const MESSAGE_ROW_VERT_PAD: f32 = SPACE_1 * 2.0;
+/// Vertical space around a message row: its 2 px focus border and 2 px of room on the top
+/// and bottom, so a one-line row is 24 px.
+pub(crate) const MESSAGE_ROW_VERT_PAD: f32 = SPACE_1 * 2.0 + SPACE_1 * 2.0;
 
 /// Severity level for an engine message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -111,9 +111,9 @@ impl MessageFilter {
     pub fn empty_title(self) -> &'static str {
         match self {
             Self::All => "No messages yet",
-            Self::Error => "No error messages",
-            Self::Warning => "No warning messages",
-            Self::Info => "No info messages",
+            Self::Error => "No errors in these runs.",
+            Self::Warning => "No warnings in these runs.",
+            Self::Info => "No info messages in these runs.",
         }
     }
 }
@@ -124,6 +124,8 @@ pub struct EngineMessage {
     pub level: MessageLevel,
     pub text: String,
     pub line: Option<usize>,
+    /// UTC time of day the message arrived, "HH:MM:SS", when known.
+    pub time: Option<String>,
 }
 
 /// Group of engine messages belonging to one mission run.
@@ -215,6 +217,7 @@ pub enum MessageListRow {
         level: MessageLevel,
         text: String,
         line: Option<usize>,
+        time: Option<String>,
         line_count: usize,
         had_escaped: bool,
     },
@@ -247,12 +250,16 @@ impl MessageListRow {
                 level,
                 text,
                 line,
+                time,
                 had_escaped,
                 ..
             } => {
                 let mut label = format!("{}: {text}", level.label());
                 if let Some(num) = line {
                     label.push_str(&format!(", line {num}"));
+                }
+                if let Some(time) = time {
+                    label.push_str(&format!(", at {time} UTC"));
                 }
                 if *had_escaped {
                     label.push_str(", control characters escaped");
@@ -326,7 +333,7 @@ pub fn flatten_message_rows(
         });
 
         for msg in matching {
-            let escaped = escape_layout_text(&msg.text);
+            let escaped = escape_layout_text(&message_block(&msg.text));
             let line_count = wrapped_line_count(&escaped.text, wrap_cols);
             result.had_escaped |= escaped.had_escaped;
             result.rows.push(MessageListRow::Message {
@@ -334,6 +341,7 @@ pub fn flatten_message_rows(
                 level: msg.level,
                 text: escaped.text,
                 line: msg.line,
+                time: msg.time.clone(),
                 line_count,
                 had_escaped: escaped.had_escaped,
             });
@@ -344,151 +352,5 @@ pub fn flatten_message_rows(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_runs() -> Vec<MessageRun> {
-        vec![
-            MessageRun {
-                id: "run-old".to_owned(),
-                mission_name: "Alpha.script".to_owned(),
-                started_at: "2026-12-22T09:00:00Z".to_owned(),
-                messages: vec![EngineMessage {
-                    level: MessageLevel::Info,
-                    text: "Mission completed".to_owned(),
-                    line: None,
-                }],
-            },
-            MessageRun {
-                id: "run-new".to_owned(),
-                mission_name: "Beta.script".to_owned(),
-                started_at: "2026-12-22T12:00:00Z".to_owned(),
-                messages: vec![
-                    EngineMessage {
-                        level: MessageLevel::Info,
-                        text: "Loaded spacecraft".to_owned(),
-                        line: Some(3),
-                    },
-                    EngineMessage {
-                        level: MessageLevel::Warning,
-                        text: "Targeter slow to converge".to_owned(),
-                        line: Some(40),
-                    },
-                    EngineMessage {
-                        level: MessageLevel::Error,
-                        text: "First error".to_owned(),
-                        line: Some(12),
-                    },
-                    EngineMessage {
-                        level: MessageLevel::Error,
-                        text: "Second error".to_owned(),
-                        line: Some(19),
-                    },
-                ],
-            },
-        ]
-    }
-
-    #[test]
-    fn groups_newest_run_first_and_errors_first_within_run() {
-        let flat = flatten_message_rows(&sample_runs(), MessageFilter::All, MESSAGE_WRAP_COLS);
-        assert_eq!(flat.total_counts.total, 5);
-        assert_eq!(flat.total_counts.errors, 2);
-        assert_eq!(flat.total_counts.warnings, 1);
-        assert_eq!(flat.total_counts.info, 2);
-
-        let keys: Vec<String> = flat
-            .rows
-            .iter()
-            .map(|row| match row {
-                MessageListRow::RunHeader { run_id, counts, .. } => {
-                    format!("run:{run_id}:{}", counts.summary())
-                }
-                MessageListRow::Message {
-                    level, text, line, ..
-                } => format!("{}:{text}:{line:?}", level.label()),
-            })
-            .collect();
-        assert_eq!(
-            keys,
-            vec![
-                "run:run-new:2 errors, 1 warning, 1 info",
-                "Error:First error:Some(12)",
-                "Error:Second error:Some(19)",
-                "Warning:Targeter slow to converge:Some(40)",
-                "Info:Loaded spacecraft:Some(3)",
-                "run:run-old:1 info",
-                "Info:Mission completed:None",
-            ]
-        );
-    }
-
-    #[test]
-    fn filters_by_each_level_and_omits_empty_runs() {
-        let runs = sample_runs();
-
-        let errors = flatten_message_rows(&runs, MessageFilter::Error, MESSAGE_WRAP_COLS);
-        assert_eq!(errors.rows.len(), 3);
-        assert!(matches!(
-            &errors.rows[0],
-            MessageListRow::RunHeader { run_id, .. } if run_id == "run-new"
-        ));
-        assert_eq!(errors.total_counts.total, 5);
-
-        let warnings = flatten_message_rows(&runs, MessageFilter::Warning, MESSAGE_WRAP_COLS);
-        assert_eq!(warnings.rows.len(), 2);
-        assert!(matches!(
-            &warnings.rows[1],
-            MessageListRow::Message {
-                level: MessageLevel::Warning,
-                ..
-            }
-        ));
-
-        let info = flatten_message_rows(&runs, MessageFilter::Info, MESSAGE_WRAP_COLS);
-        assert_eq!(info.rows.len(), 4);
-    }
-
-    #[test]
-    fn escapes_control_and_direction_chars_in_runs_and_messages() {
-        let runs = vec![MessageRun {
-            id: "r1".to_owned(),
-            mission_name: "Bad\u{202E}name.script".to_owned(),
-            started_at: "2026-12-22T12:00:00Z".to_owned(),
-            messages: vec![EngineMessage {
-                level: MessageLevel::Error,
-                text: "line1\nline2\t\x1b[31mred\u{200F}".to_owned(),
-                line: Some(7),
-            }],
-        }];
-        let flat = flatten_message_rows(&runs, MessageFilter::All, MESSAGE_WRAP_COLS);
-        assert!(flat.had_escaped);
-        assert!(matches!(
-            &flat.rows[0],
-            MessageListRow::RunHeader { mission_name, had_escaped: true, .. }
-                if mission_name == "Bad\\u{202E}name.script"
-        ));
-        assert!(matches!(
-            &flat.rows[1],
-            MessageListRow::Message { text, had_escaped: true, .. }
-                if text == "line1\nline2    \\u{001B}[31mred\\u{200F}"
-        ));
-    }
-
-    #[test]
-    fn each_level_has_distinct_icon_and_word() {
-        assert_eq!(MessageLevel::Error.label(), "Error");
-        assert_eq!(MessageLevel::Error.icon(), LucideIcon::CircleX);
-        assert_eq!(MessageLevel::Warning.label(), "Warning");
-        assert_eq!(MessageLevel::Warning.icon(), LucideIcon::TriangleAlert);
-        assert_eq!(MessageLevel::Info.label(), "Info");
-        assert_eq!(MessageLevel::Info.icon(), LucideIcon::Info);
-    }
-
-    #[test]
-    fn wrapped_line_count_grows_for_long_messages() {
-        assert_eq!(wrapped_line_count("Short error", MESSAGE_WRAP_COLS), 1);
-        let long = "A".repeat(MESSAGE_WRAP_COLS * 3 + 5);
-        assert_eq!(wrapped_line_count(&long, MESSAGE_WRAP_COLS), 4);
-    }
-}
+#[path = "message_model_tests.rs"]
+mod tests;

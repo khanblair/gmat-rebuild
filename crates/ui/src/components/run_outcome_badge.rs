@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui_kit::{
     ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _,
-    component::{Icon, Sizable as _, Theme, h_flex, v_flex},
+    component::{Theme, h_flex, v_flex},
     div, px,
 };
 
@@ -13,7 +13,8 @@ use crate::{
     components::{
         output_model::RunOutcome, run_state::format_duration, safe_text::escape_visible_text,
     },
-    tokens::{ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, TYPE_LABEL_SIZE},
+    icons::Glyph,
+    tokens::{SPACE_1, SPACE_2, TYPE_LABEL_SIZE},
 };
 
 /// Displays a run outcome with an icon and word so meaning never relies on color alone.
@@ -57,8 +58,8 @@ impl RunOutcomeBadge {
     }
 
     /// Returns the icon paired with this outcome.
-    pub fn icon(&self) -> gpui_kit::assets::IconName {
-        self.outcome.icon()
+    pub fn icon(&self) -> Glyph {
+        self.outcome.glyph()
     }
 
     /// Returns the plain-English word for this outcome.
@@ -82,7 +83,7 @@ impl RunOutcomeBadge {
     pub fn render(self, theme: &Theme) -> impl IntoElement {
         let color = self.outcome.color(theme);
         let aria = self.accessibility_label();
-        let pill = self.render_pill(color, theme);
+        let pill = self.render_pill(color);
 
         if let Some(detail) = self.detail {
             v_flex()
@@ -117,67 +118,37 @@ impl RunOutcomeBadge {
         }
     }
 
-    fn render_pill(&self, color: gpui_kit::Hsla, theme: &Theme) -> impl IntoElement + use<> {
-        let pill = h_flex()
+    /// The icon and the word. The duration is in the accessibility label; the caller shows it
+    /// beside the badge.
+    fn render_pill(&self, color: gpui_kit::Hsla) -> impl IntoElement + use<> {
+        h_flex()
             .flex_shrink_0()
             .items_center()
-            .gap(px(SPACE_1))
-            .px(px(SPACE_2))
-            .py(px(SPACE_1))
-            .rounded(px(RADIUS_CONTROL))
-            .border_1()
-            .border_color(color)
-            .bg(theme.background)
-            .child(
-                Icon::new(self.outcome.icon())
-                    .with_size(px(ICON_SMALL))
-                    .text_color(color),
-            )
+            .gap(px(SPACE_2))
+            .text_color(color)
+            .child(self.outcome.glyph().icon(15.0))
             .child(
                 div()
                     .text_size(px(TYPE_LABEL_SIZE))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(color)
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(self.outcome.label()),
-            );
-
-        if let Some(dur) = self.duration {
-            pill.child(
-                div()
-                    .font_family(theme.mono_font_family.clone())
-                    .text_size(px(TYPE_LABEL_SIZE))
-                    .text_color(theme.muted_foreground)
-                    .child(format_duration(dur)),
             )
-        } else {
-            pill
-        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::assets::IconName as LucideIcon;
-
     use super::*;
 
     #[test]
     fn badge_pairs_unique_non_success_icons_and_words_for_every_outcome() {
         let expected = [
-            (RunOutcome::Completed, "Completed", LucideIcon::CircleCheck),
-            (
-                RunOutcome::Unverified,
-                "Unverified",
-                LucideIcon::CircleQuestionMark,
-            ),
-            (
-                RunOutcome::NotConverged,
-                "Not converged",
-                LucideIcon::TriangleAlert,
-            ),
-            (RunOutcome::LoadError, "Load error", LucideIcon::CircleX),
-            (RunOutcome::RunError, "Run error", LucideIcon::CircleX),
-            (RunOutcome::Stopped, "Stopped", LucideIcon::Square),
+            (RunOutcome::Completed, "Succeeded", Glyph::Ok),
+            (RunOutcome::Unverified, "Unverified", Glyph::Info),
+            (RunOutcome::NotConverged, "Not converged", Glyph::Warn),
+            (RunOutcome::LoadError, "Load error", Glyph::Err),
+            (RunOutcome::RunError, "Run error", Glyph::Err),
+            (RunOutcome::Stopped, "Stopped", Glyph::Stop),
         ];
 
         for (outcome, word, icon) in expected {
@@ -187,7 +158,7 @@ mod tests {
             assert_eq!(badge.accessibility_label(), word);
             if outcome != RunOutcome::Completed {
                 assert!(!outcome.is_success());
-                assert_ne!(badge.icon(), LucideIcon::CircleCheck);
+                assert_ne!(badge.icon(), Glyph::Ok);
             }
         }
     }

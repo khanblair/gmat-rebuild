@@ -71,6 +71,40 @@ pub fn escape_visible_text(input: &str) -> EscapedText {
     EscapedText { text, had_escaped }
 }
 
+/// The lines of an engine message that carry words, each trimmed. Blank lines and the rules of
+/// `=` signs that GMAT prints around an error are left out.
+pub fn message_lines(input: &str) -> impl Iterator<Item = &str> {
+    input
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.chars().any(char::is_alphanumeric))
+}
+
+/// A message of several lines without its blank lines and rules of `=` signs. The other lines
+/// keep their indentation.
+pub(crate) fn message_block(input: &str) -> String {
+    let kept: Vec<&str> = input
+        .split('\n')
+        .filter(|line| !line.trim().trim_start_matches('=').is_empty())
+        .collect();
+    if kept.is_empty() {
+        input.to_owned()
+    } else {
+        kept.join("\n")
+    }
+}
+
+/// A message of several lines as one line for a narrow place, with the rest escaped. A message
+/// with no words is kept as it is.
+pub fn one_line(input: &str) -> String {
+    let joined = message_lines(input).collect::<Vec<_>>().join(" ");
+    if joined.is_empty() {
+        escape_str(input)
+    } else {
+        escape_str(&joined)
+    }
+}
+
 /// Convenience wrapper returning only the escaped display string.
 pub fn escape_str(input: &str) -> String {
     escape_visible_text(input).text

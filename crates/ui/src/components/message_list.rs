@@ -1,29 +1,29 @@
 //! Virtualized, filterable engine message list grouped by run.
 
-use std::{ops::Range, rc::Rc};
+use std::{collections::HashMap, ops::Range, rc::Rc};
 
 use gpui_kit::{
     Context, ElementId, EventEmitter, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Pixels, Render, Role, ScrollStrategy, Size, StatefulInteractiveElement as _,
     Styled, TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
-    component::{ActiveTheme as _, Theme, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list},
-    div, px, size,
+    component::{ActiveTheme as _, Theme, VirtualListScrollHandle, v_flex, v_virtual_list},
+    div, px, size, transparent_black,
 };
 
 use crate::{
     components::{
+        message_header::RunGroup,
         message_model::{
             MESSAGE_WRAP_COLS, MessageCounts, MessageFilter, MessageListEvent, MessageListRow,
             MessageListState, flatten_message_rows,
         },
         message_rows::{
-            FilterButtonState, render_empty_state, render_filter_button, render_filtered_empty,
-            render_message_row_content, render_notice_bar, render_run_header_row,
-            render_streaming_bar,
+            render_empty_state, render_filtered_empty, render_message_row_content,
+            render_notice_bar, render_run_header_row, render_streaming_bar,
         },
     },
-    tokens::{CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_3},
+    tokens::SPACE_3,
 };
 
 const PAGE_SCROLL_MESSAGES: usize = 8;
@@ -45,6 +45,9 @@ pub struct MessageList {
     filter_focus: Vec<FocusHandle>,
     show_all_focus: FocusHandle,
     scroll_handle: VirtualListScrollHandle,
+    /// The owner draws the header itself, so it can put a strip between it and the rows.
+    header_outside: bool,
+    run_groups: HashMap<String, RunGroup>,
 }
 
 impl EventEmitter<MessageListEvent> for MessageList {}
@@ -69,9 +72,22 @@ impl MessageList {
                 .collect(),
             show_all_focus: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
+            header_outside: false,
+            run_groups: HashMap::new(),
         };
         list.set_state(state, cx);
         list
+    }
+
+    /// Stops the list drawing its header. The owner then calls [`MessageList::header`].
+    pub fn set_header_outside(&mut self) {
+        self.header_outside = true;
+    }
+
+    /// The number and outcome of each run, by run id, for the group headers. It does not
+    /// notify, so an owner can call it while it renders.
+    pub fn set_run_groups(&mut self, groups: HashMap<String, RunGroup>) {
+        self.run_groups = groups;
     }
 
     pub fn state(&self) -> &MessageListState {
@@ -289,40 +305,6 @@ impl MessageList {
         cx.stop_propagation();
     }
 
-    /// One segmented control: the four filter buttons share a single border.
-    fn render_filter_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut segments = h_flex()
-            .id("messages-filter-segments")
-            .test_support()
-            .flex_shrink_0()
-            .items_center()
-            .rounded(px(RADIUS_CONTROL))
-            .border_1()
-            .border_color(theme.border);
-
-        for (ix, filter) in MessageFilter::ALL.iter().enumerate() {
-            let count = self.total_counts.for_filter(*filter);
-            let active = self.filter == *filter;
-            let focus = &self.filter_focus[ix];
-            let state = FilterButtonState { count, active };
-            let button = render_filter_button(*filter, state, focus, theme, cx);
-            segments = segments.child(button);
-        }
-
-        h_flex()
-            .id("messages-filter-bar")
-            .test_support()
-            .w_full()
-            .h(px(CONTROL_HEIGHT))
-            .flex_shrink_0()
-            .items_center()
-            .px(px(SPACE_3))
-            .bg(theme.muted)
-            .border_b_1()
-            .border_color(theme.border)
-            .child(segments)
-    }
-
     fn render_rows(
         &mut self,
         range: Range<usize>,
@@ -339,7 +321,11 @@ impl MessageList {
             .filter_map(|ix| {
                 let row = self.rows.get(ix)?.clone();
                 if matches!(row, MessageListRow::RunHeader { .. }) {
-                    return Some(render_run_header_row(ix, &row, &theme).into_any_element());
+                    let group = match &row {
+                        MessageListRow::RunHeader { run_id, .. } => self.run_groups.get(run_id),
+                        _ => None,
+                    };
+                    return Some(render_run_header_row(ix, &row, group.copied(), &theme));
                 }
                 let is_focused = focused_index == Some(ix);
                 let label = row.accessibility_label();
@@ -348,7 +334,7 @@ impl MessageList {
                 let bg = if is_focused {
                     theme.list_active
                 } else {
-                    theme.background
+                    transparent_black()
                 };
                 let border_color = if is_focused && list_focused {
                     theme.ring
@@ -364,6 +350,9 @@ impl MessageList {
                     .aria_label(label)
                     .w_full()
                     .h(px(height))
+                    .flex()
+                    .flex_col()
+                    .justify_center()
                     .px(px(SPACE_3))
                     .bg(bg)
                     .border_2()
@@ -421,20 +410,8 @@ impl MessageList {
 impl Render for MessageList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let streaming = self.is_streaming();
-        let streaming_bar = streaming.then(|| render_streaming_bar(&theme));
-
-        if self.total_counts.total == 0 {
-            return v_flex()
-                .size_full()
-                .min_h_0()
-                .min_w_0()
-                .children(streaming_bar)
-                .child(div().flex_1().min_h_0().child(render_empty_state(cx)))
-                .into_any_element();
-        }
-
-        let filter_bar = self.render_filter_bar(&theme, cx);
+        let header = (!self.header_outside).then(|| self.header(None, cx));
+        let streaming_bar = self.is_streaming().then(|| render_streaming_bar(&theme));
         let escaped_bar = self.had_escaped.then(|| {
             render_notice_bar(
                 "messages-escaped-notice",
@@ -444,7 +421,13 @@ impl Render for MessageList {
                 &theme,
             )
         });
-        let body = if self.rows.is_empty() {
+        let body = if self.total_counts.total == 0 {
+            div()
+                .flex_1()
+                .min_h_0()
+                .child(render_empty_state(cx))
+                .into_any_element()
+        } else if self.rows.is_empty() {
             div()
                 .flex_1()
                 .min_h_0()
@@ -464,10 +447,9 @@ impl Render for MessageList {
             .size_full()
             .min_h_0()
             .min_w_0()
-            .child(filter_bar)
+            .children(header)
             .children(streaming_bar)
             .children(escaped_bar)
             .child(body)
-            .into_any_element()
     }
 }

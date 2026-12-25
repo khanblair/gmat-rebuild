@@ -1,19 +1,22 @@
 //! Pure rendering helpers for `MessageList` filter bar, rows, and feedback states.
 
 use gpui_kit::{
-    App, Context, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    AnyElement, App, Context, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, Role, StatefulInteractiveElement as _, Styled,
     TestSupportExt as _,
     assets::IconName as LucideIcon,
-    component::{Icon, Sizable as _, Theme, h_flex, spinner::Spinner, v_flex},
-    div, px,
+    component::{
+        ActiveTheme as _, Icon, Sizable as _, Theme, h_flex, spinner::Spinner, tooltip::Tooltip,
+        v_flex,
+    },
+    div, px, transparent_black,
 };
 
 use crate::{
     components::{
+        message_header::RunGroup,
         message_list::MessageList,
         message_model::{MessageCounts, MessageFilter, MessageLevel, MessageListRow},
-        panel_placeholder,
         safe_text::layout_rows,
     },
     tokens::{
@@ -23,6 +26,7 @@ use crate::{
 };
 
 const SEVERITY_COL_WIDTH: f32 = 20.0;
+const TIME_COL_WIDTH: f32 = 56.0;
 
 pub(crate) fn render_notice_bar(
     id: &'static str,
@@ -79,43 +83,6 @@ pub(crate) fn render_streaming_bar(theme: &Theme) -> impl IntoElement {
         )
 }
 
-struct FilterColors {
-    bg: gpui_kit::Hsla,
-    text: gpui_kit::Hsla,
-    border: gpui_kit::Hsla,
-    icon: gpui_kit::Hsla,
-    weight: FontWeight,
-}
-
-fn filter_colors(filter: MessageFilter, active: bool, theme: &Theme) -> FilterColors {
-    let text = if active {
-        theme.foreground
-    } else {
-        theme.muted_foreground
-    };
-    let icon = match filter {
-        MessageFilter::All => text,
-        MessageFilter::Error => MessageLevel::Error.color(theme),
-        MessageFilter::Warning => MessageLevel::Warning.color(theme),
-        MessageFilter::Info => MessageLevel::Info.color(theme),
-    };
-    FilterColors {
-        bg: if active {
-            theme.list_active
-        } else {
-            theme.muted
-        },
-        text,
-        border: if active { theme.primary } else { theme.border },
-        icon,
-        weight: if active {
-            FontWeight::MEDIUM
-        } else {
-            FontWeight::NORMAL
-        },
-    }
-}
-
 /// Count and selection state shown on one filter button.
 pub(crate) struct FilterButtonState {
     pub count: usize,
@@ -131,23 +98,35 @@ pub(crate) fn render_filter_button(
 ) -> impl IntoElement + use<> {
     let FilterButtonState { count, active } = state;
     let id = ElementId::Name(format!("messages-filter-{}", filter.label().to_lowercase()).into());
-    let colors = filter_colors(filter, active, theme);
     let aria = format!("Filter {}, {count}", filter.label());
+    let (text, line, bg) = if active {
+        (theme.foreground, theme.border, theme.background)
+    } else {
+        (
+            theme.muted_foreground,
+            transparent_black(),
+            transparent_black(),
+        )
+    };
+    let title = match filter {
+        MessageFilter::Error => "Errors",
+        MessageFilter::Warning => "Warnings",
+        MessageFilter::All | MessageFilter::Info => filter.label(),
+    };
 
-    let mut btn = h_flex()
+    h_flex()
         .id(id)
         .test_support()
         .role(Role::Button)
         .aria_label(aria)
         .h(px(MIN_TARGET_SIZE))
-        .min_w(px(MIN_TARGET_SIZE))
-        .px(px(SPACE_2))
+        .px(px(10.0))
         .items_center()
         .gap(px(SPACE_1))
         .rounded(px(RADIUS_CONTROL))
         .border_1()
-        .border_color(colors.border)
-        .bg(colors.bg)
+        .border_color(line)
+        .bg(bg)
         .cursor_pointer()
         .hover(|style| style.bg(theme.list_hover))
         .track_focus(focus)
@@ -156,48 +135,49 @@ pub(crate) fn render_filter_button(
         .on_click(cx.listener(move |this, _, _, cx| this.set_filter(filter, cx)))
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
             this.on_filter_key_down(filter, event, cx);
-        }));
-
-    if let Some(icon) = filter.icon() {
-        btn = btn.child(
-            Icon::new(icon)
-                .with_size(px(ICON_SMALL))
-                .text_color(colors.icon),
-        );
-    }
-
-    btn.child(
-        div()
-            .text_size(px(TYPE_LABEL_SIZE))
-            .font_weight(colors.weight)
-            .text_color(colors.text)
-            .child(filter.label()),
-    )
-    .child(
-        div()
-            .font_family(theme.mono_font_family.clone())
-            .text_size(px(TYPE_LABEL_SIZE))
-            .text_color(theme.muted_foreground)
-            .child(count.to_string()),
-    )
+        }))
+        .child(
+            div()
+                .text_size(px(TYPE_DENSE_SIZE))
+                .text_color(text)
+                .child(title),
+        )
+        .child(
+            div()
+                .font_family(theme.mono_font_family.clone())
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(theme.muted_foreground)
+                .child(count.to_string()),
+        )
 }
 
+/// "RUN 2" and the outcome word, or the mission name when the run has no number yet. The
+/// mission name and start time are in the tooltip and the accessible name.
 pub(crate) fn render_run_header_row(
     ix: usize,
     row: &MessageListRow,
+    group: Option<RunGroup>,
     theme: &Theme,
-) -> impl IntoElement + use<> {
+) -> AnyElement {
     let MessageListRow::RunHeader {
         mission_name,
         started_at,
-        counts,
         ..
     } = row
     else {
         return h_flex().into_any_element();
     };
     let label = row.accessibility_label();
-    let height = row.height_px();
+    let tip = format!("{mission_name}, {started_at}");
+    let title = match group {
+        Some(group) => format!("RUN {}", group.number),
+        None => mission_name.clone(),
+    };
+    let word = group.map(|group| match group.outcome {
+        Some(outcome) => (outcome.label(), outcome.color(theme)),
+        None if group.paused => ("paused", theme.muted_foreground),
+        None => ("running", theme.primary),
+    });
 
     h_flex()
         .id(ElementId::Name(format!("message-row-{ix}").into()))
@@ -205,39 +185,37 @@ pub(crate) fn render_run_header_row(
         .role(Role::Heading)
         .aria_label(label)
         .w_full()
-        .h(px(height))
-        .px(px(SPACE_3))
+        .h(px(row.height_px()))
+        .px(px(14.0))
+        .pt(px(SPACE_1))
         .items_center()
-        .gap(px(SPACE_3))
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
+        .gap(px(SPACE_2))
+        .text_size(px(TYPE_LABEL_SIZE))
+        .font_weight(FontWeight::SEMIBOLD)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
         .child(
             div()
-                .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.foreground)
-                .child(mission_name.clone()),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .font_family(theme.mono_font_family.clone())
-                .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(theme.muted_foreground)
-                .child(started_at.clone()),
+                .child(title),
         )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(counts.summary()),
-        )
+        .children(word.map(|(word, color)| div().flex_none().text_color(color).child(word)))
         .into_any_element()
+}
+
+/// When the message arrived, in UTC. Empty, but as wide, for a message with no time of its own.
+fn render_time_cell(time: Option<&str>, theme: &Theme) -> impl IntoElement + use<> {
+    div()
+        .w(px(TIME_COL_WIDTH))
+        .flex_shrink_0()
+        .h(px(TYPE_DENSE_LINE))
+        .flex()
+        .items_center()
+        .font_family(theme.mono_font_family.clone())
+        .text_size(px(TYPE_LABEL_SIZE))
+        .text_color(theme.muted_foreground)
+        .children(time.map(str::to_owned))
 }
 
 /// Severity icon only. The row's accessibility label carries the level word.
@@ -262,7 +240,11 @@ pub(crate) fn render_message_row_content(
     theme: &Theme,
 ) -> impl IntoElement + use<> {
     let MessageListRow::Message {
-        level, text, line, ..
+        level,
+        text,
+        line,
+        time,
+        ..
     } = row
     else {
         return h_flex().into_any_element();
@@ -287,6 +269,7 @@ pub(crate) fn render_message_row_content(
         .min_w_0()
         .items_start()
         .gap(px(SPACE_3))
+        .child(render_time_cell(time.as_deref(), theme))
         .child(render_severity_cell(*level, theme))
         .child(text_col);
 
@@ -299,7 +282,6 @@ pub(crate) fn render_message_row_content(
                 .h(px(TYPE_DENSE_LINE))
                 .flex()
                 .items_center()
-                .font_family(theme.mono_font_family.clone())
                 .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(theme.link)
                 .child(format!("Line {line_num}")),
@@ -315,12 +297,11 @@ pub(crate) fn render_empty_state(cx: &App) -> impl IntoElement {
         .test_support()
         .aria_label("No messages yet")
         .size_full()
-        .child(panel_placeholder(
-            LucideIcon::SquareTerminal,
-            "No messages yet",
-            "Engine messages, warnings, errors, and solver status will appear here after a load or run.",
-            cx,
-        ))
+        .px(px(14.0))
+        .py(px(12.0))
+        .text_size(px(TYPE_DENSE_SIZE))
+        .text_color(cx.theme().muted_foreground)
+        .child("No messages yet. Engine messages appear here when you run the mission.")
 }
 
 pub(crate) fn render_filtered_empty(
@@ -336,17 +317,12 @@ pub(crate) fn render_filtered_empty(
         .test_support()
         .role(Role::Button)
         .aria_label("Show all messages")
-        .min_h(px(MIN_TARGET_SIZE))
+        .h(px(MIN_TARGET_SIZE))
         .flex()
         .items_center()
-        .px(px(SPACE_3))
-        .py(px(SPACE_1))
+        .px(px(SPACE_2))
         .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(theme.border)
-        .bg(theme.muted)
-        .text_size(px(TYPE_LABEL_SIZE))
-        .text_color(theme.foreground)
+        .text_color(theme.link)
         .cursor_pointer()
         .hover(|style| style.bg(theme.list_hover))
         .track_focus(focus)
@@ -360,19 +336,16 @@ pub(crate) fn render_filtered_empty(
         }))
         .child(format!("Show all ({})", counts.total));
 
-    v_flex()
+    h_flex()
         .id("messages-filtered-empty")
         .test_support()
         .aria_label(title)
-        .size_full()
+        .w_full()
         .items_center()
-        .justify_center()
         .gap(px(SPACE_2))
-        .child(
-            div()
-                .text_size(px(TYPE_DENSE_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(title),
-        )
+        .px(px(14.0))
+        .py(px(SPACE_2))
+        .text_size(px(TYPE_DENSE_SIZE))
+        .child(div().text_color(theme.muted_foreground).child(title))
         .child(button)
 }
