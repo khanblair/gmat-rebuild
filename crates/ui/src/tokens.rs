@@ -31,14 +31,24 @@ pub const RADIUS_CONTROL: f32 = 6.0;
 pub const RADIUS_CARD: f32 = 10.0;
 pub const RADIUS_OVERLAY: f32 = 10.0;
 pub const RADIUS_COMPOSER: f32 = 14.0;
+/// Dialogs, approval cards and plan cards.
+pub const RADIUS_DIALOG: f32 = 14.0;
 
 // Fixed component sizes (px).
-pub const ROW_HEIGHT: f32 = 24.0;
+pub const ROW_HEIGHT: f32 = 26.0;
 pub const CONTROL_HEIGHT: f32 = 28.0;
-pub const TOOLBAR_HEIGHT: f32 = 44.0;
+pub const TOOLBAR_HEIGHT: f32 = 48.0;
 pub const PANEL_HEADER_HEIGHT: f32 = 36.0;
-pub const TAB_HEIGHT: f32 = 32.0;
-pub const STATUS_BAR_HEIGHT: f32 = 24.0;
+pub const TAB_HEIGHT: f32 = 30.0;
+/// Height of the row that holds the document tabs.
+pub const TAB_STRIP_HEIGHT: f32 = 40.0;
+/// The bar under the tabs that names a document and holds its buttons.
+pub const DOC_BAR_HEIGHT: f32 = 40.0;
+pub const AGENT_HEADER_HEIGHT: f32 = 44.0;
+pub const MESSAGES_HEADER_HEIGHT: f32 = 38.0;
+/// Space between the rounded panels. The resize handles sit in it.
+pub const PANEL_GAP: f32 = 8.0;
+pub const STATUS_BAR_HEIGHT: f32 = 28.0;
 pub const MIN_TARGET_SIZE: f32 = 24.0;
 
 // Icon sizes (px).
@@ -60,16 +70,16 @@ pub const WINDOW_MIN_HEIGHT: f32 = 640.0;
 pub const WINDOW_DEFAULT_WIDTH: f32 = 1280.0;
 pub const WINDOW_DEFAULT_HEIGHT: f32 = 800.0;
 
-pub const LEFT_PANEL_DEFAULT_WIDTH: f32 = 260.0;
+pub const LEFT_PANEL_DEFAULT_WIDTH: f32 = 252.0;
 pub const LEFT_PANEL_MIN_WIDTH: f32 = 200.0;
 pub const LEFT_PANEL_MAX_WIDTH: f32 = 400.0;
 
-pub const AGENT_PANEL_DEFAULT_WIDTH: f32 = 360.0;
+pub const AGENT_PANEL_DEFAULT_WIDTH: f32 = 384.0;
 pub const AGENT_PANEL_MIN_WIDTH: f32 = 320.0;
 pub const AGENT_PANEL_MAX_WIDTH: f32 = 560.0;
 
-pub const MESSAGES_PANEL_DEFAULT_HEIGHT: f32 = 200.0;
-pub const MESSAGES_PANEL_MIN_HEIGHT: f32 = 100.0;
+pub const MESSAGES_PANEL_DEFAULT_HEIGHT: f32 = 214.0;
+pub const MESSAGES_PANEL_MIN_HEIGHT: f32 = 120.0;
 pub const MESSAGES_PANEL_MAX_HEIGHT: f32 = 480.0;
 
 // Window tier thresholds (px).

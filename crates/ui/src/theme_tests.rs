@@ -31,14 +31,14 @@ const REQUIRED_COLOR_TOKENS: &[TokenSpec] = &[
     TokenSpec {
         name: "surface-side",
         theme_key: "sidebar.background",
-        light: "#F5F6F7",
-        dark: "#1C2025",
+        light: "#FFFFFF",
+        dark: "#16191D",
     },
     TokenSpec {
         name: "surface-muted",
         theme_key: "muted.background",
-        light: "#F0F2F4",
-        dark: "#22272D",
+        light: "#F3F4F6",
+        dark: "#1E2328",
     },
     TokenSpec {
         name: "text-muted",
@@ -109,8 +109,8 @@ const REQUIRED_COLOR_TOKENS: &[TokenSpec] = &[
     TokenSpec {
         name: "selection",
         theme_key: "selection.background",
-        light: "#C7E6EA",
-        dark: "#1E4A50",
+        light: "#0B6B752E",
+        dark: "#4DB8C242",
     },
     TokenSpec {
         name: "success",
@@ -139,8 +139,8 @@ const REQUIRED_COLOR_TOKENS: &[TokenSpec] = &[
     TokenSpec {
         name: "scrim",
         theme_key: "overlay",
-        light: "#1B1F2366",
-        dark: "#00000099",
+        light: "#1B1F2361",
+        dark: "#0000008C",
     },
     TokenSpec {
         name: "chart.1",
@@ -178,7 +178,22 @@ const REQUIRED_COLOR_TOKENS: &[TokenSpec] = &[
         light: "#E3E6EA",
         dark: "#2C3238",
     },
+    TokenSpec {
+        name: "ground",
+        theme_key: "title_bar.background",
+        light: "#ECEEF1",
+        dark: "#0E1114",
+    },
+    TokenSpec {
+        name: "ground",
+        theme_key: "status_bar.background",
+        light: "#ECEEF1",
+        dark: "#0E1114",
+    },
 ];
+
+/// Syntax colors that are not also interface tokens: comment and string, light then dark.
+const SYNTAX_ONLY_COLORS: [(&str, &str); 2] = [("#5E6772", "#98A2AD"), ("#806000", "#E0C25A")];
 
 const EXTRA_SPACE_LIGHT: &str = "#05070A";
 const EXTRA_SPACE_DARK: &str = "#05070A";
@@ -370,6 +385,9 @@ fn theme_file_contains_no_off_palette_hex_values() {
                 spec.dark
             };
             allowed.insert(hex.to_owned());
+        }
+        for (light, dark) in SYNTAX_ONLY_COLORS {
+            allowed.insert((if mode == "light" { light } else { dark }).to_owned());
         }
 
         let mut found = BTreeSet::new();

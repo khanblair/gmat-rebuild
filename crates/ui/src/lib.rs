@@ -4,6 +4,8 @@
 
 pub mod components;
 pub mod contrast;
+pub mod icons;
+pub mod kit;
 pub mod theme;
 pub mod tokens;
 

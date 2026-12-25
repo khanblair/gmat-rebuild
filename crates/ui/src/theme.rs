@@ -65,13 +65,24 @@ struct ExtraThemes {
 #[derive(Debug, Deserialize)]
 struct ExtraColors {
     space: String,
+    ground: String,
+    ok_bg: String,
+    warn_bg: String,
+    err_bg: String,
 }
 
 /// Colors stored outside `gpui-kit`'s standard theme struct, still loaded from
 /// `assets/themes/app.json`.
 #[derive(Debug, Clone, Copy)]
 pub struct AppExtraColors {
+    /// Background of the 3D view.
     pub space: Hsla,
+    /// Window background behind the rounded panels.
+    pub ground: Hsla,
+    /// Tinted backgrounds of success, warning and error blocks.
+    pub ok_bg: Hsla,
+    pub warn_bg: Hsla,
+    pub err_bg: Hsla,
 }
 
 impl Global for AppExtraColors {}
@@ -86,8 +97,8 @@ impl AppExtraColors {
 struct ParsedThemeBundle {
     light: Rc<ThemeConfig>,
     dark: Rc<ThemeConfig>,
-    light_space: Hsla,
-    dark_space: Hsla,
+    light_extra: AppExtraColors,
+    dark_extra: AppExtraColors,
     light_row_active: Hsla,
     dark_row_active: Hsla,
 }
@@ -113,6 +124,16 @@ fn find_theme(themes: &[ThemeConfig], name: &'static str) -> Result<ThemeConfig,
         .find(|theme| theme.name.as_ref() == name)
         .cloned()
         .ok_or(ThemeError::MissingTheme(name))
+}
+
+fn parse_extra(theme: &'static str, raw: &ExtraColors) -> Result<AppExtraColors, ThemeError> {
+    Ok(AppExtraColors {
+        space: parse_color_field(theme, "space", &raw.space)?,
+        ground: parse_color_field(theme, "ground", &raw.ground)?,
+        ok_bg: parse_color_field(theme, "ok_bg", &raw.ok_bg)?,
+        warn_bg: parse_color_field(theme, "warn_bg", &raw.warn_bg)?,
+        err_bg: parse_color_field(theme, "err_bg", &raw.err_bg)?,
+    })
 }
 
 /// Adds the embedded IBM Plex fonts to the text system, so the theme's family
@@ -155,14 +176,14 @@ fn load_bundle() -> Result<ParsedThemeBundle, ThemeError> {
         parse_color_field(LIGHT_THEME_NAME, "list.active.background", light_row_raw)?;
     let dark_row_active =
         parse_color_field(DARK_THEME_NAME, "list.active.background", dark_row_raw)?;
-    let light_space = parse_color_field(LIGHT_THEME_NAME, "space", &extra.gmat.light.space)?;
-    let dark_space = parse_color_field(DARK_THEME_NAME, "space", &extra.gmat.dark.space)?;
+    let light_extra = parse_extra(LIGHT_THEME_NAME, &extra.gmat.light)?;
+    let dark_extra = parse_extra(DARK_THEME_NAME, &extra.gmat.dark)?;
 
     Ok(ParsedThemeBundle {
         light: Rc::new(light),
         dark: Rc::new(dark),
-        light_space,
-        dark_space,
+        light_extra,
+        dark_extra,
         light_row_active,
         dark_row_active,
     })
@@ -207,13 +228,13 @@ pub fn apply_theme_mode(mode: ThemeMode, window: Option<&mut Window>, cx: &mut A
     let Some(bundle) = cx.try_global::<ParsedThemeBundle>() else {
         return;
     };
-    let (row_active, space) = if mode.is_dark() {
-        (bundle.dark_row_active, bundle.dark_space)
+    let (row_active, extra) = if mode.is_dark() {
+        (bundle.dark_row_active, bundle.dark_extra)
     } else {
-        (bundle.light_row_active, bundle.light_space)
+        (bundle.light_row_active, bundle.light_extra)
     };
 
-    cx.set_global(AppExtraColors { space });
+    cx.set_global(extra);
     Theme::update(cx, |theme| {
         // `gpui-component` caps `list.active.background` and `table.active.background`
         // at alpha 0.2 when applying JSON configs. Restore the exact token value.
