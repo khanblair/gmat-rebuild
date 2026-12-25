@@ -232,6 +232,9 @@ fn facts(record: &RunRecord, context: &SheetContext<'_>) -> Vec<(String, String)
         "Script copy".to_owned(),
         "script-copy.script, saved with the record".to_owned(),
     ));
+    if !record.plugins_off.is_empty() {
+        rows.push(("Plugins off".to_owned(), record.plugins_off.join(", ")));
+    }
     if record.plot_points_dropped > 0 {
         rows.push((
             "Plot points dropped".to_owned(),

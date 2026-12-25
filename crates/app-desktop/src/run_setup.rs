@@ -66,6 +66,25 @@ pub(crate) fn build_session(
     Ok(Arc::new(session))
 }
 
+/// Points the open session at the engine and install in `setup`, and at the plugins turned off
+/// now. A mission with no session gets one from `build`, which is then returned. Blocking.
+pub(crate) fn reconfigure_or_build(
+    current: Option<Arc<ActionSession>>,
+    setup: &LaunchSetup,
+    build: impl FnOnce() -> Result<Arc<ActionSession>, String>,
+) -> Result<Option<Arc<ActionSession>>, String> {
+    let Some(session) = current else {
+        return build().map(Some);
+    };
+    let engine = setup
+        .engine
+        .as_ref()
+        .map(|engine| (engine.host.clone(), engine.engine.clone()));
+    let install = install_path(setup.install.as_ref()).map(Path::to_path_buf);
+    session.reconfigure_engine(engine, install);
+    Ok(None)
+}
+
 pub(crate) fn run_startup_work(config: &RunAppConfig) -> StartupOutcome {
     let audit = open_audit_log(&config.audit_path);
     let engine = validate_engine_config(config.host_env.as_ref(), config.engine_env.as_ref());

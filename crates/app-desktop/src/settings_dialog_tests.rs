@@ -21,7 +21,9 @@ use crate::{
 /// The id of the screen's own surface. Every control must sit inside it.
 const FRAME: &str = "provider-settings-dialog-frame";
 
-fn open_main_window(cx: &mut TestAppContext) -> (Entity<MainWindow>, &mut VisualTestContext) {
+pub(crate) fn open_main_window(
+    cx: &mut TestAppContext,
+) -> (Entity<MainWindow>, &mut VisualTestContext) {
     cx.executor().allow_parking();
     cx.update(|cx| {
         gpui_kit::init(cx);

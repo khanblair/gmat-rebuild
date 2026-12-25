@@ -187,6 +187,7 @@ impl MainWindow {
         }
         // A different mission ends the agent session and clears its conversation.
         self.agent_switch_mission(cx);
+        self.apply_new_chat_defaults(cx);
         self.clear_plots(cx);
         let bg = cx.background_executor().clone();
         let Some(runner) = self.runner.as_mut() else {

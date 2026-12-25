@@ -134,3 +134,23 @@ fn small_helpers() {
         1000
     );
 }
+
+#[test]
+fn turned_off_plugins_show_only_when_there_are_any() {
+    let mut record = record(CoreOutcome::Completed);
+    let row = |record: &RunRecord| {
+        sheet(record, None)
+            .rows
+            .into_iter()
+            .find(|(name, _)| name == "Plugins off")
+    };
+    assert_eq!(row(&record), None);
+    record.plugins_off = vec![
+        "libGmatEstimation".to_owned(),
+        "libTLEPropagator".to_owned(),
+    ];
+    assert_eq!(
+        row(&record).map(|(_, names)| names).as_deref(),
+        Some("libGmatEstimation, libTLEPropagator")
+    );
+}

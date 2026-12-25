@@ -286,6 +286,26 @@ impl MainWindow {
         }
     }
 
+    /// True while an MCP client waits for the user's answer, on screen or in the queue.
+    pub(crate) fn mcp_request_open(&self) -> bool {
+        self.mcp.card.is_some() || !self.mcp.queue.is_empty()
+    }
+
+    /// True while any request waits for the user's answer, the agent's included.
+    pub(crate) fn mcp_approval_open(&self) -> bool {
+        self.mcp_request_open() || self.mcp_slot_busy() || !self.mcp.deferred.is_empty()
+    }
+
+    /// Puts the request on screen back after the chat was cleared under it.
+    pub(crate) fn mcp_show_card_again(&mut self, cx: &mut Context<Self>) {
+        let Some(ask) = self.mcp.card.take() else {
+            return;
+        };
+        self.mcp.card_task = None;
+        self.mcp.queue.push_front(ask);
+        self.mcp_advance(cx);
+    }
+
     /// True when `id` is the MCP request on screen.
     pub(crate) fn mcp_card_is(&self, id: &str) -> bool {
         self.mcp.card.as_ref().is_some_and(|ask| ask.id == id)

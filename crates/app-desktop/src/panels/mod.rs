@@ -13,6 +13,7 @@ pub mod settings_about;
 pub mod settings_access;
 pub mod settings_controls;
 pub mod settings_data;
+mod settings_delete;
 pub mod settings_engine;
 pub mod settings_overlay;
 pub mod settings_pages;

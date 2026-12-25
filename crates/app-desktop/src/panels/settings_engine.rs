@@ -61,7 +61,7 @@ pub(crate) fn engine_page(view: &MainWindow, cx: &mut Context<MainWindow>) -> An
     let engine = &view.settings.engine;
     rows()
         .child(row("Engine", engine_block(view, engine, cx)))
-        .child(row("GMAT data folder", folder_block(engine, cx)))
+        .child(row("GMAT data folder", folder_block(view, engine, cx)))
         .child(row("Plugins", plugin_block(view, cx)))
         .child(row_hint(
             "A change applies to the next run, check and script reading. A mission that needs \
@@ -118,8 +118,14 @@ fn status_line(glyph: Glyph, color: Hsla, word: String, cx: &App) -> gpui_kit::D
         .child(hint(word, cx).flex_1().text_color(color))
 }
 
-/// The user's own GMAT install, or why there is none, and the folder button.
-fn folder_block(engine: &EngineView, cx: &mut Context<MainWindow>) -> gpui_kit::Div {
+/// The user's own GMAT install, or why there is none, and the folder button. While the folder
+/// and the plugins cannot change, the reason is under the button.
+fn folder_block(
+    view: &MainWindow,
+    engine: &EngineView,
+    cx: &mut Context<MainWindow>,
+) -> gpui_kit::Div {
+    let reason = view.engine_change_block();
     let shell = cx.entity().downgrade();
     let install = if engine.install_found {
         let data = format!("Found GMAT {SUPPORTED_VERSION} data (planetary_ephem, gravity)");
@@ -136,6 +142,7 @@ fn folder_block(engine: &EngineView, cx: &mut Context<MainWindow>) -> gpui_kit::
         .outline()
         .label("Choose folder")
         .accessibility_label("Choose GMAT folder")
+        .disabled(reason.is_some())
         .on_click(move |_, _, cx| {
             let _ = shell.update(cx, |this, cx| this.choose_gmat_folder(cx));
         });
@@ -146,6 +153,7 @@ fn folder_block(engine: &EngineView, cx: &mut Context<MainWindow>) -> gpui_kit::
         .pt(px(4.0))
         .child(install)
         .child(choose)
+        .children(reason.map(|reason| hint(reason, cx)))
 }
 
 fn plugin_block(view: &MainWindow, cx: &mut Context<MainWindow>) -> gpui_kit::Div {
@@ -165,15 +173,7 @@ fn plugin_block(view: &MainWindow, cx: &mut Context<MainWindow>) -> gpui_kit::Di
         .iter()
         .map(|name| plugin_box(view, name, blocked, cx))
         .collect();
-    let list = list.children(boxes);
-    if blocked {
-        list.child(hint(
-            "Plugins cannot change while a run or a setting change is in progress.",
-            cx,
-        ))
-    } else {
-        list
-    }
+    list.children(boxes)
 }
 
 fn plugin_box(
@@ -211,10 +211,12 @@ fn plugin_box(
 }
 
 impl MainWindow {
-    /// Turns an engine plugin on or off, saves the choice and builds the session again, so the
-    /// next run, check and script reading use it.
+    /// Turns an engine plugin on or off, saves the choice and tells the session, so the next
+    /// run, check and script reading use it.
     pub(crate) fn set_plugin_enabled(&mut self, name: &str, on: bool, cx: &mut Context<Self>) {
         if self.gmat_choice_blocked() {
+            // The page is drawn again, with the reason under the folder button.
+            cx.notify();
             return;
         }
         let name = name.to_owned();

@@ -2,10 +2,10 @@
 //! section in use on the right. The sections are drawn by `settings_pages.rs` and the modules it
 //! calls.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
     Role, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Sizable as _, Size,
@@ -20,7 +20,7 @@ use gpui_kit::{
 };
 use ui::icons::Glyph;
 use ui::kit::icon_button;
-use ui::tokens::{RADIUS_CONTROL, RADIUS_DIALOG, TYPE_BODY_SIZE, TYPE_TITLE_SIZE};
+use ui::tokens::{RADIUS_CONTROL, RADIUS_DIALOG, TYPE_BODY_SIZE, TYPE_DENSE_SIZE, TYPE_TITLE_SIZE};
 
 use super::settings_data::DataView;
 use super::settings_pages::section_body;
@@ -129,26 +129,35 @@ pub struct SettingsScreen {
     pub(crate) saves: SaveOrder,
     pub(crate) update: UpdateStatus,
     pub(crate) data: DataView,
+    /// Why the settings file could not be read, shown above every section.
+    pub(crate) file_problem: Option<String>,
+    /// The mode file the window writes while no mission is open. `None` in tests.
+    pub(crate) mode_file: Option<PathBuf>,
 }
 
 impl SettingsScreen {
-    /// The screen with the saved settings. A missing or unreadable file gives the defaults.
+    /// The screen with the saved settings. A missing file gives the defaults.
     pub(crate) fn load() -> Self {
-        Self::load_from(ui_settings::default_path().as_deref())
+        let mut screen = Self::load_from(ui_settings::default_path().as_deref());
+        // Tests never touch the user's mode file.
+        if !cfg!(test) {
+            screen.mode_file = crate::agent_permissions::default_permission_mode_path().ok();
+        }
+        screen
     }
 
     /// Reads the saved choices. A host can start while the window is still being built, so the
     /// saved plugin choice is set here and not in a later step.
     pub(crate) fn load_from(path: Option<&Path>) -> Self {
-        let prefs: UiSettings = path
-            .and_then(|path| ui_settings::load(path).ok())
-            .unwrap_or_default();
+        let saved = path.map(ui_settings::load_saved).unwrap_or_default();
+        let (prefs, file_problem) = (saved.settings, saved.problem);
         // Only a saved choice changes what hosts start with.
         if !prefs.plugins_off.is_empty() {
             app_core::set_plugins_off(&prefs.plugins_off);
         }
         Self {
             prefs,
+            file_problem,
             ..Self::default()
         }
     }
@@ -341,5 +350,27 @@ fn render_content(
         .h_full()
         .min_h_0()
         .child(header)
+        .children(file_problem(view, cx))
         .child(div().flex_1().min_h_0().min_w_0().child(scroller))
+}
+
+/// The notice that the saved settings could not be read, above whichever section is shown.
+fn file_problem(view: &MainWindow, cx: &App) -> Option<AnyElement> {
+    let text = view.settings.file_problem.clone()?;
+    let notice = div()
+        .id("settings-file-problem")
+        .test_support()
+        .role(Role::Status)
+        .aria_label(text.clone())
+        .w_full()
+        .flex_shrink_0()
+        .whitespace_normal()
+        .px(px(24.0))
+        .py(px(10.0))
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .text_size(px(TYPE_DENSE_SIZE))
+        .text_color(cx.theme().danger)
+        .child(text);
+    Some(notice.into_any_element())
 }

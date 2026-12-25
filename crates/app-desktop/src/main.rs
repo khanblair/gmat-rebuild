@@ -181,6 +181,8 @@ mod script_wiring;
 mod settings_apply;
 #[cfg(test)]
 mod settings_dialog_tests;
+#[cfg(test)]
+mod settings_holders_tests;
 mod shell;
 mod shell_actions;
 mod shell_agent_panel;

@@ -80,9 +80,34 @@ impl MainWindow {
 
     /// Changes the permission mode as the chat's mode menu does.
     pub(crate) fn choose_permission_mode(&mut self, mode: PermissionMode, cx: &mut Context<Self>) {
+        if self.open_mission_session().is_none() {
+            self.remember_mode_without_mission(mode, cx);
+        }
         self.agent_panel.update(cx, |_, cx| {
             cx.emit(AgentPanelEvent::ModeChanged { mode });
         });
+    }
+
+    /// With no mission there is no session to remember the mode, so the window writes the mode
+    /// file itself. It is one small file, written at once so two clicks keep their order.
+    pub(crate) fn remember_mode_without_mission(
+        &mut self,
+        mode: PermissionMode,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = &self.settings.mode_file else {
+            return;
+        };
+        let mode = match mode {
+            PermissionMode::Bypass => app_core::permissions::PermissionMode::Bypass,
+            _ => app_core::permissions::PermissionMode::Ask,
+        };
+        if let Err(err) = app_core::mode_store::save(path, mode) {
+            self.set_notice(
+                format!("The permission mode could not be saved: {err}."),
+                cx,
+            );
+        }
     }
 
     /// Saves the thinking effort beside the provider settings, then shows the saved value in

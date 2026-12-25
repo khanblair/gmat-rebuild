@@ -1,12 +1,12 @@
-//! The Data and Updates sections of Settings. Data shows what is stored and deletes this
-//! workspace's runs with the chat. Updates shows the version and checks for a newer one.
+//! The Data and Updates sections of Settings. Data shows what is stored and asks before this
+//! workspace's runs are deleted with the chat (`settings_delete.rs`). Updates shows the version
+//! and checks for a newer one.
 
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
     AnyElement, App, Context, FontWeight, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
-    Window,
     component::{
         ActiveTheme as _, Disableable as _,
         button::{Button, ButtonVariants as _},
@@ -20,12 +20,9 @@ use ui::icons::Glyph;
 use ui::tokens::{RADIUS_CARD, TYPE_DENSE_SIZE};
 
 use super::settings_controls::{hint, mono, row, row_hint, rows};
-use crate::documents::DocKind;
 use crate::gmat_install::SUPPORTED_VERSION;
-use crate::record_wiring::RECORD_KEY;
 use crate::run_config::default_settings_path;
 use crate::shell::MainWindow;
-use crate::shell_documents::REPORT_KEY;
 use crate::update_check::{RELEASES_URL, UpdateStatus, update_source};
 
 /// Where the app keeps a workspace's runs, under the workspace folder.
@@ -43,7 +40,7 @@ pub(crate) struct DataView {
     pub(crate) note: Option<Result<String, String>>,
 }
 
-fn run_count(count: usize) -> String {
+pub(super) fn run_count(count: usize) -> String {
     if count == 1 {
         "1 run".to_owned()
     } else {
@@ -122,7 +119,7 @@ fn delete_block(view: &MainWindow, cx: &mut Context<MainWindow>) -> gpui_kit::Di
                 .outline()
                 .border_color(danger)
                 .text_color(danger)
-                .label("Delete all sessions and runs")
+                .label("Delete this workspace's sessions and runs")
                 .disabled(!ready)
                 .on_click(cx.listener(|this, _, _, cx| this.ask_delete_data(cx))),
         );
@@ -142,7 +139,10 @@ fn confirm_box(data: &DataView, cx: &mut Context<MainWindow>) -> impl IntoElemen
         Some(Ok(count)) => count,
         _ => 0,
     };
-    let question = format!("Delete {} and the current chat?", run_count(count));
+    let question = format!(
+        "Delete {} of this workspace and the current chat?",
+        run_count(count)
+    );
     let (danger, background) = (cx.theme().danger, cx.theme().background);
     let fill = AppExtraColors::global(cx).map_or(cx.theme().muted, |extra| extra.err_bg);
     let panel = v_flex()
@@ -309,93 +309,6 @@ impl MainWindow {
             });
         })
         .detach();
-    }
-
-    pub(crate) fn ask_delete_data(&mut self, cx: &mut Context<Self>) {
-        self.settings.data.note = None;
-        self.settings.data.confirm = true;
-        cx.notify();
-    }
-
-    pub(crate) fn cancel_delete_data(&mut self, cx: &mut Context<Self>) {
-        self.settings.data.confirm = false;
-        cx.notify();
-    }
-
-    /// Deletes this workspace's runs, then clears them and the chat from the window. Nothing is
-    /// cleared when the delete is refused or fails.
-    pub(crate) fn delete_data(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.data.deleting {
-            return;
-        }
-        let busy = self
-            .runner
-            .as_ref()
-            .is_some_and(|runner| runner.has_busy_run());
-        let session = self.open_mission_session();
-        let Some(session) = session.filter(|_| !busy) else {
-            let reason = if busy {
-                "Stop the run first. Nothing was deleted."
-            } else {
-                "Open a mission first. Nothing was deleted."
-            };
-            self.finish_delete(Err(reason.to_owned()), cx);
-            return;
-        };
-        self.settings.data.deleting = true;
-        cx.notify();
-        let bg = cx.background_executor().clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let deleted = bg
-                .spawn(async move { session.delete_all_runs().map_err(|err| err.to_string()) })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| match deleted {
-                Ok(count) => {
-                    this.clear_run_views(window, cx);
-                    let text = format!("Deleted {} and cleared the chat.", run_count(count));
-                    this.finish_delete(Ok(text), cx);
-                }
-                Err(reason) => this.finish_delete(Err(reason), cx),
-            });
-        })
-        .detach();
-    }
-
-    fn finish_delete(&mut self, result: Result<String, String>, cx: &mut Context<Self>) {
-        let data = &mut self.settings.data;
-        data.confirm = false;
-        data.deleting = false;
-        if result.is_ok() {
-            data.runs = Some(Ok(0));
-        }
-        data.note = Some(result);
-        cx.notify();
-    }
-
-    /// Clears what the window holds of past runs and the chat: run messages and logs, the
-    /// record and report tabs, plots, the command summary and the conversation. The new chat
-    /// gets the defaults of new chats.
-    pub(crate) fn clear_run_views(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(runner) = self.runner.as_mut() {
-            runner.active_run = None;
-            runner.message_runs.clear();
-            runner.run_logs.clear();
-            runner.clear_solver_progress();
-            // The last run's words would stay in the status bar.
-            runner.status_message = None;
-            self.run_status = runner.idle_status();
-        }
-        self.refresh_messages(false, cx);
-        self.reset_output(cx);
-        self.clear_plots(cx);
-        self.summary_mission_changed(cx);
-        self.close_doc(DocKind::Report, REPORT_KEY, window, cx);
-        self.close_doc(DocKind::Record, RECORD_KEY, window, cx);
-        self.agent_stop(cx);
-        self.agent.clear();
-        self.apply_new_chat_defaults(cx);
-        self.agent_render(cx);
-        self.agent_show_tokens(cx);
     }
 }
 

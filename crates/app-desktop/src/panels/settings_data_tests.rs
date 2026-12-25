@@ -52,7 +52,7 @@ fn delete_asks_first_then_clears_the_runs_and_the_chat(cx: &mut gpui_kit::TestAp
             .map(str::to_owned);
         assert_eq!(
             question.as_deref(),
-            Some("Delete 1 run and the current chat?")
+            Some("Delete 1 run of this workspace and the current chat?")
         );
     });
     click(cx, "settings-delete-cancel");
@@ -85,6 +85,10 @@ fn nothing_is_deleted_while_a_run_is_going(cx: &mut gpui_kit::TestAppContext) {
         view.runner().is_some_and(|runner| runner.is_run_live())
     });
     open_data(&shell, cx);
+    cx.update(|_, app| {
+        let reason = shell.read(app).engine_change_block().expect("blocked");
+        assert!(reason.contains("while a run is going"), "{reason}");
+    });
     shell.update_in(cx, |this, window, cx| this.delete_data(window, cx));
     settle(cx);
     cx.update(|_, app| {
@@ -102,5 +106,73 @@ fn nothing_is_deleted_while_a_run_is_going(cx: &mut gpui_kit::TestAppContext) {
     });
     pump_until(cx, &shell, |view| {
         view.runner().is_some_and(|runner| !runner.has_busy_run())
+    });
+}
+
+#[gpui_kit::test]
+fn a_delete_that_stops_part_way_clears_the_run_views_and_keeps_the_chat(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let env = LiveEnv::new("delete-partial");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), launcher));
+    start_via_click(cx);
+    pump_until(cx, &shell, |view| {
+        view.runner()
+            .is_some_and(|runner| !runner.has_busy_run() && !runner.message_runs.is_empty())
+    });
+    // A later run folder that cannot be emptied.
+    let runs = env.mission_a.parent().expect("workspace").join(RUNS_FOLDER);
+    let locked = runs.join("29990101000000-0001/locked");
+    std::fs::create_dir_all(&locked).expect("folder");
+    std::fs::write(locked.join("held"), "x").expect("file");
+    let lock = |mode| {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).expect("mode");
+    };
+    lock(0o500);
+    shell.update(cx, |this, _| this.agent.notice("kept"));
+
+    shell.update_in(cx, |this, window, cx| this.delete_data(window, cx));
+    pump_until(cx, &shell, |view| {
+        view.settings.data.note.is_some() && view.settings.data.runs == Some(Ok(1))
+    });
+    lock(0o700);
+    cx.update(|_, app| {
+        let this = shell.read(app);
+        let note = this.settings.data.note.clone().expect("note");
+        let text = note.expect_err("a failure");
+        assert!(text.starts_with("Removed 1 of 2 runs"), "{text}");
+        assert!(this.runner().expect("runner").message_runs.is_empty());
+        assert!(!this.agent.items.is_empty(), "the chat stays");
+    });
+}
+
+#[gpui_kit::test]
+fn a_delete_that_ends_after_another_mission_opened_leaves_its_chat(
+    cx: &mut gpui_kit::TestAppContext,
+) {
+    let env = LiveEnv::new("delete-switch");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), launcher));
+    start_via_click(cx);
+    pump_until(cx, &shell, |view| {
+        view.runner()
+            .is_some_and(|runner| !runner.has_busy_run() && !runner.message_runs.is_empty())
+    });
+    let other = env.mission_b.clone();
+    shell.update_in(cx, |this, window, cx| {
+        this.delete_data(window, cx);
+        this.open_mission(other, cx);
+        this.agent.notice("the other mission's chat");
+    });
+    pump_until(cx, &shell, |view| {
+        !view.settings.data.deleting && view.runner().is_some_and(|runner| runner.op_task.is_none())
+    });
+    settle(cx);
+    assert_eq!(run_folders(&env.mission_a), 0, "the delete still happened");
+    cx.update(|_, app| {
+        assert!(!shell.read(app).agent.items.is_empty(), "its chat stays");
     });
 }
