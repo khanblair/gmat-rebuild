@@ -1,13 +1,18 @@
-//! App display settings, kept in `ui-settings.json` beside `settings.toml`. The provider file is
-//! TOML and belongs to the provider store, so these settings have their own file. The settings
-//! here are how a resource field shows its GMAT script name (always, or only on hover) and the
-//! app theme (system, light or dark).
+//! App settings, kept in `ui-settings.json` beside `settings.toml`. The provider file is TOML and
+//! belongs to the provider store, so these settings have their own file. `settings_apply.rs`
+//! applies them to the window and saves a change.
+//!
+//! The permission mode is not kept here: `app-core` remembers it in its own checked file. The only
+//! mode choice here is whether a new chat goes back to `ask`, so this file can never turn
+//! `bypass` on. The thinking effort stays in `settings.toml`, where the chat box saves it.
 
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Global, Subscription, Window, component::ThemeMode};
+use serde_json::Value;
+use ui::kit::DisplayPrefs;
 
 #[cfg(not(test))]
 use crate::run_config::default_settings_path;
@@ -19,6 +24,20 @@ const FILE_NAME: &str = "ui-settings.json";
 const KEY_SCRIPT_NAMES: &str = "script_names";
 /// JSON key of the theme setting.
 const KEY_THEME: &str = "theme";
+const KEY_DENSITY: &str = "density";
+const KEY_FONT_SIZE: &str = "script_font_size";
+const KEY_LINE_NUMBERS: &str = "line_numbers";
+const KEY_THINKING_ROWS: &str = "thinking_rows";
+const KEY_NEW_CHAT_MODE: &str = "new_chat_mode";
+const KEY_CHECK_UPDATES: &str = "check_updates";
+const KEY_PLUGINS_OFF: &str = "plugins_off";
+
+/// The script font sizes on offer, in points.
+pub(crate) const FONT_SIZES: [u8; 3] = [12, 13, 14];
+const DEFAULT_FONT_SIZE: u8 = 13;
+/// Most turned-off plugin names read from the file, and the longest name kept.
+const MAX_PLUGINS_OFF: usize = 64;
+const MAX_PLUGIN_NAME: usize = 128;
 
 /// When a resource field shows its GMAT script name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -92,11 +111,81 @@ impl ThemeChoice {
     }
 }
 
-/// All display settings. Missing or unknown values fall back to the defaults.
+/// The permission mode a new chat starts in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum NewChatMode {
+    /// The mode in use stays, as it always did. The default.
+    #[default]
+    Keep,
+    /// Each new chat, and the first one at start, goes back to `ask`.
+    Ask,
+}
+
+impl NewChatMode {
+    pub(crate) const ALL: [NewChatMode; 2] = [NewChatMode::Keep, NewChatMode::Ask];
+
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Keep => "keep",
+            Self::Ask => "ask",
+        }
+    }
+
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::Keep => "Keep the current mode",
+            Self::Ask => "Ask",
+        }
+    }
+
+    fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.key() == key)
+    }
+}
+
+/// All app settings of this file. Missing or unknown values fall back to the defaults, so a file
+/// from an older version still loads.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UiSettings {
     pub(crate) script_names: ScriptNameDisplay,
     pub(crate) theme: ThemeChoice,
+    /// Compact density: lower outline rows.
+    pub(crate) compact: bool,
+    pub(crate) font_size: u8,
+    pub(crate) line_numbers: bool,
+    pub(crate) thinking_rows: bool,
+    pub(crate) new_chat_mode: NewChatMode,
+    pub(crate) check_updates: bool,
+    /// Engine plugins the user turned off, by the name on their `PLUGIN` line.
+    pub(crate) plugins_off: Vec<String>,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            script_names: ScriptNameDisplay::default(),
+            theme: ThemeChoice::default(),
+            compact: false,
+            font_size: DEFAULT_FONT_SIZE,
+            line_numbers: true,
+            thinking_rows: true,
+            new_chat_mode: NewChatMode::default(),
+            check_updates: true,
+            plugins_off: Vec::new(),
+        }
+    }
+}
+
+impl UiSettings {
+    /// The display choices components read while they render.
+    pub(crate) fn display_prefs(&self) -> DisplayPrefs {
+        DisplayPrefs {
+            compact: self.compact,
+            editor_font_size: f32::from(self.font_size),
+            line_numbers: self.line_numbers,
+            thinking_rows: self.thinking_rows,
+        }
+    }
 }
 
 /// The theme the user chose. The appearance watcher reads it to decide whether to follow macOS.
@@ -126,33 +215,74 @@ pub(crate) fn load(path: &Path) -> Result<UiSettings, String> {
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(UiSettings::default()),
         Err(err) => return Err(format!("Could not read {}: {err}.", path.display())),
     };
-    let value: serde_json::Value = serde_json::from_str(&text)
+    let value: Value = serde_json::from_str(&text)
         .map_err(|err| format!("{} is not valid JSON: {err}.", path.display()))?;
-    let script_names = value
-        .get(KEY_SCRIPT_NAMES)
-        .and_then(serde_json::Value::as_str)
-        .and_then(ScriptNameDisplay::from_key)
-        .unwrap_or_default();
-    let theme = value
-        .get(KEY_THEME)
-        .and_then(serde_json::Value::as_str)
-        .and_then(ThemeChoice::from_key)
-        .unwrap_or_default();
-    Ok(UiSettings {
-        script_names,
-        theme,
-    })
+    Ok(from_value(&value))
+}
+
+fn from_value(value: &Value) -> UiSettings {
+    let defaults = UiSettings::default();
+    let text = |key: &str| value.get(key).and_then(Value::as_str);
+    let flag =
+        |key: &str, default: bool| value.get(key).and_then(Value::as_bool).unwrap_or(default);
+    let font_size = value
+        .get(KEY_FONT_SIZE)
+        .and_then(Value::as_u64)
+        .and_then(|size| u8::try_from(size).ok())
+        .filter(|size| FONT_SIZES.contains(size))
+        .unwrap_or(defaults.font_size);
+    UiSettings {
+        script_names: text(KEY_SCRIPT_NAMES)
+            .and_then(ScriptNameDisplay::from_key)
+            .unwrap_or_default(),
+        theme: text(KEY_THEME)
+            .and_then(ThemeChoice::from_key)
+            .unwrap_or_default(),
+        compact: text(KEY_DENSITY) == Some("compact"),
+        font_size,
+        line_numbers: flag(KEY_LINE_NUMBERS, defaults.line_numbers),
+        thinking_rows: flag(KEY_THINKING_ROWS, defaults.thinking_rows),
+        new_chat_mode: text(KEY_NEW_CHAT_MODE)
+            .and_then(NewChatMode::from_key)
+            .unwrap_or_default(),
+        check_updates: flag(KEY_CHECK_UPDATES, defaults.check_updates),
+        plugins_off: plugin_names(value.get(KEY_PLUGINS_OFF)),
+    }
+}
+
+fn plugin_names(value: Option<&Value>) -> Vec<String> {
+    let Some(list) = value.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(Value::as_str)
+        .filter(|name| !name.is_empty() && name.len() <= MAX_PLUGIN_NAME)
+        .take(MAX_PLUGINS_OFF)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Writes the settings file, creating its folder when needed.
-pub(crate) fn save(path: &Path, settings: UiSettings) -> Result<(), String> {
+pub(crate) fn save(path: &Path, settings: &UiSettings) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)
             .map_err(|err| format!("Could not create {}: {err}.", dir.display()))?;
     }
+    let density = if settings.compact {
+        "compact"
+    } else {
+        "comfortable"
+    };
     let value = serde_json::json!({
         KEY_SCRIPT_NAMES: settings.script_names.key(),
         KEY_THEME: settings.theme.key(),
+        KEY_DENSITY: density,
+        KEY_FONT_SIZE: settings.font_size,
+        KEY_LINE_NUMBERS: settings.line_numbers,
+        KEY_THINKING_ROWS: settings.thinking_rows,
+        KEY_NEW_CHAT_MODE: settings.new_chat_mode.key(),
+        KEY_CHECK_UPDATES: settings.check_updates,
+        KEY_PLUGINS_OFF: settings.plugins_off,
     });
     let text = serde_json::to_string_pretty(&value)
         .map_err(|err| format!("Could not encode the display settings: {err}."))?;
@@ -197,214 +327,6 @@ pub(crate) fn start_appearance(window: &mut Window, cx: &mut Context<MainWindow>
     })
 }
 
-impl MainWindow {
-    /// Sets how field script names show. The choice is saved in the background. A failed save
-    /// shows a notice, and the choice stays for this session.
-    pub(crate) fn set_script_name_display(
-        &mut self,
-        value: ScriptNameDisplay,
-        cx: &mut Context<Self>,
-    ) {
-        self.resource_book.script_names = value;
-        cx.notify();
-        let settings = UiSettings {
-            script_names: value,
-            theme: self.resource_book.theme,
-        };
-        self.save_display_settings(settings, cx);
-    }
-
-    /// Sets the app theme at once, and saves it in the background like the script name setting.
-    pub(crate) fn set_theme_choice(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
-        self.resource_book.theme = choice;
-        apply_theme(choice, None, cx);
-        cx.notify();
-        let settings = UiSettings {
-            script_names: self.resource_book.script_names,
-            theme: choice,
-        };
-        self.save_display_settings(settings, cx);
-    }
-
-    /// Writes the display settings in the background. Nothing is written in tests.
-    fn save_display_settings(&self, settings: UiSettings, cx: &mut Context<Self>) {
-        let Some(path) = self.resource_book.ui_settings_path.clone() else {
-            return;
-        };
-        let bg = cx.background_executor().clone();
-        cx.spawn(async move |this, cx| {
-            let saved = bg.spawn(async move { save(&path, settings).is_ok() }).await;
-            let _ = this.update(cx, |this, cx| this.report_display_save(saved, cx));
-        })
-        .detach();
-    }
-
-    fn report_display_save(&mut self, saved: bool, cx: &mut Context<Self>) {
-        if !saved {
-            self.set_notice("Could not save the display settings.", cx);
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A unique folder under the system temp folder, removed by the test that made it.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(label: &str) -> Self {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos());
-            let dir = std::env::temp_dir().join(format!(
-                "gmat-ui-settings-{label}-{}-{nanos}",
-                std::process::id()
-            ));
-            Self(dir)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    #[test]
-    fn a_missing_file_gives_the_defaults() {
-        let folder = Folder::new("missing");
-        let path = folder.0.join(FILE_NAME);
-        assert_eq!(load(&path), Ok(UiSettings::default()));
-        assert_eq!(
-            UiSettings::default().script_names,
-            ScriptNameDisplay::Always
-        );
-        assert_eq!(UiSettings::default().theme, ThemeChoice::System);
-    }
-
-    #[test]
-    fn each_script_name_value_round_trips_through_the_file() {
-        let folder = Folder::new("round");
-        let path = folder.0.join(FILE_NAME);
-        for value in [ScriptNameDisplay::Always, ScriptNameDisplay::OnHover] {
-            let settings = UiSettings {
-                script_names: value,
-                theme: ThemeChoice::Dark,
-            };
-            save(&path, settings).expect("save");
-            assert_eq!(load(&path), Ok(settings));
-        }
-    }
-
-    #[test]
-    fn each_theme_value_round_trips_through_the_file() {
-        let folder = Folder::new("theme");
-        let path = folder.0.join(FILE_NAME);
-        for theme in ThemeChoice::ALL {
-            let settings = UiSettings {
-                script_names: ScriptNameDisplay::OnHover,
-                theme,
-            };
-            save(&path, settings).expect("save");
-            assert_eq!(load(&path), Ok(settings));
-        }
-    }
-
-    #[test]
-    fn an_unknown_script_name_value_falls_back_to_always() {
-        let folder = Folder::new("unknown");
-        fs::create_dir_all(&folder.0).expect("folder");
-        let path = folder.0.join(FILE_NAME);
-        fs::write(&path, "{\"script_names\": \"sometimes\"}").expect("write");
-        assert_eq!(load(&path), Ok(UiSettings::default()));
-    }
-
-    #[test]
-    fn an_unknown_theme_value_falls_back_to_system() {
-        let folder = Folder::new("unknown-theme");
-        fs::create_dir_all(&folder.0).expect("folder");
-        let path = folder.0.join(FILE_NAME);
-        fs::write(
-            &path,
-            "{\"theme\": \"purple\", \"script_names\": \"on-hover\"}",
-        )
-        .expect("write");
-        let loaded = load(&path).expect("loads");
-        assert_eq!(loaded.theme, ThemeChoice::System);
-        assert_eq!(loaded.script_names, ScriptNameDisplay::OnHover);
-    }
-
-    #[test]
-    fn saving_script_names_keeps_the_theme() {
-        let folder = Folder::new("keeps-theme");
-        let path = folder.0.join(FILE_NAME);
-        save(
-            &path,
-            UiSettings {
-                script_names: ScriptNameDisplay::Always,
-                theme: ThemeChoice::Dark,
-            },
-        )
-        .expect("save");
-        let before = load(&path).expect("loads");
-        save(
-            &path,
-            UiSettings {
-                script_names: ScriptNameDisplay::OnHover,
-                theme: before.theme,
-            },
-        )
-        .expect("save");
-        let after = load(&path).expect("loads");
-        assert_eq!(after.theme, ThemeChoice::Dark);
-        assert_eq!(after.script_names, ScriptNameDisplay::OnHover);
-    }
-
-    #[test]
-    fn a_broken_file_is_an_error() {
-        let folder = Folder::new("broken");
-        fs::create_dir_all(&folder.0).expect("folder");
-        let path = folder.0.join(FILE_NAME);
-        fs::write(&path, "{not json").expect("write");
-        let err = load(&path).expect_err("broken JSON is refused");
-        assert!(err.contains(FILE_NAME), "{err}");
-    }
-
-    #[test]
-    fn keys_match_the_script_name_choices() {
-        assert_eq!(
-            ScriptNameDisplay::from_key("always"),
-            Some(ScriptNameDisplay::Always)
-        );
-        assert_eq!(
-            ScriptNameDisplay::from_key("on-hover"),
-            Some(ScriptNameDisplay::OnHover)
-        );
-        assert_eq!(ScriptNameDisplay::from_key("sometimes"), None);
-    }
-
-    #[test]
-    fn keys_match_the_three_theme_choices() {
-        assert_eq!(ThemeChoice::from_key("system"), Some(ThemeChoice::System));
-        assert_eq!(ThemeChoice::from_key("light"), Some(ThemeChoice::Light));
-        assert_eq!(ThemeChoice::from_key("dark"), Some(ThemeChoice::Dark));
-        assert_eq!(ThemeChoice::from_key("purple"), None);
-        let labels: Vec<&str> = ThemeChoice::ALL.iter().map(|c| c.label()).collect();
-        assert_eq!(labels, ["System", "Light", "Dark"]);
-    }
-
-    #[test]
-    fn only_system_or_no_choice_follows_the_appearance() {
-        assert!(follows_appearance(None));
-        assert!(follows_appearance(Some(ThemeChoice::System)));
-        assert!(!follows_appearance(Some(ThemeChoice::Light)));
-        assert!(!follows_appearance(Some(ThemeChoice::Dark)));
-    }
-
-    #[test]
-    fn test_builds_have_no_default_path() {
-        assert_eq!(default_path(), None);
-    }
-}
+#[path = "ui_settings_tests.rs"]
+mod tests;

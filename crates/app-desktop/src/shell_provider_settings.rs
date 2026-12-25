@@ -2,10 +2,14 @@
 //!
 //! Kept apart from `shell.rs`, which is at the file limit.
 
-use gpui_kit::{Context, Entity, Subscription, Window, component::setting::SelectIndex};
+use std::path::Path;
+
+use gpui_kit::{Context, Entity, Subscription, Window};
 use ui::components::{AgentPanel, ProviderSettings, ProviderSettingsEvent};
 
+use crate::gmat_install::GmatInstall;
 use crate::gmat_wiring::install_row_text;
+use crate::panels::settings_engine::startup_plugins;
 use crate::panels::settings_overlay::{EngineView, SettingsSection};
 use crate::run_config::{RunAppConfig, validate_engine_config};
 use crate::shell::MainWindow;
@@ -31,7 +35,7 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Subscription {
         cx.observe(panel, |this: &mut Self, _, cx| {
-            let shows_rules = this.settings.shown(cx) == SettingsSection::Permissions;
+            let shows_rules = this.settings.shown() == SettingsSection::Permissions;
             if this.provider_settings_open && shows_rules {
                 cx.notify();
             }
@@ -67,21 +71,25 @@ impl MainWindow {
         cx.notify();
     }
 
-    /// Shows `section` on the Settings screen. The sidebar shows the same page.
+    /// Shows `section` on the Settings screen and reads what it needs.
     pub(crate) fn select_settings_section(
         &mut self,
         section: SettingsSection,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state = self.settings.state(window, cx);
-        state.update(cx, |state, cx| {
-            let index = SelectIndex {
-                page_ix: section.page_ix(),
-                group_ix: None,
-            };
-            state.set_selected_index(index, cx);
-        });
+        // The keys typed for a provider do not stay behind when its section is left.
+        if self.settings.section == SettingsSection::Providers && section != self.settings.section {
+            self.provider_settings.update(cx, |settings, cx| {
+                settings.clear_key_input(window, cx);
+            });
+        }
+        self.settings.section = section;
+        match section {
+            SettingsSection::Permissions => self.agent_refresh_rows(cx),
+            SettingsSection::Data => self.load_stored_data(cx),
+            _ => {}
+        }
         cx.notify();
     }
 
@@ -98,13 +106,13 @@ impl MainWindow {
                 (config.host_env, config.engine_env)
             }
         };
-        let install = install_row_text(
-            self.runner
-                .as_ref()
-                .and_then(|runner| runner.install.as_ref()),
-        );
+        let found = self
+            .runner
+            .as_ref()
+            .and_then(|runner| runner.install.as_ref());
         self.settings.engine = EngineView {
-            install,
+            install: install_row_text(found),
+            install_found: matches!(found, Some(GmatInstall::Found(_))),
             host: host
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
@@ -112,16 +120,23 @@ impl MainWindow {
                 .as_ref()
                 .map(|path| path.to_string_lossy().into_owned()),
             status: None,
+            plugins: std::mem::take(&mut self.settings.engine.plugins),
         };
         let bg = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
-            let status =
-                bg.spawn(async move {
-                    validate_engine_config(host.as_ref(), engine.as_ref()).map(|_| ())
+            let (status, plugins) = bg
+                .spawn(async move {
+                    let status = validate_engine_config(host.as_ref(), engine.as_ref()).map(|_| ());
+                    let plugins = engine
+                        .as_ref()
+                        .map(|path| startup_plugins(Path::new(path)))
+                        .unwrap_or_default();
+                    (status, plugins)
                 })
                 .await;
             let _ = this.update_in(cx, |this, _, cx| {
                 this.settings.engine.status = Some(status);
+                this.settings.engine.plugins = plugins;
                 cx.notify();
             });
         })

@@ -170,6 +170,7 @@ struct InitialWindowResources {
     provider_wiring: Entity<ProviderSettingsWiring>,
     agent_panel_subs: [Subscription; 3],
     provider_settings_sub: Subscription,
+    settings: SettingsScreen,
 }
 
 impl MainWindow {
@@ -219,7 +220,7 @@ impl MainWindow {
             provider_settings: resources.provider_settings,
             provider_wiring: resources.provider_wiring,
             provider_settings_open: false,
-            settings: SettingsScreen::default(),
+            settings: resources.settings,
             help: HelpWiring::new(window, cx),
             agent: crate::agent_permissions::startup_chat(),
             agent_live: None,
@@ -238,9 +239,12 @@ impl MainWindow {
     }
 
     fn initial_resources(window: &mut Window, cx: &mut Context<Self>) -> InitialWindowResources {
+        // First, so that no host starts before the saved plugin choice is set.
+        let settings = SettingsScreen::load();
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         let (output_tree, output) = Self::build_output(window, cx);
         let message_list = Self::build_message_list(cx);
+        Self::schedule_settings_start(cx);
         let agent_panel = Self::build_agent_panel(tier, window, cx);
         let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
         let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
@@ -266,6 +270,7 @@ impl MainWindow {
             provider_wiring,
             agent_panel_subs,
             provider_settings_sub,
+            settings,
         }
     }
 
