@@ -156,6 +156,28 @@ fn at_960_one_tab_row_holds_the_mission_script(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_tab_that_gets_the_focus_is_scrolled_into_the_row(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("doc-tabs-overflow");
+    let (shell, cx) = open_mission(cx, &env, ONE);
+    cx.simulate_resize(size(px(960.0), px(640.0)));
+    settle(cx);
+    let names: Vec<String> = (1..=12).map(|n| format!("LongPlotName{n:02}")).collect();
+    for name in &names {
+        cx.update(|_, cx| {
+            shell.update(cx, |this, cx| {
+                this.documents.open(DocKind::Plot, name, name);
+                cx.notify();
+            });
+        });
+        settle(cx);
+    }
+    let last = names.last().expect("a name");
+    wait_until(cx, |cx| {
+        cx.update(|window, _| tab_in_row(window, last, window.find("doc-tabs").bounds()))
+    });
+}
+
+#[gpui_kit::test]
 fn at_1600_the_two_groups_show_side_by_side(cx: &mut TestAppContext) {
     let env = LiveEnv::new("doc-tabs-wide");
     let (shell, cx) = open_mission(cx, &env, ONE);

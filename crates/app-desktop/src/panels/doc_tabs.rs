@@ -2,10 +2,14 @@
 //! tabs below 1600 px, or one side of the split from 1600 px. Each tab shows an icon, its title,
 //! a mark while it holds unsaved text and a close control.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use engine_protocol::PlotKind;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
+    ParentElement as _, ScrollHandle, StatefulInteractiveElement as _, Styled as _,
+    TestSupportExt as _,
     component::{
         ActiveTheme as _, Sizable as _, Size,
         button::{Button, ButtonVariants as _},
@@ -27,6 +31,34 @@ use crate::script_pane::ScriptPane;
 use crate::shell::MainWindow;
 use crate::shell_documents::PLOT_KEY;
 
+/// The scroll position of each tab row, so a tab that gets the focus is brought into view.
+#[derive(Default)]
+pub(crate) struct TabScrolls(RefCell<HashMap<&'static str, TabScroll>>);
+
+#[derive(Default)]
+struct TabScroll {
+    handle: ScrollHandle,
+    /// The selected place and the tab count last drawn.
+    shown: Option<(usize, usize)>,
+}
+
+impl TabScrolls {
+    /// The handle of one row. It scrolls to the selected tab once each time that tab or the
+    /// number of tabs changes, so the owner can still scroll the row by hand.
+    fn follow(&self, id: &'static str, selected: Option<usize>, count: usize) -> ScrollHandle {
+        let mut rows = self.0.borrow_mut();
+        let row = rows.entry(id).or_default();
+        let shown = selected.map(|place| (place, count));
+        if row.shown != shown {
+            row.shown = shown;
+            if let Some(place) = selected {
+                row.handle.scroll_to_item(place);
+            }
+        }
+        row.handle.clone()
+    }
+}
+
 /// Draws the tab row of one group. `id` names the row. `width_px` is the window width, which
 /// decides whether the row shows only its own group's tabs.
 pub(crate) fn render_tab_row(
@@ -39,6 +71,11 @@ pub(crate) fn render_tab_row(
     let docs = &view.documents;
     let indices = docs.tabs_in_group(group, width_px);
     let selected = docs.group_selected(group, width_px);
+    let place = indices.iter().position(|&index| selected == Some(index));
+    let scroll = view
+        .panel_state
+        .tab_scrolls
+        .follow(id, place, indices.len());
     let tabs: Vec<AnyElement> = indices
         .iter()
         .map(|&index| doc_tab(view, index, selected == Some(index), cx))
@@ -67,6 +104,7 @@ pub(crate) fn render_tab_row(
                 .gap(px(2.0))
                 .px(px(8.0))
                 .overflow_x_scroll()
+                .track_scroll(&scroll)
                 .children(tabs),
         )
         .children(side_by_side(view, selected, cx))

@@ -149,6 +149,7 @@ pub fn render_status_bar(
         .panel_state
         .model_name
         .as_deref()
+        .filter(|model| !model.trim().is_empty())
         .map(|model| format!("Model: {}", escape_visible_text(model).text));
     let processor = processor_label(std::env::consts::ARCH).to_owned();
     let engine = h_flex()

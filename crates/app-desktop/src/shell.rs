@@ -15,6 +15,7 @@ use ui::{
 
 use crate::documents::Documents;
 use crate::mission_book::MissionBook;
+use crate::panels::doc_tabs::TabScrolls;
 use crate::panels::outline::OutlineState;
 use crate::provider_settings_store::ProviderStorage;
 use crate::record_wiring::RecordBook;
@@ -149,6 +150,8 @@ impl EventEmitter<AgentPanelEvent> for MainWindow {}
 /// How the panels show, apart from whether they are open.
 #[derive(Default)]
 pub(crate) struct PanelState {
+    /// Where each tab row is scrolled.
+    pub(crate) tab_scrolls: TabScrolls,
     /// Messages shows its header only.
     pub(crate) messages_collapsed: bool,
     /// The solver strip shows variables, goals and notes.
