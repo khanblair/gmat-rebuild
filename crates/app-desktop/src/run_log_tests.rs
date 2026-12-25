@@ -331,6 +331,7 @@ fn a_late_poll_result_after_a_mission_switch_is_dropped(cx: &mut TestAppContext)
             messages: vec![RunMessage {
                 seq: 3,
                 text: format!("{LINE_PREFIX}late"),
+                received: String::new(),
             }],
         }),
     };
