@@ -1,6 +1,7 @@
 //! Window tests that click the agent panel's own controls, so each one is known to do its
-//! work: Retry, Open Providers, New chat, a suggestion, Use Ask, "Keep planning", the card's
-//! "Undo edit", "Allow edits for this session", and Allow while an Apply is in progress.
+//! work: Retry, Open Providers, New chat, a suggestion, the mode chip, "Keep planning", the
+//! card's "Undo edit" (also on a card that waited its turn), "Allow edits for this session",
+//! and Allow while an Apply is in progress.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -12,15 +13,18 @@ use gpui_kit::{
 use providers::{EventStream, Message, Provider, ProviderError, Reply, StreamEvent, ToolDef};
 use serde_json::json;
 use ui::components::{
-    AgentPanelEvent, AgentTurnState, ApprovalState, ConversationItem, ModelOffer, PermissionMode,
-    PlanStatus, ProviderKind, TurnEnd,
+    AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalState, ConversationItem, ModelOffer,
+    PermissionMode, PlanStatus, ProviderKind, ToolCallState, TurnEnd,
 };
 
 use crate::agent_panel_tests::settle;
 use crate::agent_window_support::{
-    Script, approval_card, call, edit_args, edit_script, has_text, open_mission_window, reply,
-    send, user_message_count,
+    Script, approval_card, call, decide, edit_args, edit_script, has_text, open_mission_window,
+    reply, send, user_message_count,
 };
+use crate::mcp_run_window_tests::open_socket_window;
+use crate::mcp_window_tests::{Client, TempFolder, edit_call};
+use crate::mcp_wiring::mcp_card_id;
 use crate::resource_events::hold::{Apply, ApplyStep};
 use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, pump_until};
 use crate::shell::MainWindow;
@@ -194,20 +198,123 @@ fn a_suggestion_sends_its_own_words(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
-fn use_ask_leaves_bypass(cx: &mut TestAppContext) {
-    let (_env, shell, cx) = open(cx, "controls-use-ask", Script::provider(Vec::new()));
+fn pick_bypass(shell: &Entity<MainWindow>, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
         shell.update(cx, |this, cx| {
             let mode = PermissionMode::Bypass;
             this.on_agent_panel_event(&AgentPanelEvent::ModeChanged { mode }, cx);
         });
     });
-    click(cx, "agent-use-ask");
+    settle(cx);
+}
+
+/// With no banner, the chip is what keeps Bypass in view, and its menu is the way out.
+#[gpui_kit::test]
+fn the_chip_shows_bypass_and_its_menu_leaves_it(cx: &mut TestAppContext) {
+    let (_env, shell, cx) = open(cx, "controls-bypass", Script::provider(Vec::new()));
+    pick_bypass(&shell, cx);
+    cx.update(|window, _| {
+        let chip = window.find("mode-menu-trigger").label().map(str::to_owned);
+        assert_eq!(chip.as_deref(), Some("Permission mode: Bypass"));
+        assert!(
+            window.try_find("agent-bypass-banner").is_none(),
+            "no banner"
+        );
+    });
+    click(cx, "mode-menu-trigger");
+    click(cx, "mode-menu-option-ask");
     cx.update(|_, cx| {
         let this = shell.read(cx);
         let mode = *this.desired_agent_mode.lock().expect("mode");
         assert_eq!(mode, PermissionMode::Ask);
+    });
+}
+
+/// The agent may name the run action by either spelling, and both are held.
+#[gpui_kit::test]
+fn a_run_asked_for_by_its_dotted_name_waits_for_an_apply_too(cx: &mut TestAppContext) {
+    let provider = Script::provider(vec![
+        reply(
+            "",
+            vec![call("c1", "run.start", json!({ "path": "Alpha.script" }))],
+        ),
+        reply("Started.", Vec::new()),
+    ]);
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (_env, shell, cx) = open_with(cx, "controls-dotted", provider, Arc::clone(&launcher));
+    pick_bypass(&shell, cx);
+    hold_apply(&shell, cx, true);
+    send(&shell, cx, "run it");
+    pump_until(cx, &shell, |this| {
+        this.notice()
+            .is_some_and(|text| text.contains("The agent's run starts when it ends"))
+    });
+    assert_eq!(launcher.launches(), 0, "the run waits for the Apply");
+    hold_apply(&shell, cx, false);
+    pump_until(cx, &shell, |this| has_text(this, "Started."));
+    assert_eq!(launcher.launches(), 1);
+}
+
+/// Opens a window where the agent's edit waits behind an MCP card, refuses the MCP card and
+/// waits for the agent's own. Gives the agent card's id.
+fn queued_agent_card<'a>(
+    cx: &'a mut TestAppContext,
+    label: &str,
+    folder: &TempFolder,
+) -> (Opened<'a>, String) {
+    let provider = Script::provider(vec![
+        reply("", vec![call("a1", "script_edit", edit_args())]),
+        reply("Done.", Vec::new()),
+    ]);
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (env, shell, cx) = open_socket_window(cx, label, folder, Some(provider), launcher);
+    cx.simulate_resize(size(px(1440.0), px(2400.0)));
+    let mcp = edit_call(Client::connect(&folder.0));
+    pump_until(cx, &shell, |this| mcp_card_id(this).is_some());
+    let mcp_id = cx
+        .update(|_, cx| mcp_card_id(shell.read(cx)))
+        .expect("MCP card");
+    send(&shell, cx, "edit it");
+    pump_until(cx, &shell, |this| this.mcp.deferred.len() == 1);
+    decide(&shell, cx, &mcp_id, ApprovalDecision::Refuse);
+    let _ = mcp.join();
+    pump_until(cx, &shell, |this| {
+        this.agent.pending_id().is_some_and(|id| id != mcp_id)
+    });
+    let id = cx.update(|_, cx| shell.read(cx).agent.pending_id().map(str::to_owned));
+    ((env, shell, cx), id.expect("agent card"))
+}
+
+#[gpui_kit::test]
+fn a_queued_agent_card_keeps_its_undo_edit(cx: &mut TestAppContext) {
+    let folder = TempFolder::new("queue-undo");
+    let ((env, shell, cx), id) = queued_agent_card(cx, "controls-queue-undo", &folder);
+    let before = edit_script(&env);
+    click(cx, &format!("approval-allow-{id}"));
+    pump_until(cx, &shell, ended(TurnEnd::Done));
+    assert_ne!(edit_script(&env), before, "the edit was written");
+    click(cx, &format!("approval-undo-{id}"));
+    pump_until(cx, &shell, |_| edit_script(&env) == before);
+}
+
+#[gpui_kit::test]
+fn a_denied_queued_agent_card_leaves_a_refused_row(cx: &mut TestAppContext) {
+    let folder = TempFolder::new("queue-deny");
+    let ((_env, shell, cx), id) = queued_agent_card(cx, "controls-queue-deny", &folder);
+    decide(&shell, cx, &id, ApprovalDecision::Refuse);
+    pump_until(cx, &shell, ended(TurnEnd::Done));
+    cx.update(|_, cx| {
+        let states: Vec<_> = shell
+            .read(cx)
+            .agent
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ConversationItem::ToolCall(row) => Some(row.state),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(states, [ToolCallState::Refused]);
     });
 }
 

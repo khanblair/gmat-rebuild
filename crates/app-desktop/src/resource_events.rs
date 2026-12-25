@@ -409,6 +409,28 @@ impl MainWindow {
         self.resource_book.catalog_task = Some(task);
     }
 
+    /// Drops the catalog of the engine as it was and reads it again, after a plugin or GMAT
+    /// folder switch. The mission and the form stay.
+    pub(crate) fn resource_catalog_reread(&mut self, cx: &mut Context<Self>) {
+        self.resource_book.catalog = CatalogState::NotLoaded;
+        self.resource_book.catalog_task = None;
+        let Some(handle) = self.window_handle else {
+            return;
+        };
+        let shell = cx.entity();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                shell.update(cx, |this, cx| this.resource_catalog_ask(window, cx));
+            });
+        });
+    }
+
+    fn resource_catalog_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((session, path)) = self.resource_target() {
+            self.resource_catalog_start(session, &path, window, cx);
+        }
+    }
+
     /// Keeps the catalog answer, refreshes the tree's add menu, and redraws the selected
     /// resource so its fields follow the engine's list. An answer from an older mission is
     /// dropped. A form with unapplied edits is left as it is.

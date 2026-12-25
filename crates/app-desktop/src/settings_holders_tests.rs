@@ -4,22 +4,55 @@
 //! A real MCP socket in a temp folder, a raw MCP client, no provider and no network.
 
 use std::fs;
+use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 
+use app_core::engine_catalog::Catalog;
+use engine_client::DescribeReport;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 use ui::components::{AgentPanelEvent, ApprovalDecision, ApprovalState, PermissionMode};
 
+use crate::agent_controls_window_tests::hold_apply;
 use crate::agent_window_support::{approval_card, decide, edit_script};
 use crate::mcp_window_tests::{Client, TempFolder, edit_call, open_with_socket};
 use crate::mcp_wiring::mcp_card_id;
 use crate::panels::settings_overlay::SettingsScreen;
+use crate::resource_catalog::CatalogState;
 use crate::run_test_support::{pump_until, settle};
 use crate::settings_dialog_tests::open_main_window;
 use crate::shell::MainWindow;
 use crate::ui_settings::NewChatMode;
 
-/// A plugin name no engine has, so the process-wide choice changes no other test's run.
+/// A plugin name no engine has.
 const PLUGIN: &str = "libNoSuchPluginForTests";
+
+/// Set in the process that runs one test alone.
+const ALONE: &str = "GMAT_TEST_ALONE";
+
+/// The list of turned-off plugins is one for the whole process, and a checked run does not
+/// launch when it changes during the check. So a test that changes the list runs alone in a
+/// process of its own. True in the outer process, where there is nothing left to do.
+pub(crate) fn ran_alone(module: &str, test: &str) -> bool {
+    if std::env::var_os(ALONE).is_some() {
+        return false;
+    }
+    // A test is named without the crate.
+    let module = module.split_once("::").map_or(module, |(_, rest)| rest);
+    let output = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", &format!("{module}::{test}")])
+        .env(ALONE, "1")
+        .output()
+        .expect("child");
+    let report = String::from_utf8_lossy(&output.stdout);
+    let passed = output.status.success() && report.contains("1 passed");
+    assert!(
+        passed,
+        "{report}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
 
 fn pick_mode(shell: &Entity<MainWindow>, cx: &mut VisualTestContext, mode: PermissionMode) {
     shell.update(cx, |this, cx| {
@@ -37,6 +70,10 @@ fn switch_plugin(shell: &Entity<MainWindow>, cx: &mut VisualTestContext, on: boo
 
 #[gpui_kit::test]
 fn a_mode_picked_after_a_plugin_switch_reaches_the_mcp_client(cx: &mut TestAppContext) {
+    let name = "a_mode_picked_after_a_plugin_switch_reaches_the_mcp_client";
+    if ran_alone(module_path!(), name) {
+        return;
+    }
     let folder = TempFolder::new("holders-mode");
     let (env, shell, cx) = open_with_socket(cx, "holders-mode", &folder.0);
     pick_mode(&shell, cx, PermissionMode::Bypass);
@@ -167,4 +204,80 @@ fn a_broken_settings_file_is_reported_and_starts_careful() {
     assert!(problem.contains("no update check"), "{problem}");
     assert!(!broken.prefs.check_updates);
     assert_eq!(broken.prefs.new_chat_mode, NewChatMode::Ask);
+}
+
+/// The answer of an engine that lists nothing, to stand for the one before a switch.
+fn old_catalog() -> Arc<Catalog> {
+    Arc::new(Catalog::from_report(DescribeReport {
+        resource_types: Vec::new(),
+        commands: Vec::new(),
+        resource_types_truncated: false,
+        commands_truncated: false,
+        skipped_types: 0,
+        skipped_fields: 0,
+    }))
+}
+
+#[gpui_kit::test]
+fn a_plugin_switch_reads_the_catalog_again(cx: &mut TestAppContext) {
+    if ran_alone(module_path!(), "a_plugin_switch_reads_the_catalog_again") {
+        return;
+    }
+    let folder = TempFolder::new("holders-catalog");
+    let (_env, shell, cx) = open_with_socket(cx, "holders-catalog", &folder.0);
+    pump_until(cx, &shell, |this| this.resource_book.catalog_task.is_none());
+    let old = old_catalog();
+    shell.update(cx, |this, _| {
+        this.resource_book.catalog = CatalogState::Ready(Arc::clone(&old));
+    });
+
+    switch_plugin(&shell, cx, false);
+    settle(cx);
+    pump_until(cx, &shell, |this| {
+        this.resource_book.catalog_task.is_none()
+            && !matches!(this.resource_book.catalog, CatalogState::NotLoaded)
+    });
+
+    cx.update(|_, app| {
+        let catalog = &shell.read(app).resource_book.catalog;
+        let kept = matches!(catalog, CatalogState::Ready(now) if Arc::ptr_eq(now, &old));
+        assert!(!kept, "the panel still shows the old engine's fields");
+    });
+    switch_plugin(&shell, cx, true);
+}
+
+#[gpui_kit::test]
+fn the_switches_wait_for_a_form_apply(cx: &mut TestAppContext) {
+    if ran_alone(module_path!(), "the_switches_wait_for_a_form_apply") {
+        return;
+    }
+    let folder = TempFolder::new("holders-apply");
+    let (_env, shell, cx) = open_with_socket(cx, "holders-apply", &folder.0);
+    hold_apply(&shell, cx, true);
+
+    let reason = cx.update(|_, app| shell.read(app).engine_change_block());
+    let reason = reason.expect("blocked");
+    assert!(reason.contains("form edit is being applied"), "{reason}");
+
+    shell.update(cx, |this, cx| this.set_plugin_enabled(PLUGIN, false, cx));
+    let install = cx.update(|_, app| shell.read(app).settings.engine.install.clone());
+    shell.update(cx, |this, cx| {
+        this.apply_gmat_folder(Path::new("/no-such-gmat-folder"), cx);
+    });
+    cx.update(|_, app| {
+        let this = shell.read(app);
+        assert!(
+            !this
+                .settings
+                .prefs
+                .plugins_off
+                .iter()
+                .any(|off| off == PLUGIN)
+        );
+        assert_eq!(this.settings.engine.install, install, "no folder was tried");
+    });
+
+    hold_apply(&shell, cx, false);
+    let open = cx.update(|_, app| shell.read(app).engine_change_block());
+    assert_eq!(open, None);
 }

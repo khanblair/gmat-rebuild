@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use agent::{ActionTools, CallStart, StopHandle, ToolError, Tools};
+use app_core::actions::action_name_of;
 use futures::future::BoxFuture;
 use gpui_kit::Context;
 use providers::{ToolCall, ToolDef};
@@ -15,8 +16,8 @@ use tokio::sync::{mpsc, oneshot};
 
 use crate::shell::MainWindow;
 
-/// The tool that starts a run.
-const RUN_TOOL: &str = "run_start";
+/// The action that starts a run. A call may name it by this or by its tool name.
+const RUN_ACTION: &str = "run.start";
 /// How often both sides look again while they wait.
 const RECHECK: Duration = Duration::from_millis(50);
 /// The result of a run that was asked for and never started.
@@ -26,7 +27,11 @@ const NOT_STARTED: &str = "The run did not start: the turn was stopped while an 
 /// Asks the window to reply once no Apply is in progress.
 pub(crate) type ApplyAsk = mpsc::UnboundedSender<oneshot::Sender<()>>;
 
-/// The turn's tools, with `run_start` held back while an Apply is in progress.
+fn starts_a_run(name: &str) -> bool {
+    action_name_of(name) == Some(RUN_ACTION)
+}
+
+/// The turn's tools, with `run.start` held back while an Apply is in progress.
 pub(crate) struct RunGate {
     tools: Arc<ActionTools>,
     stop: StopHandle,
@@ -72,7 +77,7 @@ impl Tools for RunGate {
 
     fn call<'a>(&'a self, call: &'a ToolCall) -> BoxFuture<'a, Result<String, ToolError>> {
         Box::pin(async move {
-            if call.name == RUN_TOOL {
+            if starts_a_run(&call.name) {
                 self.may_start().await?;
             }
             self.tools.call(call).await
@@ -81,7 +86,7 @@ impl Tools for RunGate {
 
     fn start_call<'a>(&'a self, call: &'a ToolCall) -> BoxFuture<'a, CallStart<'a>> {
         Box::pin(async move {
-            if call.name == RUN_TOOL
+            if starts_a_run(&call.name)
                 && let Err(err) = self.may_start().await
             {
                 return CallStart::Run(Box::pin(std::future::ready(Err(err))));

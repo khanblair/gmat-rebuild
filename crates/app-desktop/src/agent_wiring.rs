@@ -259,6 +259,7 @@ impl MainWindow {
             && self.mcp_slot_busy()
         {
             self.mcp.deferred.push_back(request_id.clone());
+            self.agent_record_waiting(event, cx);
             return;
         }
         // An MCP card on screen owns the pending slot. The agent's own events must not clear it.
@@ -300,6 +301,15 @@ impl MainWindow {
             move || approval_request_for(&session, &request_id),
             move |this, card, cx| this.agent_card_ready(card, &card_session, &desk, cx),
         ));
+    }
+
+    /// Records the tool call of a card that waits its turn, as for a card shown at once, so
+    /// it has "Undo edit" and a denied row reads as denied. The card on screen stays.
+    fn agent_record_waiting(&mut self, event: SessionEvent, cx: &mut Context<Self>) {
+        let shown = self.agent.pending.take();
+        self.agent.apply(event);
+        self.agent.pending = shown;
+        self.agent_render(cx);
     }
 
     /// Shows the card for the request on screen. A request with no card is refused in the

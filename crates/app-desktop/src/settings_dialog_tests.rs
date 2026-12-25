@@ -10,6 +10,7 @@ use gpui_kit::{
 use ui::components::{PermissionMode, PermissionRuleRow};
 use ui::kit::display_prefs;
 
+use crate::settings_holders_tests::ran_alone;
 use crate::{
     actions,
     panels::settings_overlay::{SettingsScreen, SettingsSection},
@@ -354,8 +355,10 @@ fn the_mode_in_permissions_changes_the_chat_mode(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_plugin_box_turns_the_plugin_off_and_on(cx: &mut TestAppContext) {
-    // A saved choice reaches the hosts as soon as it is read, before any window. It is checked
-    // in this test because the list of turned-off plugins is shared by the whole process.
+    if ran_alone(module_path!(), "a_plugin_box_turns_the_plugin_off_and_on") {
+        return;
+    }
+    // A saved choice reaches the hosts as soon as it is read, before any window.
     let saved = std::env::temp_dir().join(format!("plugins-at-start-{}.json", std::process::id()));
     std::fs::write(&saved, r#"{"plugins_off": ["libSavedBeforeStart"]}"#).expect("write");
     let screen = SettingsScreen::load_from(Some(&saved));
@@ -365,7 +368,7 @@ fn a_plugin_box_turns_the_plugin_off_and_on(cx: &mut TestAppContext) {
     app_core::set_plugins_off(&[]);
     let (shell, cx) = open_main_window(cx);
     open_dialog(&shell, cx, SettingsSection::GmatEngine);
-    // A name no engine lists: the list of turned-off plugins is shared by the whole process.
+    // A name no engine lists.
     shell.update(cx, |this, cx| {
         this.settings.engine.plugins = vec!["libOnlyInThisTest".to_owned()];
         cx.notify();

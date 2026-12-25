@@ -32,8 +32,8 @@ impl MainWindow {
     }
 
     /// Why the GMAT folder and the plugins cannot change now, in the words the page shows. A
-    /// change waits for runs, the agent's turn and open approvals. The Settings screen, where
-    /// the choice is made, does not block it.
+    /// change waits for runs, a form edit, the agent's turn and open approvals. The Settings
+    /// screen, where the choice is made, does not block it.
     pub(crate) fn engine_change_block(&self) -> Option<&'static str> {
         let runner = self.runner.as_ref()?;
         let open_runs = runner
@@ -45,6 +45,11 @@ impl MainWindow {
             Some(
                 "The GMAT folder and plugins cannot change while a run is going. Stop it or \
                  wait for it to end.",
+            )
+        } else if self.resource_book.applying.is_some() {
+            Some(
+                "The GMAT folder and plugins cannot change while a form edit is being applied. \
+                 Wait for it to finish.",
             )
         } else if runner.op_task.is_some() || self.settings.data.deleting {
             Some("The GMAT folder and plugins cannot change until the current change is done.")
@@ -173,6 +178,7 @@ impl MainWindow {
                     self.mcp_sync(cx);
                     self.agent_refresh_rows(cx);
                 }
+                self.resource_catalog_reread(cx);
                 cx.notify();
             }
             Err(err) => {
