@@ -21,6 +21,7 @@ pub enum DocKind {
     Command,
     Plot,
     Report,
+    Record,
 }
 
 /// The two tab groups in a wide window.
@@ -44,7 +45,7 @@ impl DocKind {
     pub fn group(self) -> Group {
         match self {
             DocKind::Script | DocKind::Resource => Group::Left,
-            DocKind::Command | DocKind::Plot | DocKind::Report => Group::Right,
+            DocKind::Command | DocKind::Plot | DocKind::Report | DocKind::Record => Group::Right,
         }
     }
 }
@@ -82,6 +83,10 @@ pub struct Documents {
     group_focus: [Option<(DocKind, String)>; 2],
     /// There are plots, and their tab has been offered.
     plot_offered: bool,
+    /// The tab that comes back when it is asked for after a close: the mission's script.
+    home: Option<(DocKind, String, String)>,
+    /// The home tab closes once the save in flight succeeds.
+    pub closing_home: bool,
 }
 
 impl Documents {
@@ -105,6 +110,28 @@ impl Documents {
         self.tabs
             .iter()
             .position(|tab| tab.kind == kind && tab.key == key)
+    }
+
+    /// Opens the home tab: the one `focus` brings back after a close.
+    pub fn set_home(&mut self, kind: DocKind, key: &str, title: &str) {
+        self.home = Some((kind, key.to_owned(), title.to_owned()));
+        self.open(kind, key, title);
+    }
+
+    /// Puts a closed home tab back in front of the others. It takes the focus only when no tab
+    /// has it.
+    pub fn restore_home(&mut self) {
+        let Some((kind, key, title)) = self.home.clone() else {
+            return;
+        };
+        if self.position(kind, &key).is_some() {
+            return;
+        }
+        self.tabs.insert(0, new_tab(kind, &key, &title, false));
+        match self.focused {
+            Some(index) => self.focused = Some(index + 1),
+            None => self.set_focus(0),
+        }
     }
 
     /// Opens a tab at the end and focuses it. If the tab is already open, it only gets focus and
@@ -143,8 +170,15 @@ impl Documents {
         }
     }
 
-    /// Focuses an open tab. Returns false if it is not open.
+    /// Focuses an open tab. A closed home tab opens again. Returns false if the tab is not open.
     pub fn focus(&mut self, kind: DocKind, key: &str) -> bool {
+        if self
+            .home
+            .as_ref()
+            .is_some_and(|(home, name, _)| *home == kind && name == key)
+        {
+            self.restore_home();
+        }
         match self.position(kind, key) {
             Some(index) => {
                 self.set_focus(index);

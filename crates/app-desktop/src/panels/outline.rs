@@ -1,15 +1,13 @@
-//! The sidebar outline: one search box, then four foldable sections in one column (Resources,
-//! Mission sequence, Output, Files). A section is as tall as its content needs. When the open
-//! sections do not all fit, they share the height and each scrolls on its own. Folding state and
-//! the search text live in `OutlineState`.
+//! The sidebar outline: the search box, then one scrolling list of four foldable sections
+//! (Resources, Mission sequence, Runs, Files), and the theme switch under it. Folding state, the
+//! search text and the list's scroll position live in `OutlineState`.
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable as _, FontWeight,
-    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement, ScrollHandle,
     StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, Icon, h_flex,
+        ActiveTheme as _, h_flex,
         input::{InputEvent, InputState},
         v_flex,
     },
@@ -17,11 +15,14 @@ use gpui_kit::{
     prelude::FluentBuilder as _,
     px,
 };
-use ui::components::{
-    ADD_LIST_HEIGHT, ADD_LIST_MIN_HEIGHT, mission_append_button, mission_filter_button,
-    resource_add_button,
+use ui::{
+    components::{
+        MissionCommand, mission_append_button, mission_filter_button, outline_empty_line,
+        resource_add_button,
+    },
+    icons::Glyph,
+    kit::OutlineScroll,
 };
-use ui::tokens::{CONTROL_HEIGHT, ROW_HEIGHT, SPACE_2, TYPE_LABEL_SIZE};
 
 use crate::mission_book::render_mission_body;
 use crate::panels::outline_search::search_box;
@@ -66,7 +67,7 @@ impl Section {
         match self {
             Self::Resources => "Resources",
             Self::Mission => "Mission sequence",
-            Self::Output => "Output",
+            Self::Output => "Runs",
             Self::Files => "Files",
         }
     }
@@ -81,12 +82,17 @@ pub(crate) struct OutlineState {
     pub(crate) search: Entity<InputState>,
     /// The search text, as the box last reported it. Blank shows everything.
     pub(crate) query: String,
+    /// The list's scroll position. The trees read it to keep the keyboard row in view.
+    scroll: ScrollHandle,
     _search_sub: Subscription,
 }
 
 impl OutlineState {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<MainWindow>) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let search = cx
+            .new(|cx| InputState::new(window, cx).placeholder("Search resources, commands, runs"));
+        let scroll = ScrollHandle::new();
+        cx.set_global(OutlineScroll(scroll.clone()));
         let search_sub = cx.subscribe_in(
             &search,
             window,
@@ -102,6 +108,7 @@ impl OutlineState {
             headers: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             search,
             query: String::new(),
+            scroll,
             _search_sub: search_sub,
         }
     }
@@ -142,38 +149,8 @@ impl MainWindow {
     }
 }
 
-/// Header height, in px. The header is one control high.
-const HEADER: f32 = CONTROL_HEIGHT;
-/// Rows a section always has room for, so its controls and some rows stay in view.
-const MIN_ROWS: usize = 3;
-
-/// One section as the outline lays it out.
-struct Part<'a> {
-    section: Section,
-    /// Tracked on the section's root, so focus anywhere in it maps to its help page.
-    focus: Option<&'a FocusHandle>,
-    /// Drawn at the right of the header, after the title, in order.
-    trailing: Vec<AnyElement>,
-    /// Rows the body holds now.
-    rows: usize,
-    /// Height the body needs above its rows. The trees draw no search of their own here, so only
-    /// Files, with its status line, needs any.
-    chrome: f32,
-    /// The body's type list for adding is open.
-    adding: bool,
-}
-
-/// The height a section asks for and the least it may shrink to, in px. An open add list takes
-/// the place of the rows the section would otherwise keep in view.
-fn section_bounds(part: &Part<'_>) -> (f32, f32) {
-    let rows = part.rows.max(MIN_ROWS) as f32 * ROW_HEIGHT;
-    let top = HEADER + part.chrome;
-    if part.adding {
-        (top + ADD_LIST_HEIGHT + rows, top + ADD_LIST_MIN_HEIGHT)
-    } else {
-        (top + rows, top + MIN_ROWS as f32 * ROW_HEIGHT)
-    }
-}
+/// Height of a section header.
+const HEADER: f32 = 26.0;
 
 /// Rows each section shows now, after the search: Resources, Mission, Output, Files.
 pub(crate) fn section_rows(view: &MainWindow, cx: &App) -> [usize; Section::COUNT] {
@@ -185,13 +162,34 @@ pub(crate) fn section_rows(view: &MainWindow, cx: &App) -> [usize; Section::COUN
     ]
 }
 
+/// The number of commands, counting those inside blocks.
+fn command_count(commands: &[MissionCommand]) -> usize {
+    commands
+        .iter()
+        // A block counts its `End` line too.
+        .map(|command| usize::from(command.is_branch) + 1 + command_count(&command.children))
+        .sum()
+}
+
+/// What each header counts: resources, commands, runs and listed files.
+fn section_counts(view: &MainWindow, cx: &App) -> [usize; Section::COUNT] {
+    [
+        view.resource_book.tree.read(cx).resources().len(),
+        command_count(view.mission_book.tree.read(cx).commands()),
+        view.output_tree().read(cx).run_count(),
+        view.workspace
+            .listing
+            .as_ref()
+            .map_or(0, |listing| listing.files.len()),
+    ]
+}
+
 /// The clickable title of a header: the disclosure chevron and the section name.
 fn header_toggle(section: Section, open: bool, cx: &Context<MainWindow>) -> impl IntoElement {
-    let theme = cx.theme();
     let chevron = if open {
-        LucideIcon::ChevronDown
+        Glyph::ChevronDown
     } else {
-        LucideIcon::ChevronRight
+        Glyph::ChevronRight
     };
     h_flex()
         .id(format!("{}-section-toggle", section.key()))
@@ -200,38 +198,31 @@ fn header_toggle(section: Section, open: bool, cx: &Context<MainWindow>) -> impl
         .min_w_0()
         .h_full()
         .items_center()
-        .gap(px(SPACE_2))
-        .px(px(SPACE_2))
+        .gap(px(4.0))
         .cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| this.outline_toggle(section, cx)))
-        .child(Icon::new(chevron).text_color(theme.muted_foreground))
-        .child(
-            div()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.muted_foreground)
-                .truncate()
-                .child(section.title()),
-        )
+        .child(chevron.icon(10.0))
+        .child(div().truncate().child(section.title().to_uppercase()))
 }
 
-/// The header row: the toggle, then the trailing controls. Return or Space on the focused header
-/// folds or unfolds the section.
+/// The header row: the toggle, the section's controls and its count. Return or Space on the
+/// focused header folds or unfolds the section.
 fn section_header(
     state: &OutlineState,
-    section: Section,
+    part: Part,
     open: bool,
-    trailing: Vec<AnyElement>,
     cx: &Context<MainWindow>,
 ) -> AnyElement {
-    let theme = cx.theme().clone();
+    let theme = cx.theme();
+    let ring = theme.ring;
+    let section = part.section;
     let focus = state.header_focus(section).clone();
     h_flex()
         .id(format!("{}-section-header", section.key()))
         .test_support()
         .track_focus(&focus)
         .tab_stop(true)
-        .focus_visible(|style| style.border_2().border_color(theme.ring))
+        .focus_visible(move |style| style.border_color(ring))
         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
             // Keys for a button inside the header belong to that button.
             let ours = matches!(event.keystroke.key.as_str(), "enter" | "space");
@@ -242,18 +233,42 @@ fn section_header(
         }))
         .w_full()
         .h(px(HEADER))
+        .mt(px(6.0))
         .flex_shrink_0()
         .items_center()
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
+        .gap(px(4.0))
+        .px(px(5.0))
+        .rounded(px(6.0))
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .text_size(px(13.0))
+        .text_color(theme.foreground)
         .child(header_toggle(section, open, cx))
-        .children(trailing)
+        .children(part.controls)
+        .child(
+            div()
+                .flex_none()
+                .pl(px(2.0))
+                .font_weight(FontWeight::MEDIUM)
+                .child(part.count.to_string()),
+        )
         .into_any_element()
 }
 
-/// One section: its header, and its body while it is open. An open section is as tall as its
-/// rows need, and it shrinks to its minimum when the outline is short.
+/// One section as the outline draws it.
+struct Part<'a> {
+    section: Section,
+    /// Tracked on the section's root, so focus anywhere in it maps to its help page.
+    focus: Option<&'a FocusHandle>,
+    /// Drawn in the header before the count, in order.
+    controls: Vec<AnyElement>,
+    /// What the header counts.
+    count: usize,
+    /// Rows the body shows now.
+    rows: usize,
+}
+
+/// One section: its header, and its body while it is open.
 fn section_element(
     state: &OutlineState,
     part: Part<'_>,
@@ -261,212 +276,98 @@ fn section_element(
     cx: &Context<MainWindow>,
 ) -> AnyElement {
     let open = state.shows_body(part.section, part.rows);
-    let (basis, min) = section_bounds(&part);
     let root = v_flex()
         .id(format!("{}-section", part.section.key()))
         .test_support()
+        .w_full()
         .min_w_0()
-        .overflow_hidden()
+        .flex_none()
         .when_some(part.focus, |this, focus| this.track_focus(focus));
-    let root = if open {
-        root.flex_shrink(1.0).flex_basis(px(basis)).min_h(px(min))
-    } else {
-        root.flex_none()
-    };
-    let header = section_header(state, part.section, open, part.trailing, cx);
+    let header = section_header(state, part, open, cx);
     root.child(header)
-        .when(open, |this| {
-            this.child(div().flex_1().min_h_0().overflow_hidden().child(body()))
-        })
+        .when(open, |this| this.child(body()))
         .into_any_element()
 }
 
-/// The body of a section, or a short "No matches" line when a search is set and the section has
-/// no row to show.
-fn section_body(
-    query: &str,
-    rows: usize,
-    body: impl FnOnce() -> AnyElement,
-    cx: &App,
-) -> AnyElement {
-    if query.trim().is_empty() || rows > 0 {
-        return body();
-    }
-    div()
-        .px_2()
-        .py_1()
-        .text_sm()
-        .text_color(cx.theme().muted_foreground)
-        .child("No matches")
-        .into_any_element()
-}
-
-/// The output tree, as the Output section's body.
-fn render_output_body(view: &MainWindow) -> AnyElement {
-    div()
-        .size_full()
-        .min_h_0()
-        .overflow_hidden()
-        .child(view.output_tree().clone())
-        .into_any_element()
-}
-
-/// The Resources part. Its header holds the "+" that adds a resource, then the compact layout's
-/// close button.
-fn resources_part<'a>(
-    view: &'a MainWindow,
-    close: Option<AnyElement>,
-    rows: usize,
-    cx: &App,
-) -> Part<'a> {
-    let mut trailing = vec![resource_add_button(&view.resource_book.tree).into_any_element()];
-    trailing.extend(close);
-    Part {
-        section: Section::Resources,
-        focus: Some(&view.resource_book.section_focus),
-        trailing,
-        rows,
-        chrome: 0.0,
-        adding: view.resource_book.tree.read(cx).is_adding(),
-    }
-}
-
-/// The Mission sequence part. Its header holds the filter menu for categories, then the "+" that
-/// appends a command.
-fn mission_part<'a>(view: &'a MainWindow, rows: usize, cx: &App) -> Part<'a> {
-    Part {
-        section: Section::Mission,
-        focus: Some(&view.mission_book.section_focus),
-        trailing: vec![
-            mission_filter_button(&view.mission_book.tree, cx).into_any_element(),
-            mission_append_button(&view.mission_book.tree, cx).into_any_element(),
-        ],
-        rows,
-        chrome: 0.0,
-        adding: view.mission_book.tree.read(cx).adding().is_some(),
-    }
-}
-/// The Resources section: its body is the notice and the tree, or a "No matches" line.
-fn resources_section(
+/// The four sections.
+fn sections(
     view: &MainWindow,
-    state: &OutlineState,
-    close: Option<AnyElement>,
-    rows: usize,
+    rows: [usize; Section::COUNT],
     cx: &Context<MainWindow>,
-) -> AnyElement {
-    let query = state.query().to_owned();
-    section_element(
-        state,
-        resources_part(view, close, rows, cx),
-        || {
-            section_body(
-                &query,
-                rows,
-                || render_resources_body(view, cx).into_any_element(),
-                cx,
-            )
-        },
-        cx,
-    )
-}
-
-/// The Mission sequence section: its body is the notice and the tree, or a "No matches" line.
-fn mission_section(
-    view: &MainWindow,
-    state: &OutlineState,
-    rows: usize,
-    cx: &Context<MainWindow>,
-) -> AnyElement {
-    let query = state.query().to_owned();
-    section_element(
-        state,
-        mission_part(view, rows, cx),
-        || {
-            section_body(
-                &query,
-                rows,
-                || render_mission_body(view, cx).into_any_element(),
-                cx,
-            )
-        },
-        cx,
-    )
-}
-
-/// The Output section: its body is the run tree, or a "No matches" line.
-fn output_section(
-    view: &MainWindow,
-    state: &OutlineState,
-    rows: usize,
-    cx: &Context<MainWindow>,
-) -> AnyElement {
-    let query = state.query().to_owned();
-    let output = Part {
-        section: Section::Output,
-        focus: Some(&view.part_focus.output),
-        trailing: Vec::new(),
-        rows,
-        chrome: 0.0,
-        adding: false,
+) -> Vec<AnyElement> {
+    let state = &view.part_focus.outline;
+    let counts = section_counts(view, cx);
+    let part = |section: Section, focus, controls| Part {
+        section,
+        focus,
+        controls,
+        count: counts[section.index()],
+        rows: rows[section.index()],
     };
-    section_element(
-        state,
-        output,
-        || section_body(&query, rows, || render_output_body(view), cx),
-        cx,
-    )
+    let add = vec![resource_add_button(&view.resource_book.tree).into_any_element()];
+    let mission_controls = vec![
+        mission_filter_button(&view.mission_book.tree, cx).into_any_element(),
+        mission_append_button(&view.mission_book.tree, cx).into_any_element(),
+    ];
+    let folder = vec![open_folder_button(view, cx).into_any_element()];
+    vec![
+        section_element(
+            state,
+            part(
+                Section::Resources,
+                Some(&view.resource_book.section_focus),
+                add,
+            ),
+            || render_resources_body(view, cx).into_any_element(),
+            cx,
+        ),
+        section_element(
+            state,
+            part(
+                Section::Mission,
+                Some(&view.mission_book.section_focus),
+                mission_controls,
+            ),
+            || render_mission_body(view, cx).into_any_element(),
+            cx,
+        ),
+        section_element(
+            state,
+            part(Section::Output, Some(&view.part_focus.output), Vec::new()),
+            || view.output_tree().clone().into_any_element(),
+            cx,
+        ),
+        section_element(
+            state,
+            part(Section::Files, None, folder),
+            || render_files_body(view, cx).into_any_element(),
+            cx,
+        ),
+    ]
 }
 
-/// The Files section, folded at first: its body is the file list, or a "No matches" line.
-fn files_section(
-    view: &MainWindow,
-    state: &OutlineState,
-    rows: usize,
-    cx: &Context<MainWindow>,
-) -> AnyElement {
-    let query = state.query().to_owned();
-    let files = Part {
-        section: Section::Files,
-        focus: None,
-        trailing: vec![open_folder_button(view, cx).into_any_element()],
-        rows,
-        chrome: CONTROL_HEIGHT,
-        adding: false,
-    };
-    section_element(
-        state,
-        files,
-        || {
-            section_body(
-                &query,
-                rows,
-                || render_files_body(view, cx).into_any_element(),
-                cx,
-            )
-        },
-        cx,
-    )
-}
-
-/// Renders the outline: the search box, then the four sections in one column, which scrolls only
-/// when the open sections do not fit even at their least height. `close` is the compact layout's
-/// close button, drawn in the Resources header.
-pub(crate) fn render_outline(
-    view: &MainWindow,
-    close: Option<AnyElement>,
-    cx: &Context<MainWindow>,
-) -> impl IntoElement {
+/// Renders the outline: the search box and the scrolling list of sections.
+pub(crate) fn render_outline(view: &MainWindow, cx: &Context<MainWindow>) -> impl IntoElement {
     let rows = section_rows(view, cx);
     let state = &view.part_focus.outline;
+    let query = state.query().trim();
+    let nothing = (!query.is_empty() && rows.iter().all(|count| *count == 0))
+        .then(|| outline_empty_line(format!("No match for \"{query}\""), cx));
     v_flex()
-        .id("outline-scroll")
-        .test_support()
         .size_full()
         .min_h_0()
-        .overflow_y_scroll()
         .child(search_box(state, cx))
-        .child(resources_section(view, state, close, rows[0], cx))
-        .child(mission_section(view, state, rows[1], cx))
-        .child(output_section(view, state, rows[2], cx))
-        .child(files_section(view, state, rows[3], cx))
+        .child(
+            div()
+                .id("outline-scroll")
+                .test_support()
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&state.scroll)
+                .px(px(6.0))
+                .pb(px(8.0))
+                .children(sections(view, rows, cx))
+                .children(nothing),
+        )
 }

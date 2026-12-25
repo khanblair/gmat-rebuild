@@ -462,3 +462,5 @@ fn cmd_w_closes_the_focused_tab(cx: &mut TestAppContext) {
     settle(cx);
     assert_eq!(plot_tabs(&shell, cx), 0, "Cmd+W did not close the tab");
 }
+
+mod closing;

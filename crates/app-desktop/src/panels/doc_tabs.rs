@@ -1,24 +1,29 @@
 //! The work area's row of document tabs. One row draws one group of tabs: the whole window's
-//! tabs below 1600 px, or one side of the split from 1600 px. Each tab shows its title and a
-//! close control, except the mission's script, which stays open.
+//! tabs below 1600 px, or one side of the split from 1600 px. Each tab shows an icon, its title,
+//! a mark while it holds unsaved text and a close control.
 
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, TestSupportExt as _,
-    assets::IconName as LucideIcon,
+    ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
     component::{
-        ActiveTheme as _, Sizable as _,
+        ActiveTheme as _, Sizable as _, Size,
         button::{Button, ButtonVariants as _},
-        tab::{Tab, TabBar},
+        h_flex,
     },
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
-use ui::{components::escape_visible_text, tokens::CONTROL_HEIGHT};
+use ui::{
+    components::{escape_visible_text, resource_group_glyph},
+    icons::Glyph,
+    kit::dot,
+    tokens::{RADIUS_CARD, RADIUS_CONTROL, TAB_HEIGHT, TAB_STRIP_HEIGHT},
+};
 
 use crate::documents::{DocKind, DocTab, Group};
 use crate::script_pane::ScriptPane;
 use crate::shell::MainWindow;
-use crate::shell_documents::MISSION_KEY;
 
 /// Draws the tab row of one group. `id` names the row. `width_px` is the window width, which
 /// decides whether the row shows only its own group's tabs.
@@ -31,70 +36,163 @@ pub(crate) fn render_tab_row(
 ) -> AnyElement {
     let docs = &view.documents;
     let indices = docs.tabs_in_group(group, width_px);
-    let selected = docs
-        .group_selected(group, width_px)
-        .and_then(|shown| indices.iter().position(|&index| index == shown));
-    let tabs: Vec<Tab> = indices
+    let selected = docs.group_selected(group, width_px);
+    let tabs: Vec<AnyElement> = indices
         .iter()
-        .map(|&index| doc_tab(view, index, cx))
+        .map(|&index| doc_tab(view, index, selected == Some(index), cx))
         .collect();
     let theme = cx.theme();
-    let mut bar = TabBar::new(id)
-        .underline()
-        .h(px(CONTROL_HEIGHT))
-        .bg(theme.tab_bar)
-        .border_b_1()
-        .border_color(theme.border)
-        .children(tabs);
-    if let Some(selected) = selected {
-        bar = bar.selected_index(selected);
-    }
-    // The row's id is on a wrapper, so tests can measure the row's bounds.
     div()
         .id(id)
         .test_support()
+        .flex_none()
         .w_full()
         .min_w_0()
-        .child(bar)
+        .h(px(TAB_STRIP_HEIGHT))
+        .rounded_tl(px(RADIUS_CARD - 1.0))
+        .rounded_tr(px(RADIUS_CARD - 1.0))
+        .bg(theme.tab_bar)
+        .border_b_1()
+        .border_color(theme.border)
+        .child(
+            h_flex()
+                .id((id, 1_usize))
+                .size_full()
+                .items_end()
+                .gap(px(2.0))
+                .px(px(8.0))
+                .overflow_x_scroll()
+                .children(tabs),
+        )
         .into_any_element()
 }
 
-/// One tab for the document at `index`: its title, a click that focuses it, and a close control
-/// unless it is the mission's script.
-fn doc_tab(view: &MainWindow, index: usize, cx: &Context<MainWindow>) -> Tab {
+/// The icon of a tab: the file, the resource's group, the summary list, the view or the report.
+fn tab_glyph(view: &MainWindow, doc: &DocTab, cx: &App) -> Glyph {
+    let resource = |name: &str| {
+        let tree = view.resource_book.tree.read(cx);
+        tree.resources()
+            .iter()
+            .find(|item| item.name == name)
+            .map(|item| (item.group, item.type_name.clone()))
+    };
+    match doc.kind {
+        DocKind::Script | DocKind::Report => Glyph::File,
+        DocKind::Record => Glyph::Record,
+        DocKind::Resource => {
+            resource(&doc.key).map_or(Glyph::Sat, |(group, _)| resource_group_glyph(group))
+        }
+        DocKind::Command => Glyph::List,
+        DocKind::Plot => match resource(&doc.key) {
+            Some((_, type_name)) if type_name == "XYPlot" => Glyph::Plot,
+            _ => Glyph::Orbit,
+        },
+    }
+}
+
+/// The button that focuses a tab: its icon, title and unsaved mark.
+fn tab_button(view: &MainWindow, index: usize, active: bool, cx: &Context<MainWindow>) -> Button {
     let doc = &view.documents.tabs()[index];
     let kind = doc.kind;
     let key = doc.key.clone();
     let label = escape_visible_text(&doc_title(view, doc, cx))
         .text
         .to_string();
-    let click_key = key.clone();
-    let mut tab = Tab::new()
-        .label(label.clone())
-        .aria_label(label.clone())
+    let dirty = label.ends_with(" *") || has_unapplied(view, doc, cx);
+    let shown = label.strip_suffix(" *").unwrap_or(&label).to_owned();
+    let theme = cx.theme();
+    let color = if active {
+        theme.foreground
+    } else {
+        theme.muted_foreground
+    };
+    Button::new(("doc-tab", index))
+        .ghost()
+        .with_size(Size::Large)
+        .h(px(TAB_HEIGHT - 2.0))
+        .pl(px(10.0))
+        .pr(px(4.0))
+        .accessibility_label(label)
         .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-            this.doc_clicked(kind, &click_key, event.click_count(), cx);
-        }));
-    if !is_mission(doc) {
-        let close = Button::new(("doc-close", index))
-            .ghost()
-            .xsmall()
-            .icon(LucideIcon::Close)
-            .tooltip("Close tab")
-            .accessibility_label(format!("Close {label}"))
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                // The tab's own click must not also focus the tab being closed.
-                cx.stop_propagation();
-                this.close_doc(kind, &key, window, cx);
-            }));
-        tab = tab.suffix(close);
-    }
-    tab
+            this.doc_clicked(kind, &key, event.click_count(), cx);
+        }))
+        .child(
+            h_flex()
+                .gap(px(6.0))
+                .items_center()
+                .text_size(px(12.0))
+                .text_color(color)
+                .whitespace_nowrap()
+                .child(tab_glyph(view, doc, cx).icon(14.0))
+                .child(shown)
+                .children(dirty.then(|| dot(theme.muted_foreground, 7.0))),
+        )
 }
 
-/// The mission's script tab. It has no close control.
-fn is_mission(doc: &DocTab) -> bool {
-    doc.kind == DocKind::Script && doc.key == MISSION_KEY
+/// The close control of a tab.
+fn close_button(view: &MainWindow, index: usize, cx: &Context<MainWindow>) -> Button {
+    let doc = &view.documents.tabs()[index];
+    let kind = doc.kind;
+    let key = doc.key.clone();
+    let title = escape_visible_text(&doc_title(view, doc, cx)).text;
+    Button::new(("doc-close", index))
+        .ghost()
+        .with_size(Size::Large)
+        .size(px(20.0))
+        .px(px(0.0))
+        .rounded(px(4.0))
+        .mr(px(4.0))
+        .tooltip("Close tab")
+        .accessibility_label(format!("Close {title}"))
+        .child(Glyph::Close.icon(10.0))
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            this.close_doc(kind, &key, window, cx);
+        }))
+}
+
+/// One tab for the document at `index`. The active one joins the content under the row, with
+/// an accent line on top.
+fn doc_tab(view: &MainWindow, index: usize, active: bool, cx: &Context<MainWindow>) -> AnyElement {
+    let theme = cx.theme();
+    let height = if active { TAB_HEIGHT + 1.0 } else { TAB_HEIGHT };
+    h_flex()
+        .relative()
+        .flex_none()
+        .h(px(height))
+        .items_center()
+        .rounded_tl(px(RADIUS_CONTROL))
+        .rounded_tr(px(RADIUS_CONTROL))
+        .border_t_1()
+        .border_l_1()
+        .border_r_1()
+        .border_color(gpui_kit::transparent_black())
+        .when(active, |tab| {
+            tab.mb(px(-1.0))
+                .bg(theme.background)
+                .border_color(theme.border)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .h(px(2.0))
+                        .bg(theme.primary),
+                )
+        })
+        .child(tab_button(view, index, active, cx))
+        .child(close_button(view, index, cx))
+        .into_any_element()
+}
+
+/// A resource tab whose form holds a change that is not applied yet.
+fn has_unapplied(view: &MainWindow, doc: &DocTab, cx: &App) -> bool {
+    if doc.kind != DocKind::Resource {
+        return false;
+    }
+    let form = view.resource_book.panel.read(cx).form();
+    form.resource() == doc.key && form.modified_count() > 0
 }
 
 /// The title a tab shows. A script tab shows its file's path, with a mark while it holds unsaved

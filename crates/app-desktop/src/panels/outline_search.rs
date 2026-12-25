@@ -3,9 +3,11 @@
 
 use gpui_kit::{
     AnyElement, Context, InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement, Styled,
-    TestSupportExt as _, Window, component::input::Input, div, px,
+    TestSupportExt as _, Window,
+    component::{ActiveTheme as _, input::Input},
+    div, px,
 };
-use ui::tokens::{SPACE_1, SPACE_2};
+use ui::icons::Glyph;
 
 use crate::actions::CloseOverlay;
 use crate::panels::outline::{OutlineState, Section, section_rows};
@@ -84,8 +86,9 @@ pub(crate) fn search_box(state: &OutlineState, cx: &Context<MainWindow>) -> AnyE
         .id("outline-search")
         .test_support()
         .flex_none()
-        .px(px(SPACE_2))
-        .py(px(SPACE_1))
+        .px(px(10.0))
+        .pt(px(10.0))
+        .pb(px(4.0))
         .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
             this.outline_search_key(event, window, cx);
         }))
@@ -98,7 +101,15 @@ pub(crate) fn search_box(state: &OutlineState, cx: &Context<MainWindow>) -> AnyE
             }
         }))
         .child(
-            Input::new(&state.search)
+            // `Input::h` only sizes a multi-line input, so the height goes through the style.
+            Styled::h(Input::new(&state.search), px(30.0))
+                .bg(cx.theme().background)
+                .text_size(px(12.0))
+                .prefix(
+                    Glyph::Search
+                        .icon(14.0)
+                        .text_color(cx.theme().muted_foreground),
+                )
                 .aria_label("Search resources, commands, outputs and files by name"),
         )
         .into_any_element()
