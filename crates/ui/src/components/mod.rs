@@ -42,6 +42,7 @@ mod mode_menu;
 mod model_menu;
 mod outline_row;
 mod output_model;
+mod output_plots;
 mod output_rows;
 mod output_time;
 mod output_tree;
@@ -155,8 +156,8 @@ pub use model_menu::ModelMenu;
 pub use outline_row::{RowParts, outline_empty_line, outline_row_content, outline_row_frame};
 pub use output_model::{
     OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutcome, RunOutputFile,
-    RunOutputFileKind, RunRecord, flatten_output_rows, flatten_output_rows_matching,
-    sorted_runs_newest_first,
+    RunOutputFileKind, RunPlot, RunPlotKind, RunRecord, flatten_output_rows,
+    flatten_output_rows_matching, sorted_runs_newest_first,
 };
 pub use output_tree::OutputTree;
 pub use panel_header::panel_header;

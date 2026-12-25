@@ -16,7 +16,7 @@ use crate::{
         outline_row::outline_row_frame,
         output_model::{OutputTreeEvent, OutputTreeRow},
         output_rows::{
-            RunRowExtra, render_file_row_content, render_logs_row_content,
+            RunRowExtra, render_file_row_content, render_logs_row_content, render_plot_row_content,
             render_record_row_content, render_run_row_content,
         },
         output_tree::OutputTree,
@@ -86,6 +86,7 @@ impl OutputTree {
                 render_file_row_content(name, kind, &self.query, cx)
             }
             OutputTreeRow::Record { .. } => render_record_row_content(cx),
+            OutputTreeRow::Plot { plot, .. } => render_plot_row_content(plot, &self.query, cx),
         }
     }
 

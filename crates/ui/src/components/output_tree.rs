@@ -16,7 +16,7 @@ use gpui_kit::{
 use crate::components::{
     output_model::{
         OutputSelection, OutputTreeEvent, OutputTreeRow, OutputTreeState, RunOutcome,
-        RunOutputFileKind, flatten_output_rows, flatten_output_rows_matching, logs_key,
+        RunOutputFileKind, RunPlot, flatten_matching_keeping, flatten_output_rows, logs_key,
     },
     output_rows::{render_empty_state, render_error_state, render_loading_state},
 };
@@ -34,6 +34,8 @@ pub struct OutputTree {
     pub(super) reveal: bool,
     /// Each run's solver miss by iteration.
     pub(super) sparklines: BTreeMap<String, Vec<f64>>,
+    /// Each run's plots, by run id.
+    pub(super) plots: BTreeMap<String, Vec<RunPlot>>,
     /// The open mission's path, as runs name it.
     pub(super) mission: Option<String>,
     pub(super) rows: Vec<OutputTreeRow>,
@@ -56,6 +58,7 @@ impl OutputTree {
             embedded: false,
             reveal: false,
             sparklines: BTreeMap::new(),
+            plots: BTreeMap::new(),
             mission: None,
             rows: Vec::new(),
             selected: None,
@@ -181,12 +184,14 @@ impl OutputTree {
         cx.notify();
     }
 
-    fn rebuild_rows(&mut self) {
+    pub(super) fn rebuild_rows(&mut self) {
         self.rows = match &self.state {
             OutputTreeState::Filled(runs) if self.query.trim().is_empty() => {
                 flatten_output_rows(runs, &self.expanded_runs)
             }
-            OutputTreeState::Filled(runs) => flatten_output_rows_matching(runs, &self.query),
+            OutputTreeState::Filled(runs) => {
+                flatten_matching_keeping(runs, &self.query, |id| self.plot_matches(id))
+            }
             OutputTreeState::Empty | OutputTreeState::Loading | OutputTreeState::Error(_) => {
                 Vec::new()
             }
@@ -194,6 +199,7 @@ impl OutputTree {
         if self.embedded {
             self.add_record_rows();
         }
+        self.add_plot_rows();
         if self.rows.is_empty() {
             self.focused_index = None;
         } else if let Some(idx) = self.focused_index {
@@ -238,6 +244,11 @@ impl OutputTree {
             } if file_count > 0 || self.embedded => self.toggle_run(&run_id, cx),
             OutputTreeRow::Record { run_id } => {
                 cx.emit(OutputTreeEvent::OpenRecord { run_id });
+                cx.notify();
+            }
+            OutputTreeRow::Plot { run_id, plot } => {
+                let name = plot.name;
+                cx.emit(OutputTreeEvent::OpenPlot { run_id, name });
                 cx.notify();
             }
             OutputTreeRow::Logs { run_id, .. } => self.toggle_logs(&run_id, cx),
@@ -306,7 +317,9 @@ impl OutputTree {
                     self.toggle_logs(run_id, cx);
                 }
             }
-            OutputTreeRow::File { .. } | OutputTreeRow::Record { .. } => {}
+            OutputTreeRow::File { .. }
+            | OutputTreeRow::Record { .. }
+            | OutputTreeRow::Plot { .. } => {}
         }
     }
 
@@ -328,7 +341,7 @@ impl OutputTree {
                     self.move_focus(ix, cx);
                 }
             }
-            OutputTreeRow::Record { run_id } => {
+            OutputTreeRow::Record { run_id } | OutputTreeRow::Plot { run_id, .. } => {
                 if let Some(ix) = self.parent_index(run_id, false) {
                     self.move_focus(ix, cx);
                 }
@@ -342,7 +355,9 @@ impl OutputTree {
         self.rows.iter().position(|entry| match entry {
             OutputTreeRow::Run { run_id: id, .. } => !in_logs && id == run_id,
             OutputTreeRow::Logs { run_id: id, .. } => in_logs && id == run_id,
-            OutputTreeRow::File { .. } | OutputTreeRow::Record { .. } => false,
+            OutputTreeRow::File { .. }
+            | OutputTreeRow::Record { .. }
+            | OutputTreeRow::Plot { .. } => false,
         })
     }
 

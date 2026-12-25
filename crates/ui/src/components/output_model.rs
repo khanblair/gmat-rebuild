@@ -135,6 +135,23 @@ pub enum OutputSelection {
     Logs { run_id: String },
     File { run_id: String, file_id: String },
     Record { run_id: String },
+    Plot { run_id: String, name: String },
+}
+
+/// One plot of a run, as the tree lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunPlotKind {
+    Orbit,
+    Xy,
+    GroundTrack,
+    Display,
+}
+
+/// A plot a run wrote, for its row under the run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunPlot {
+    pub name: String,
+    pub kind: RunPlotKind,
 }
 
 /// Data state displayed by `OutputTree`.
@@ -160,6 +177,11 @@ pub enum OutputTreeEvent {
     /// The record of a run is wanted.
     OpenRecord {
         run_id: String,
+    },
+    /// One plot of a run is wanted.
+    OpenPlot {
+        run_id: String,
+        name: String,
     },
 }
 
@@ -189,6 +211,8 @@ pub enum OutputTreeRow {
     },
     /// The row that opens a run's record.
     Record { run_id: String },
+    /// The row that opens one of a run's plots.
+    Plot { run_id: String, plot: RunPlot },
 }
 
 impl OutputTreeRow {
@@ -198,7 +222,9 @@ impl OutputTreeRow {
                 reason: Some(_), ..
             } => RUN_ROW_WITH_REASON_HEIGHT,
             Self::Run { reason: None, .. } => RUN_ROW_HEIGHT,
-            Self::Logs { .. } | Self::File { .. } | Self::Record { .. } => ROW_HEIGHT,
+            Self::Logs { .. } | Self::File { .. } | Self::Record { .. } | Self::Plot { .. } => {
+                ROW_HEIGHT
+            }
         }
     }
 
@@ -218,6 +244,10 @@ impl OutputTreeRow {
             },
             Self::Record { run_id } => OutputSelection::Record {
                 run_id: run_id.clone(),
+            },
+            Self::Plot { run_id, plot } => OutputSelection::Plot {
+                run_id: run_id.clone(),
+                name: plot.name.clone(),
             },
         }
     }
@@ -245,6 +275,7 @@ impl OutputTreeRow {
             }
             Self::File { name, kind, .. } => format!("{}: {name}", kind.label()),
             Self::Record { .. } => "Run record".to_owned(),
+            Self::Plot { plot, .. } => format!("Plot: {}", plot.name),
         }
     }
 }
@@ -341,6 +372,16 @@ pub fn flatten_output_rows(runs: &[RunRecord], expanded: &BTreeSet<String>) -> V
 /// set, each kept run is drawn expanded, and its kept log files show without their Logs row
 /// being folded.
 pub fn flatten_output_rows_matching(runs: &[RunRecord], query: &str) -> Vec<OutputTreeRow> {
+    flatten_matching_keeping(runs, query, |_| false)
+}
+
+/// Like [`flatten_output_rows_matching`], but also keeps a run for which `keep` is true, as
+/// for a run with a plot whose name matches.
+pub(crate) fn flatten_matching_keeping(
+    runs: &[RunRecord],
+    query: &str,
+    keep: impl Fn(&str) -> bool,
+) -> Vec<OutputTreeRow> {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return flatten_output_rows(runs, &BTreeSet::new());
@@ -353,7 +394,7 @@ pub fn flatten_output_rows_matching(runs: &[RunRecord], query: &str) -> Vec<Outp
             .iter()
             .filter(|file| run_matches || file.name.to_lowercase().contains(&needle))
             .collect();
-        if !run_matches && files.is_empty() {
+        if !run_matches && files.is_empty() && !keep(&run.id) {
             continue;
         }
         rows.push(run_row(run, true));

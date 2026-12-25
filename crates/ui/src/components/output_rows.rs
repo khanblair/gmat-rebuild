@@ -11,7 +11,7 @@ use gpui_kit::{
 use crate::{
     components::{
         outline_row::{RowParts, outline_empty_line, outline_row_content},
-        output_model::{OutputTreeRow, RunOutputFileKind},
+        output_model::{OutputTreeRow, RunOutputFileKind, RunPlot, RunPlotKind},
         output_time::display_started_at,
         sparkline::miss_sparkline,
     },
@@ -112,6 +112,20 @@ pub(crate) fn render_file_row_content(
         Glyph::File
     };
     let mut parts = RowParts::new(pad, name);
+    parts.glyph = Some((glyph, None));
+    parts.query = query.to_owned();
+    outline_row_content(parts, cx).into_any_element()
+}
+
+/// Content of the row that opens one of a run's plots.
+pub(crate) fn render_plot_row_content(plot: RunPlot, query: &str, cx: &App) -> AnyElement {
+    let glyph = match plot.kind {
+        RunPlotKind::Orbit => Glyph::Orbit,
+        RunPlotKind::Xy => Glyph::Plot,
+        RunPlotKind::GroundTrack => Glyph::Map,
+        RunPlotKind::Display => Glyph::List,
+    };
+    let mut parts = RowParts::new(FILE_PAD, plot.name);
     parts.glyph = Some((glyph, None));
     parts.query = query.to_owned();
     outline_row_content(parts, cx).into_any_element()
