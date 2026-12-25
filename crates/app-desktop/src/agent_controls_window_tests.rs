@@ -59,15 +59,19 @@ impl Provider for FailsOnce {
     }
 }
 
-type Opened<'a> = (LiveEnv, Entity<MainWindow>, &'a mut VisualTestContext);
+pub(crate) type Opened<'a> = (LiveEnv, Entity<MainWindow>, &'a mut VisualTestContext);
 
-fn open<'a>(cx: &'a mut TestAppContext, label: &str, provider: Arc<dyn Provider>) -> Opened<'a> {
+pub(crate) fn open<'a>(
+    cx: &'a mut TestAppContext,
+    label: &str,
+    provider: Arc<dyn Provider>,
+) -> Opened<'a> {
     let launcher = ScriptedLauncher::new(FakePlan::Complete);
     open_with(cx, label, provider, launcher)
 }
 
 /// A window tall enough to show every item of a short chat at once.
-fn open_with<'a>(
+pub(crate) fn open_with<'a>(
     cx: &'a mut TestAppContext,
     label: &str,
     provider: Arc<dyn Provider>,
@@ -79,19 +83,19 @@ fn open_with<'a>(
     (env, shell, cx)
 }
 
-fn click(cx: &mut VisualTestContext, id: &str) {
+pub(crate) fn click(cx: &mut VisualTestContext, id: &str) {
     settle(cx);
     let at = cx.update(|window, _| window.find(id.to_owned()).bounds().center());
     cx.simulate_click(at, Modifiers::default());
     settle(cx);
 }
 
-fn ended(turn: TurnEnd) -> impl FnMut(&MainWindow) -> bool {
+pub(crate) fn ended(turn: TurnEnd) -> impl FnMut(&MainWindow) -> bool {
     move |this| this.agent.turn == AgentTurnState::Ended(turn)
 }
 
 /// Starts or ends the state of an Apply in progress.
-fn hold_apply(shell: &Entity<MainWindow>, cx: &mut VisualTestContext, held: bool) {
+pub(crate) fn hold_apply(shell: &Entity<MainWindow>, cx: &mut VisualTestContext, held: bool) {
     cx.update(|_, cx| {
         shell.update(cx, |this, _| {
             this.resource_book.applying = held.then(|| Apply {

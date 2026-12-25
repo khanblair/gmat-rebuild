@@ -141,6 +141,7 @@ impl MainWindow {
             )
             .detach();
         } else {
+            self.remember_mode_without_mission(mode, cx);
             self.agent_refresh_rows(cx);
         }
         self.agent_render(cx);

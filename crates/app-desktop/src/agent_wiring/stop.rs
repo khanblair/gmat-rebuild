@@ -18,7 +18,8 @@ impl MainWindow {
     }
 
     /// Clears the conversation. It waits while a turn runs or a card is open, so no request is
-    /// ever left without its card.
+    /// ever left without its card. The new chat starts with the defaults of new chats and
+    /// without the agent's "Allow edits for this session".
     pub(super) fn agent_new_chat(&mut self, cx: &mut Context<Self>) {
         if self.agent.is_busy() || self.agent_live.is_some() {
             return;
@@ -29,6 +30,8 @@ impl MainWindow {
             return;
         }
         self.agent.clear();
+        self.apply_new_chat_defaults(cx);
+        self.agent_remove_allowance("agent", cx);
         self.agent_render(cx);
         self.agent_show_tokens(cx);
     }

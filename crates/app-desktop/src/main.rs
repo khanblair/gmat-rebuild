@@ -17,6 +17,8 @@ mod agent_mission;
 #[cfg(test)]
 mod agent_mode_window_tests;
 #[cfg(test)]
+mod agent_new_chat_window_tests;
+#[cfg(test)]
 mod agent_panel_conv_tests;
 #[cfg(test)]
 mod agent_panel_tests;
@@ -79,6 +81,8 @@ mod mcp_socket;
 #[cfg(test)]
 mod mcp_window_tests;
 mod mcp_wiring;
+#[cfg(test)]
+mod mcp_wiring_hold_window_tests;
 #[cfg(test)]
 mod messages_tests;
 mod mission_book;

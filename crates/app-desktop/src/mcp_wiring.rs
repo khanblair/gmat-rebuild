@@ -31,6 +31,8 @@ use crate::{
     shell::MainWindow,
 };
 
+mod hold;
+
 /// Starts every notice about a socket that cannot start. The error's own text follows it.
 pub(crate) const START_FAILED_PREFIX: &str = "MCP clients cannot connect: ";
 /// Shown when the app has no background runtime to serve the socket.
@@ -326,6 +328,7 @@ impl MainWindow {
                 self.mcp_advance(cx);
             }
             McpEvent::Withdraw(id) => self.mcp_withdraw(&id, cx),
+            McpEvent::Hold(reply) => self.mcp_hold_run(reply, cx),
         }
     }
 

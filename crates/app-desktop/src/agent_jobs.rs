@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use agent::{ActionTools, SessionConfig, SessionLink, SessionOutcome, run_session};
 use app_core::actions::{ActionError, ActionOutput, ActionSession};
+use app_core::audit::Actor;
 use providers::{Message, Provider};
 use ui::components::{ApprovalRequest, PermissionMode};
 
@@ -34,6 +35,9 @@ pub(crate) struct WorkerJob {
     pub(crate) provider: Arc<dyn Provider>,
     pub(crate) tools: Arc<ActionTools>,
     pub(crate) messages: Vec<Message>,
+    /// The chat has no tool call yet: the agent's "Allow edits for this session" is dropped
+    /// first.
+    pub(crate) new_chat: bool,
     pub(crate) desired: Arc<Mutex<PermissionMode>>,
     /// Asks the window to say when no Apply is in progress, before a run starts.
     pub(crate) apply_ask: ApplyAsk,
@@ -83,6 +87,12 @@ pub(crate) fn approve_on_session(
 /// Runs one session on the current thread. Returns the outcome, or the reason it could not start.
 pub(crate) fn run_worker(job: &WorkerJob, link: &SessionLink) -> Result<SessionOutcome, String> {
     apply_desired_mode(Arc::clone(&job.session), Arc::clone(&job.desired))?;
+    // Before the first tool call, so a chat that looks new never edits or runs without a card.
+    if job.new_chat {
+        job.session
+            .revoke_session_allowance(Actor::Agent)
+            .map_err(|err| format!("The agent could not drop the earlier allowance: {err}."))?;
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

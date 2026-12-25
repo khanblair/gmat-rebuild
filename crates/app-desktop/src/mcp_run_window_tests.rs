@@ -45,7 +45,7 @@ pub(crate) fn open_socket_window<'a>(
 }
 
 /// Switches the window to auto mode, so runs need no approval.
-fn set_auto_mode(shell: &Entity<MainWindow>, cx: &mut VisualTestContext) {
+pub(crate) fn set_auto_mode(shell: &Entity<MainWindow>, cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
         shell.update(cx, |this, cx| {
             this.on_agent_panel_event(

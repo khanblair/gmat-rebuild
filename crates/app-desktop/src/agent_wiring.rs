@@ -18,7 +18,9 @@ use app_core::actions::ActionSession;
 use gpui_kit::{Context, Task};
 use providers::{Message, Provider};
 use tokio::sync::{mpsc, oneshot};
-use ui::components::{AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest};
+use ui::components::{
+    AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest, ConversationItem,
+};
 
 #[path = "agent_tokens.rs"]
 mod agent_tokens;
@@ -142,6 +144,13 @@ impl MainWindow {
             self.agent_render(cx);
             return;
         }
+        // Before its first tool call a chat cannot hold an allowance of its own, so any the
+        // agent still has came from an earlier chat. This also covers a first turn that failed.
+        let new_chat =
+            !(self.agent.items.iter()).any(|item| matches!(item, ConversationItem::ToolCall(_)));
+        if new_chat {
+            self.agent_remove_allowance("agent", cx);
+        }
         self.agent.begin_turn(&text);
         self.agent_render(cx);
         self.agent_load_thinking_effort(cx);
@@ -164,6 +173,7 @@ impl MainWindow {
                     generation,
                     session,
                     messages,
+                    new_chat,
                 };
                 this.agent_begin_session(job, resolved, cx);
             },
@@ -205,6 +215,7 @@ impl MainWindow {
             provider,
             tools: Arc::clone(&tools),
             messages: job.messages,
+            new_chat: job.new_chat,
             desired: Arc::clone(&self.desired_agent_mode),
             apply_ask,
         };
@@ -362,6 +373,7 @@ struct StartJob {
     generation: u64,
     session: Arc<ActionSession>,
     messages: Vec<Message>,
+    new_chat: bool,
 }
 
 type TurnEvents = mpsc::UnboundedReceiver<SessionEvent>;

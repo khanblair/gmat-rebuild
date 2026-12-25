@@ -16,7 +16,14 @@ pub(crate) enum McpEvent {
     Ask(McpAsk),
     /// The server withdrew a request (client gone, time limit or socket stop).
     Withdraw(String),
+    /// A `run.start` waits until the window says no Apply is in progress. Dropping the sender
+    /// refuses the call.
+    Hold(oneshot::Sender<()>),
 }
+
+/// The result of an MCP run that was held for an Apply and never reached the session.
+pub(crate) const NOT_STARTED: &str =
+    "The run did not start: the app stopped serving this mission while an edit was being applied.";
 
 /// One MCP request waiting for the user. Dropping it refuses the request.
 pub(crate) struct McpAsk {
@@ -61,6 +68,18 @@ impl Approver for WindowApprover {
             let verdict = answer.await.unwrap_or_else(|_| refused(NO_LONGER_PENDING));
             guard.armed = false;
             verdict
+        })
+    }
+
+    fn before_run_start(&self) -> BoxedFuture<'_, Result<(), String>> {
+        let events = self.events.clone();
+        Box::pin(async move {
+            let (reply, released) = oneshot::channel();
+            let not_started = || NOT_STARTED.to_owned();
+            events
+                .send(McpEvent::Hold(reply))
+                .map_err(|_| not_started())?;
+            released.await.map_err(|_| not_started())
         })
     }
 }
