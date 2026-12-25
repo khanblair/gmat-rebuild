@@ -106,7 +106,8 @@ Not applicable: the app receives no webhooks.
 - At most 16 approvals wait at once, and undo keeps at most 100 steps and 64 MiB.
 - Agent file actions stay inside the workspace. Undo, run records and script search open each folder level without following links and recheck it before a file step, so a folder swapped for a link gives an error. Known limit: a folder moved elsewhere between that check and the step is still written through the open handle.
 - Agent limits (proposed): 50 tool calls per turn, 10 minutes per agent run, visible token use.
-- "Allow edits for this session" covers only the actor on the card (the agent or an MCP client); a mode change drops it.
+- "Allow edits for this session" covers only the actor on the card (the agent or an MCP client); a mode change drops it, and "New chat" drops the agent's.
+- While a form edit is being applied, a run asked for by the user, the agent or an MCP client waits for it, so the permission check reads the applied script.
 - Stop ends the reply and the runs it started.
 - Run hosts start under the macOS sandbox profile below, and `RunHost::spawn` refuses a configuration that turns it off.
 
