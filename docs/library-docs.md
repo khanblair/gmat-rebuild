@@ -37,7 +37,7 @@ Check this file first. A new library needs a clear need, an active project, a li
 - **DeepSeek:** in requests with tools, send `reasoning_content` back on later turns or the API returns 400 ([thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/)).
 - **Gemini:** its [OpenAI-compatible endpoint](https://aistudio.google.com/docs/openai) is labelled beta. Thought blocks must be sent back unchanged on the native API.
 - **OpenRouter:** keep every returned item, in order, including reasoning items ([best practices](https://openrouter.ai/docs/guides/features/tool-calling-best-practices)).
-- **All providers:** store each reply's provider data as received. Never rebuild history from plain text. Model IDs come from settings, not from code.
+- **All providers:** store each reply's provider data as received. Never rebuild history from plain text. Model IDs come from settings or from the provider's own model list, not from code. The exceptions are the aliases `openrouter/auto` and `gemini-flash-latest`, and the name rules in `providers/src/model_list.rs` that pick a default.
 - **`rmcp`:** tools are generated from the action registry, never written twice.
 - **`security-framework`:** read a key only when making a request.
 - **GMAT:** one engine state per process. The startup file uses paths relative to the working folder.

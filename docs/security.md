@@ -71,6 +71,7 @@ Session allows, saved rules and plan mode (decided by the owner on 2026-12-23). 
 ## Network exposure and remote access
 
 - v1: outbound HTTPS only, to the provider the user picked and to GitHub releases for the update check (P7-10), or `http` to a loopback address for a local model. A custom base URL shows a warning with the host name.
+- A provider's model list is read with the key from that provider, after a key is saved and when the model list is opened with nothing cached. A reply over 8 MB is refused. A provider error on screen is its status and message only, with the key removed and no raw body.
 - The provider client follows no redirects, and uses no proxy for a loopback address, so a key stays on the intended host.
 - No inbound connections and no telemetry. The update check runs at start unless the user turns it off, and trusts only a release signed with our key. The app installs nothing: it shows the newer version and opens the releases page. A build without a key makes no network call for it. Feedback leaves the Mac only as an email the user sends. Space weather and Earth orientation data are updated by the user.
 - v2: the listener is off by default, encrypted, limited to the local network, and never exposed to the internet by the app.

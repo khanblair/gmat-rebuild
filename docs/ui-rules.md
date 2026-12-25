@@ -47,7 +47,7 @@ Panels can be resized, hidden and moved. The layout is saved per workspace. Narr
 | Messages | Jump to line | "No messages yet" | In time order, grouped by run; a filter shows errors alone |
 | Output | Open report | "No runs yet" | Show the outcome and reason |
 | Agent panel | Send | Three example requests for this mission | Provider error with cause and retry |
-| Settings, providers | Add key | List of supported providers | Test call result in plain words |
+| Settings, providers | Paste a key and Save; the model is filled in and can be searched; then Test ("Save and test" while something is unsaved), with one line naming the next step | List of supported providers | Save, list or test result in one plain sentence |
 
 Loading: show a progress state within 100 ms of any wait, with a way to cancel runs and agent turns.
 

@@ -94,7 +94,7 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `PlanCard` | The agent's plan with Keep planning and Approve plan | plan text, status | waiting, approved, kept planning, expired | P1 | building |
 | `render_session_allowance_list` | What was allowed for the session, each with Remove | rows | empty (hidden), filled | P1 | building |
 | `render_permission_rules` | Saved rule per action: refuse, ask, allow or none | rows, problem text | filled, broken file | P1 | building |
-| `ProviderSettings` | Keys and models | providers | empty, testing, ready, error | P1 | building |
+| `ProviderSettings` | Keys, models and the connection test, in that order | providers | empty, saving, testing, ready, error; model list: no key, loading, failed with Retry, no match, listed, typed id | P1 | building |
 
 ## Icons
 
@@ -111,7 +111,7 @@ Fixed icon per resource group and per outcome, from Lucide; chosen names are rec
 | Plot file | `Activity` |
 | Error, warning, information message | `CircleX`, `TriangleAlert`, `Info` |
 | Provider settings, remove key | `Settings`, `Trash` |
-| Provider empty, testing, ready, error | `CircleDashed`, `Activity`, `CircleCheck`, `CircleX` |
+| Provider empty, saving or testing, ready, error | `CircleDashed`, `Activity`, `CircleCheck`, `CircleX` |
 | Resource groups: Spacecraft, Formations, Ground Station, Hardware | `Satellite`, `Users`, `RadioTower`, `Cpu` |
 | Burns, Propagators, SolarSystem, Solvers, Output | `Flame`, `Orbit`, `Sun`, `Calculator`, `ChartLine` |
 | Interfaces, Variables, Coordinate Systems, Event Locators, Functions | `Plug`, `Variable`, `Axis3d`, `Crosshair`, `SquareFunction` |
