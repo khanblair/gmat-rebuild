@@ -12,10 +12,10 @@ use gpui_kit::{
 use crate::components::{
     ChangeRule, PermissionRuleRow, render_permission_rules, safe_text::escape_str,
 };
-use crate::tokens::{SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE};
+use crate::tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE};
 
-/// Renders the Permissions section: a short explanation, the saved rules and, when the
-/// rules file could not be used, a warning in red.
+/// Renders the saved rules: a short explanation, the table of rules and, when the rules file
+/// could not be used, a warning in red.
 ///
 /// `problem` is text from the rules file, so it is escaped before it is drawn.
 pub fn render_settings_permissions(
@@ -24,12 +24,7 @@ pub fn render_settings_permissions(
     on_change: ChangeRule,
     theme: &Theme,
 ) -> impl IntoElement + use<> {
-    let mut section = v_flex()
-        .w_full()
-        .min_w_0()
-        .gap(px(SPACE_2))
-        .px(px(SPACE_3))
-        .py(px(SPACE_2));
+    let mut section = v_flex().w_full().min_w_0().gap(px(SPACE_2));
     if let Some(text) = problem {
         section = section.child(rules_problem_line(text, theme));
     }
@@ -44,7 +39,7 @@ pub fn render_settings_permissions(
 fn explanation(rows: &[PermissionRuleRow], theme: &Theme) -> impl IntoElement + use<> {
     let text = if has_saved_rule(rows) {
         "A saved rule sets how an action runs each time, so the app does not ask again. \
-         Clear removes the saved rule."
+         None removes the saved rule."
     } else {
         "No saved rules yet. A saved rule sets how an action runs each time, so the app does \
          not ask again."
@@ -81,6 +76,7 @@ mod tests {
             action: action.to_owned(),
             rule,
             can_loosen: true,
+            risk: "Edit",
         }
     }
 

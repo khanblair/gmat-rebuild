@@ -1,19 +1,20 @@
 //! Keyboard-operable AI provider settings view with masked key entry.
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _, Styled,
-    Subscription, TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
+    AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _,
+    Styled, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _, Theme,
+        ActiveTheme as _, Disableable as _, Theme,
         button::{Button, ButtonVariants as _},
         h_flex,
         input::{InputContentType, InputEvent, InputState},
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 
 use crate::{
@@ -23,21 +24,19 @@ use crate::{
             ProviderStatus, SecretKey, base_url_warning,
         },
         provider_settings_rows::{
-            ProviderRowCallbacks, render_actions_bar, render_base_url_warning,
-            render_detail_header, render_error_banner, render_field_group, render_key_status_hint,
-            render_muted_hint, render_privacy_notice, render_provider_list_shell,
-            render_provider_row, render_text_input,
+            ProviderRowCallbacks, render_base_url_warning, render_error_banner, render_field_group,
+            render_key_status_hint, render_muted_hint, render_privacy_notice,
+            render_provider_list_shell, render_provider_row, render_text_input,
         },
     },
-    tokens::{SPACE_3, SPACE_4},
+    tokens::{RADIUS_CARD, SPACE_2, SPACE_3, SPACE_4},
 };
 
 #[path = "provider_settings_entry.rs"]
 mod entry;
 
-const PROVIDER_LIST_WIDTH_PX: f32 = 220.0;
-
-/// Settings dialog body for choosing an AI provider, model, optional base URL, and key.
+/// Settings dialog body for choosing an AI provider, model, optional base URL, and key: one
+/// card per provider.
 ///
 /// Never stores saved key values: only tracks whether a key exists and clears the masked
 /// input immediately on save, provider switch, or close.
@@ -281,31 +280,52 @@ impl ProviderSettings {
         cx.stop_propagation();
     }
 
-    fn render_provider_list(
+    /// One card per provider. The selected one also holds its form.
+    fn render_cards(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        self.state
+            .entries
+            .iter()
+            .map(|entry| self.render_card(entry, theme, cx).into_any_element())
+            .collect()
+    }
+
+    fn render_card(
         &self,
+        entry: &ProviderEntry,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let rows = self
-            .state
-            .entries
-            .iter()
-            .map(|entry| {
-                self.render_single_provider_row(entry, theme, cx)
-                    .into_any_element()
-            })
-            .collect();
-        render_provider_list_shell(PROVIDER_LIST_WIDTH_PX, rows, theme)
+        let selected = entry.provider == self.state.selected;
+        let card = v_flex()
+            .w_full()
+            .min_w_0()
+            .flex_shrink_0()
+            .px(px(SPACE_4))
+            .py(px(SPACE_3))
+            .gap(px(SPACE_3))
+            .border_1()
+            .border_color(theme.border)
+            .rounded(px(RADIUS_CARD))
+            .child(self.render_single_provider_row(entry, selected, theme, cx));
+        if !selected {
+            return card;
+        }
+        let error = entry
+            .formatted_error()
+            .map(|text| render_error_banner(&text, theme).into_any_element());
+        card.child(self.render_key_row(entry, theme, cx))
+            .children(error)
+            .child(self.render_form_fields(entry, theme, cx))
     }
 
     fn render_single_provider_row(
         &self,
         entry: &ProviderEntry,
+        selected: bool,
         theme: &Theme,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let provider = entry.provider;
-        let selected = provider == self.state.selected;
         let focus_handle = &self.provider_focus[provider.index()];
         let select_weak = cx.entity().downgrade();
         let key_weak = cx.entity().downgrade();
@@ -323,6 +343,36 @@ impl ProviderSettings {
         render_provider_row(entry, selected, focus_handle, theme, callbacks)
     }
 
+    /// The masked key input with Save, Test and Remove key, and what is known about the key.
+    fn render_key_row(
+        &self,
+        entry: &ProviderEntry,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let name = entry.provider.label();
+        let key_field = render_text_input(
+            &self.key_input,
+            "provider-key-input",
+            format!("{name} API key"),
+            Some(InputContentType::Password),
+        );
+        v_flex()
+            .w_full()
+            .min_w_0()
+            .gap(px(SPACE_2))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(SPACE_3))
+                    .child(div().flex_1().min_w_0().child(key_field))
+                    .children(self.render_actions(entry, theme, cx)),
+            )
+            .child(render_key_status_hint(entry.has_key, theme))
+    }
+
     fn render_form_fields(
         &self,
         entry: &ProviderEntry,
@@ -330,13 +380,6 @@ impl ProviderSettings {
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
         let name = entry.provider.label();
-        let key_hint = render_key_status_hint(entry.has_key, theme);
-        let key_field = render_text_input(
-            &self.key_input,
-            "provider-key-input",
-            format!("{name} API key"),
-            Some(InputContentType::Password),
-        );
         let model_field = render_text_input(
             &self.model_input,
             "provider-model-input",
@@ -358,35 +401,38 @@ impl ProviderSettings {
             .w_full()
             .min_w_0()
             .gap(px(SPACE_3))
-            .child(render_field_group(
-                "API key", key_field, key_hint, None, theme,
-            ))
-            .child(render_field_group(
-                "Model",
-                model_field,
-                model_hint,
-                None,
-                theme,
-            ))
-            .child(render_field_group(
-                "Base URL (optional)",
-                url_field,
-                url_hint,
-                url_warning,
-                theme,
-            ))
+            .child(
+                h_flex()
+                    .w_full()
+                    .min_w_0()
+                    .items_start()
+                    .gap(px(SPACE_3))
+                    .child(div().flex_1().min_w_0().child(render_field_group(
+                        "Model",
+                        model_field,
+                        model_hint,
+                        theme,
+                    )))
+                    .child(div().flex_1().min_w_0().child(render_field_group(
+                        "Base URL (optional)",
+                        url_field,
+                        url_hint,
+                        theme,
+                    ))),
+            )
+            .children(url_warning)
     }
 
     fn render_actions(
         &self,
         entry: &ProviderEntry,
+        theme: &Theme,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    ) -> [Button; 3] {
         let is_testing = matches!(entry.status, ProviderStatus::Testing);
         let has_key = entry.has_key;
         let label = entry.provider.label();
         let save_btn = Button::new("provider-save")
-            .small()
             .primary()
             .label("Save")
             .accessibility_label(format!("Save {label} settings"))
@@ -395,7 +441,6 @@ impl ProviderSettings {
             .disabled(is_testing)
             .on_click(cx.listener(|this, _, window, cx| this.save_selected(window, cx)));
         let test_btn = Button::new("provider-test")
-            .small()
             .outline()
             .label("Test")
             .accessibility_label(format!("Test {label}"))
@@ -404,62 +449,26 @@ impl ProviderSettings {
             .disabled(is_testing || !has_key)
             .on_click(cx.listener(|this, _, _, cx| this.test_selected(cx)));
         let remove_btn = Button::new("provider-remove")
-            .small()
             .ghost()
-            .icon(LucideIcon::Trash)
             .label("Remove key")
+            // Danger color only when it can act: a set color would hide the disabled look.
+            .when(has_key && !is_testing, |button| {
+                button.text_color(theme.danger)
+            })
             .accessibility_label(format!("Remove {label} key"))
             .track_focus(&self.remove_focus)
             .tab_stop(true)
             .disabled(is_testing || !has_key)
             .on_click(cx.listener(|this, _, window, cx| this.remove_key_selected(window, cx)));
 
-        render_actions_bar(save_btn, test_btn, remove_btn)
-    }
-
-    fn render_detail_pane(
-        &self,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let Some(entry) = self.state.selected_entry() else {
-            return div().flex_1().into_any_element();
-        };
-        let error_text = entry.formatted_error();
-        let entry_copy = entry.clone();
-
-        v_flex()
-            .id("provider-detail-scroll")
-            .flex_1()
-            .min_w_0()
-            .min_h_0()
-            .h_full()
-            .overflow_y_scrollbar()
-            .child(
-                v_flex()
-                    .w_full()
-                    .min_w_0()
-                    .p(px(SPACE_4))
-                    .gap(px(SPACE_4))
-                    .child(render_detail_header(&entry_copy, theme))
-                    .children(
-                        error_text
-                            .as_deref()
-                            .map(|text| render_error_banner(text, theme)),
-                    )
-                    .child(self.render_form_fields(&entry_copy, theme, cx))
-                    .child(render_privacy_notice(theme))
-                    .child(self.render_actions(&entry_copy, cx)),
-            )
-            .into_any_element()
+        [save_btn, test_btn, remove_btn]
     }
 }
 
 impl Render for ProviderSettings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let list = self.render_provider_list(&theme, cx);
-        let detail = self.render_detail_pane(&theme, cx);
+        let cards = self.render_cards(&theme, cx);
 
         v_flex()
             .id("provider-settings")
@@ -473,13 +482,19 @@ impl Render for ProviderSettings {
             .track_focus(&self.dialog_focus)
             .on_key_down(cx.listener(Self::on_dialog_key_down))
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_w_0()
+                v_flex()
+                    .id("provider-detail-scroll")
+                    .size_full()
                     .min_h_0()
-                    .w_full()
-                    .child(list)
-                    .child(detail),
+                    .overflow_y_scrollbar()
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .min_w_0()
+                            .gap(px(SPACE_3))
+                            .child(render_privacy_notice(&theme))
+                            .child(render_provider_list_shell(cards)),
+                    ),
             )
     }
 }

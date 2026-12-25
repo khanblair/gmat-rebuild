@@ -8,9 +8,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{
-        Icon, Sizable as _, Theme,
-        button::Button,
-        h_flex,
+        Icon, Sizable as _, Theme, h_flex,
         input::{Input, InputContentType, InputState},
         spinner::Spinner,
         v_flex,
@@ -55,12 +53,6 @@ pub(crate) fn render_status_badge(
         .flex_shrink_0()
         .items_center()
         .gap(px(SPACE_1))
-        .px(px(SPACE_2))
-        .py(px(SPACE_1))
-        .rounded(px(RADIUS_CONTROL))
-        .border_1()
-        .border_color(color)
-        .bg(theme.background)
         .child(icon)
         .child(
             div()
@@ -79,38 +71,8 @@ pub(crate) struct ProviderRowCallbacks {
     pub on_key: RowKeyCallback,
 }
 
-fn render_provider_label_col(
-    label: &'static str,
-    key_note: &'static str,
-    selected: bool,
-    theme: &Theme,
-) -> impl IntoElement + use<> {
-    let weight = if selected {
-        FontWeight::SEMIBOLD
-    } else {
-        FontWeight::MEDIUM
-    };
-    v_flex()
-        .flex_1()
-        .min_w_0()
-        .gap(px(SPACE_1))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(TYPE_DENSE_SIZE))
-                .font_weight(weight)
-                .text_color(theme.foreground)
-                .child(label),
-        )
-        .child(
-            div()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(key_note),
-        )
-}
-
+/// A card's first line: the provider, its status, whether a key is saved and the model in use.
+/// A click or Enter selects the card.
 pub(crate) fn render_provider_row(
     entry: &ProviderEntry,
     selected: bool,
@@ -120,11 +82,6 @@ pub(crate) fn render_provider_row(
 ) -> impl IntoElement + use<> {
     let ProviderRowCallbacks { on_select, on_key } = callbacks;
     let slug = entry.provider.id_slug();
-    let bg = if selected {
-        theme.list_active
-    } else {
-        theme.sidebar
-    };
     let key_note = if entry.has_key { "Key saved" } else { "No key" };
     let aria = format!(
         "{}, {}, {}",
@@ -138,42 +95,58 @@ pub(crate) fn render_provider_row(
         .test_support()
         .role(Role::Tab)
         .aria_label(aria)
+        .aria_selected(selected)
         .w_full()
         .min_w_0()
         .items_center()
-        .justify_between()
-        .gap(px(SPACE_2))
-        .px(px(SPACE_3))
-        .py(px(SPACE_2))
+        .gap(px(SPACE_3))
         .rounded(px(RADIUS_CONTROL))
-        .bg(bg)
-        .border_2()
-        .border_color(if selected { theme.border } else { bg })
+        .border_1()
+        .border_color(theme.transparent)
         .cursor_pointer()
         .hover(|style| style.bg(theme.list_hover))
         .track_focus(focus_handle)
         .tab_stop(true)
-        .focus_visible(|style| style.border_2().border_color(theme.ring))
+        .focus_visible(|style| style.border_color(theme.ring))
         .on_click(move |_, window, cx| on_select(window, cx))
         .on_key_down(move |event, window, cx| on_key(event, window, cx))
-        .child(render_provider_label_col(
-            entry.provider.label(),
-            key_note,
-            selected,
-            theme,
-        ))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(TYPE_BODY_SIZE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child(entry.provider.label()),
+        )
         .child(render_status_badge(
             ElementId::Name(format!("provider-row-status-{slug}").into()),
             &entry.status,
             theme,
         ))
+        .child(
+            div()
+                .flex_shrink_0()
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(theme.muted_foreground)
+                .child(key_note),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_right()
+                .font_family(theme.mono_font_family.clone())
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(theme.muted_foreground)
+                .child(entry.model.clone()),
+        )
 }
 
 pub(crate) fn render_field_group(
     label: &'static str,
     input: AnyElement,
     hint: AnyElement,
-    extra: Option<AnyElement>,
     theme: &Theme,
 ) -> impl IntoElement + use<> {
     v_flex()
@@ -183,7 +156,6 @@ pub(crate) fn render_field_group(
         .child(render_form_label(label, theme))
         .child(input)
         .child(hint)
-        .children(extra)
 }
 
 pub(crate) fn render_error_banner(
@@ -306,7 +278,7 @@ pub(crate) fn render_privacy_notice(theme: &Theme) -> impl IntoElement + use<> {
                 .text_size(px(TYPE_LABEL_SIZE))
                 .text_color(theme.muted_foreground)
                 .child(
-                    "Sent to the chosen AI provider: the conversation, and the script and result text the agent reads. The provider's terms apply.",
+                    "Keys stay in the macOS Keychain. Sent to the chosen AI provider: the conversation, and the script and result text the agent reads. The provider's terms apply.",
                 ),
         )
 }
@@ -317,32 +289,6 @@ pub(crate) fn render_form_label(label: &'static str, theme: &Theme) -> impl Into
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.muted_foreground)
         .child(label)
-}
-
-pub(crate) fn render_detail_header(
-    entry: &ProviderEntry,
-    theme: &Theme,
-) -> impl IntoElement + use<> {
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .items_center()
-        .justify_between()
-        .gap(px(SPACE_2))
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(TYPE_BODY_SIZE))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.foreground)
-                .child(entry.provider.label()),
-        )
-        .child(render_status_badge(
-            ElementId::Name("provider-status-badge".into()),
-            &entry.status,
-            theme,
-        ))
 }
 
 pub(crate) fn render_key_status_hint(has_key: bool, theme: &Theme) -> AnyElement {
@@ -390,46 +336,14 @@ pub(crate) fn render_text_input(
     input.into_any_element()
 }
 
-pub(crate) fn render_provider_list_shell(
-    width_px: f32,
-    rows: Vec<AnyElement>,
-    theme: &Theme,
-) -> impl IntoElement + use<> {
+pub(crate) fn render_provider_list_shell(cards: Vec<AnyElement>) -> impl IntoElement + use<> {
     v_flex()
         .id("provider-list")
         .test_support()
         .role(Role::TabList)
         .aria_label("AI providers")
-        .w(px(width_px))
-        .flex_shrink_0()
-        .h_full()
-        .p(px(SPACE_2))
-        .gap(px(SPACE_2))
-        .bg(theme.sidebar)
-        .border_r_1()
-        .border_color(theme.border)
-        .children(rows)
-}
-
-pub(crate) fn render_actions_bar(
-    save_btn: Button,
-    test_btn: Button,
-    remove_btn: Button,
-) -> impl IntoElement + use<> {
-    h_flex()
         .w_full()
         .min_w_0()
-        .flex_wrap()
-        .items_center()
-        .justify_between()
-        .gap(px(SPACE_2))
-        .pt(px(SPACE_2))
-        .child(
-            h_flex()
-                .items_center()
-                .gap(px(SPACE_2))
-                .child(save_btn)
-                .child(test_btn),
-        )
-        .child(remove_btn)
+        .gap(px(SPACE_3))
+        .children(cards)
 }
