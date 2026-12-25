@@ -4,7 +4,7 @@
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Window};
 use ui::{
     WindowTier,
-    components::{AgentPanel, ProviderKind, ProviderSettings},
+    components::{AgentPanel, ModelOffer, ProviderKind, ProviderSettings},
 };
 
 use crate::{panels::settings_overlay::SettingsSection, shell::MainWindow};
@@ -27,6 +27,8 @@ impl MainWindow {
         cx: &mut Context<Self>,
     ) -> Entity<AgentPanel> {
         Self::schedule_thinking_load(cx);
+        // The trees it watches are built after this, so wait until the window exists.
+        cx.defer_in(window, |this, _, cx| this.agent_watch_mission(cx));
         let agent_panel = cx.new(|cx| AgentPanel::new(window, cx));
         let shell_weak = cx.entity().downgrade();
         let settings_weak = cx.entity().downgrade();
@@ -116,18 +118,25 @@ impl MainWindow {
     }
 }
 
-/// Sends the providers that have a key, the provider in use and its model to the model menu.
-/// A provider without a key is not offered as the current one. Returns that model.
+/// Sends every provider, with its saved model and whether it has a key, the provider in use and
+/// its model to the model menu. A provider without a key is not the current one. Returns that
+/// model.
 fn push_model_choice<V: 'static>(
     agent_panel: &Entity<AgentPanel>,
     provider_settings: &Entity<ProviderSettings>,
     cx: &mut Context<V>,
 ) -> Option<String> {
     let state = provider_settings.read(cx).state().clone();
-    let providers: Vec<ProviderKind> = ProviderKind::ALL
+    let offers: Vec<ModelOffer> = ProviderKind::ALL
         .iter()
-        .copied()
-        .filter(|provider| state.entry(*provider).is_some_and(|entry| entry.has_key))
+        .map(|provider| {
+            let entry = state.entry(*provider);
+            ModelOffer {
+                provider: *provider,
+                model: entry.map(|entry| entry.model.clone()).unwrap_or_default(),
+                has_key: entry.is_some_and(|entry| entry.has_key),
+            }
+        })
         .collect();
     let selected = state
         .in_use
@@ -137,7 +146,7 @@ fn push_model_choice<V: 'static>(
     let model = selected.map(|entry| entry.model.clone());
     let shown = model.clone();
     agent_panel.update(cx, |panel, cx| {
-        panel.set_model_choice(providers, selected_kind, model, cx);
+        panel.set_model_choice(offers, selected_kind, model, cx);
     });
     shown
 }

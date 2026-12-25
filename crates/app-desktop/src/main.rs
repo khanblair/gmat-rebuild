@@ -7,10 +7,13 @@ mod agent_chat;
 #[cfg(test)]
 mod agent_chat_tests;
 #[cfg(test)]
+mod agent_controls_window_tests;
+#[cfg(test)]
 mod agent_fix_tests;
 #[cfg(test)]
 mod agent_guard_window_tests;
 mod agent_jobs;
+mod agent_mission;
 #[cfg(test)]
 mod agent_mode_window_tests;
 #[cfg(test)]
@@ -23,6 +26,7 @@ mod agent_plan_window_tests;
 mod agent_relay;
 #[cfg(test)]
 mod agent_repair_window_tests;
+mod agent_run_gate;
 #[cfg(test)]
 mod agent_run_window_tests;
 mod agent_spawn;
@@ -48,6 +52,8 @@ mod confirm_dialog;
 mod documents;
 #[cfg(test)]
 mod documents_window_tests;
+#[cfg(all(feature = "driver", not(test)))]
+mod driver_provider;
 #[cfg(feature = "driver")]
 mod driver_storage;
 #[cfg(test)]

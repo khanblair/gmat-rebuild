@@ -99,6 +99,24 @@ fn a_pick_in_the_model_menu_is_saved_as_the_provider_the_agent_uses(cx: &mut Tes
     );
 }
 
+#[gpui_kit::test]
+fn a_provider_with_no_key_is_never_chosen_from_the_menu(cx: &mut TestAppContext) {
+    let fixture = Fixture::new("model-no-key");
+    save_provider(&fixture, ProviderKind::Claude, "claude-model");
+    let (_shell, cx) = open_with_saved(&fixture, cx);
+    wait_for_label(cx, "Model: claude-model");
+
+    click(cx, "model-menu-trigger");
+    click(cx, "model-menu-option-gemini");
+
+    assert_eq!(model_button_label(cx), "Model: claude-model");
+    let saved = fixture.storage.settings.load().expect("settings load");
+    assert_eq!(
+        saved.selected.as_deref(),
+        Some(ProviderKind::Claude.id_slug())
+    );
+}
+
 #[test]
 fn a_provider_that_was_never_saved_cannot_be_chosen() {
     let fixture = Fixture::new("model-unsaved");
