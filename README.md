@@ -108,7 +108,7 @@ Bring your own key for Claude, OpenAI, OpenRouter, DeepSeek or Gemini. You choos
 | Read-only | Reads scripts and results. Refuses edits and runs. |
 | Ask (default) | Reads freely and asks before every edit and run. |
 | Auto | Edits and runs clean missions on its own. Asks for anything that reaches outside your workspace. |
-| Bypass | Does not ask. Off unless you turn it on, and shown by a banner. |
+| Bypass | Does not ask. Off unless you turn it on, and marked in red while it is on. |
 
 Every action is written to an audit log. A mission that could write outside the workspace or run other programs is found by a check before the run and always treated as external. The agent's behaviour with live providers is still being proven; it is tested against local stand-ins.
 
