@@ -13,7 +13,7 @@ use gpui_kit::{
 use super::ResourcePanel;
 use crate::{
     components::field_row::GROUP_ROW_PX,
-    tokens::{ICON_SMALL, SPACE_1, TYPE_LABEL_SIZE},
+    tokens::{ICON_SMALL, SPACE_1, SPACE_2, TYPE_LABEL_SIZE},
 };
 
 /// Chevron and title of a section heading.
@@ -31,10 +31,10 @@ fn section_label(chevron: LucideIcon, title: String, theme: &Theme) -> impl Into
             div()
                 .min_w_0()
                 .truncate()
-                .text_size(px(TYPE_LABEL_SIZE))
+                .text_size(px(11.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.foreground)
-                .child(title),
+                .text_color(theme.muted_foreground)
+                .child(title.to_uppercase()),
         )
 }
 
@@ -93,7 +93,8 @@ impl ResourcePanel {
             .min_w_0()
             .h(px(GROUP_ROW_PX))
             .justify_between()
-            .items_center()
+            .items_end()
+            .pb(px(SPACE_2))
             .gap(px(SPACE_1))
             .cursor_pointer()
             .hover(|style| style.bg(theme.list_hover))

@@ -5,13 +5,16 @@ use gpui_kit::{Context, IntoElement, ParentElement, Styled, component::Theme, di
 use super::ResourcePanel;
 use crate::components::{
     field_row::{GROUP_ROW_PX, field_row_height},
-    resource_form_model::{FormField, FormRow},
+    resource_form_model::{Control, FormField, FormRow},
 };
 use crate::tokens::{SPACE_2, SPACE_4, TYPE_BODY_SIZE, TYPE_LABEL_SIZE};
 
 /// Extra height of the one-line "Cut value" note under a cut value.
 /// Changing it moves the row of every cut field.
 const CUT_NOTE_ROW_PX: f32 = 20.0;
+
+/// Extra height of the one-line note under a choice whose script value is not in the list.
+pub(super) const OFF_LIST_NOTE_ROW_PX: f32 = 22.0;
 
 impl ResourcePanel {
     /// Height of one row, including a notice for a cut value.
@@ -21,6 +24,7 @@ impl ResourcePanel {
             FormRow::Field(index) => {
                 field_row_height(self.form.field(index).and_then(FormField::error))
                     + self.cut_row_height(index)
+                    + self.off_list_row_height(index)
             }
         }
     }
@@ -48,6 +52,23 @@ impl ResourcePanel {
             CUT_NOTE_ROW_PX
         } else {
             0.0
+        }
+    }
+
+    fn off_list_row_height(&self, index: usize) -> f32 {
+        match self.form.field(index) {
+            Some(field)
+                if field.control() == Control::Choice
+                    && !field.value().is_empty()
+                    && !field
+                        .spec()
+                        .allowed
+                        .iter()
+                        .any(|value| value == field.value()) =>
+            {
+                OFF_LIST_NOTE_ROW_PX
+            }
+            _ => 0.0,
         }
     }
 

@@ -6,152 +6,12 @@
 use std::collections::BTreeSet;
 
 use super::{
-    resource_form_label::readable_label,
+    resource_labels::designed_label,
     resource_layout::{SectionSpec, layout_for},
-    resource_sections::{Section, plan_sections},
+    resource_sections::{Section, plan_sections, starts_closed},
 };
 
-/// How the engine says a field's value is shaped. A name not listed here becomes
-/// [`FieldKind::Unknown`] and gets a text field, so no field is unreachable.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FieldKind {
-    Real,
-    Integer,
-    Boolean,
-    Text,
-    Reference,
-    List,
-    Array,
-    Unknown(String),
-}
-
-impl FieldKind {
-    /// Maps the engine's type name, for example `Real`, `String` or `Enumeration`.
-    #[must_use]
-    pub fn from_engine_type(type_name: &str) -> Self {
-        match type_name {
-            "Real" => Self::Real,
-            "Integer" => Self::Integer,
-            "Boolean" => Self::Boolean,
-            "String" | "Enumeration" => Self::Text,
-            "Reference" | "Object" => Self::Reference,
-            "List" | "StringList" | "ObjectList" => Self::List,
-            "Array" | "RealArray" | "ObjectArray" => Self::Array,
-            other => Self::Unknown(other.to_owned()),
-        }
-    }
-
-    /// True for fields that point at other resources or hold lists of them.
-    #[must_use]
-    pub const fn is_link(&self) -> bool {
-        matches!(self, Self::Reference | Self::List | Self::Array)
-    }
-}
-
-/// One field as the caller gives it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FieldSpec {
-    pub name: String,
-    pub kind: FieldKind,
-    /// Current value text, as the script holds it.
-    pub value: String,
-    /// Allowed values, when the engine gives them. Empty means free text.
-    pub allowed: Vec<String>,
-    /// Unit shown beside the value, when the engine gives one.
-    pub unit: Option<String>,
-    /// True when the engine does not let the user change the field.
-    pub read_only: bool,
-    /// The engine's default, shown as a placeholder while the script leaves the field unset.
-    /// It is never written to the script.
-    pub default: Option<String>,
-}
-
-/// The control a field is drawn with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Control {
-    /// Read-only value shown as text.
-    ReadOnly,
-    /// On and off switch.
-    Switch,
-    /// One button per allowed value.
-    Choice,
-    /// Editable text field. Also the fallback for every other kind.
-    Text,
-}
-
-/// A field with its edit and error state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FormField {
-    spec: FieldSpec,
-    current: String,
-    error: Option<String>,
-}
-
-impl FormField {
-    fn new(spec: FieldSpec) -> Self {
-        let current = spec.value.clone();
-        Self {
-            spec,
-            current,
-            error: None,
-        }
-    }
-
-    #[must_use]
-    pub const fn spec(&self) -> &FieldSpec {
-        &self.spec
-    }
-
-    /// The exact engine name.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.spec.name
-    }
-
-    /// Readable label built from the engine name.
-    #[must_use]
-    pub fn label(&self) -> String {
-        readable_label(&self.spec.name)
-    }
-
-    /// The value the user sees now.
-    #[must_use]
-    pub fn value(&self) -> &str {
-        &self.current
-    }
-
-    /// The engine's default for this field. The input shows it only while the field is empty.
-    #[must_use]
-    pub fn default_text(&self) -> Option<&str> {
-        self.spec.default.as_deref()
-    }
-
-    /// The engine's message for this field, if any.
-    #[must_use]
-    pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-
-    /// True when the current value differs from the script's value.
-    #[must_use]
-    pub fn is_modified(&self) -> bool {
-        self.current != self.spec.value
-    }
-
-    /// The control this field is drawn with.
-    #[must_use]
-    pub fn control(&self) -> Control {
-        if self.spec.read_only {
-            Control::ReadOnly
-        } else if self.spec.kind == FieldKind::Boolean {
-            Control::Switch
-        } else if !self.spec.allowed.is_empty() {
-            Control::Choice
-        } else {
-            Control::Text
-        }
-    }
-}
+pub use super::resource_form_field::{Control, FieldKind, FieldSpec, FormField};
 
 /// A group heading in the field list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,8 +82,9 @@ pub struct ResourceForm {
     query: String,
     /// Designed layout for this type, or None for the generic groups.
     layout: Option<&'static [SectionSpec]>,
-    /// Positions of the sections the user has collapsed.
-    collapsed: BTreeSet<usize>,
+    /// Titles of the sections the user has opened or closed against their start state. Titles,
+    /// not positions: the sections of a page can change with the values.
+    toggled: BTreeSet<String>,
 }
 
 impl ResourceForm {
@@ -237,7 +98,7 @@ impl ResourceForm {
             fields: Vec::new(),
             query: String::new(),
             layout: None,
-            collapsed: BTreeSet::new(),
+            toggled: BTreeSet::new(),
         }
     }
 
@@ -249,14 +110,34 @@ impl ResourceForm {
         specs: Vec<FieldSpec>,
     ) -> Self {
         let type_name = type_name.into();
-        Self {
+        let mut form = Self {
             resource: resource.into(),
             layout: layout_for(&type_name),
             type_name,
             loading: false,
             fields: specs.into_iter().map(FormField::new).collect(),
             query: String::new(),
-            collapsed: BTreeSet::new(),
+            toggled: BTreeSet::new(),
+        };
+        form.relabel();
+        form
+    }
+
+    /// Gives each field the designed page's label. Some labels follow another field's value,
+    /// such as a burn's element names and its axes, so this runs again after each change.
+    fn relabel(&mut self) {
+        let axes = self.index_of("Axes").map(|index| {
+            let field = &self.fields[index];
+            match field.value() {
+                "" => field.default_text().unwrap_or_default(),
+                value => value,
+            }
+            .to_owned()
+        });
+        for field in &mut self.fields {
+            if let Some(label) = designed_label(&self.type_name, field.name(), axes.as_deref()) {
+                field.label = label.to_owned();
+            }
         }
     }
 
@@ -289,13 +170,37 @@ impl ResourceForm {
     /// section, so it expands them all.
     #[must_use]
     pub fn section_expanded(&self, section: usize) -> bool {
-        !self.query.is_empty() || !self.collapsed.contains(&section)
+        !self.query.is_empty()
+            || self
+                .section_title(section)
+                .is_none_or(|title| starts_closed(&title) == self.toggled.contains(&title))
     }
 
     /// Collapses an expanded section or expands a collapsed one.
     pub fn toggle_section(&mut self, section: usize) {
-        if !self.collapsed.remove(&section) {
-            self.collapsed.insert(section);
+        let Some(title) = self.section_title(section) else {
+            return;
+        };
+        if !self.toggled.remove(&title) {
+            self.toggled.insert(title);
+        }
+    }
+
+    /// Makes the field with this name visible: opens its section, and drops a search that
+    /// hides it.
+    pub fn reveal(&mut self, name: &str) {
+        let Some(index) = self.index_of(name) else {
+            return;
+        };
+        if !self.matches(index) {
+            self.query.clear();
+        }
+        let holder = self
+            .sections()
+            .iter()
+            .position(|section| section.members.contains(&index));
+        if let Some(section) = holder.filter(|&section| !self.section_expanded(section)) {
+            self.toggle_section(section);
         }
     }
 
@@ -327,7 +232,7 @@ impl ResourceForm {
     /// Index of the field with this exact engine name.
     #[must_use]
     pub fn index_of(&self, name: &str) -> Option<usize> {
-        self.fields.iter().position(|f| f.spec.name == name)
+        self.fields.iter().position(|f| f.name() == name)
     }
 
     /// Sets the text of a field. Returns false for an unknown index, a read-only field or an
@@ -336,11 +241,12 @@ impl ResourceForm {
         let Some(field) = self.fields.get_mut(index) else {
             return false;
         };
-        if field.spec.read_only || field.current == text {
+        if field.spec().read_only || field.current == text {
             return false;
         }
         field.current = text.to_owned();
         field.error = None;
+        self.relabel();
         true
     }
 
@@ -379,17 +285,21 @@ impl ResourceForm {
             .iter()
             .filter(|f| f.is_modified())
             .map(|f| FieldChange {
-                name: f.spec.name.clone(),
+                name: f.name().to_owned(),
                 value: f.current.clone(),
             })
             .collect()
     }
 
-    /// Restores every value to the script's value.
+    /// Restores every value to the script's value. A message about a typed value goes with it.
     pub fn revert(&mut self) {
         for field in &mut self.fields {
+            if field.is_modified() {
+                field.error = None;
+            }
             field.current.clone_from(&field.spec.value);
         }
+        self.relabel();
     }
 
     /// Loading first, then invalid (any engine message), then modified, then clean.
@@ -420,9 +330,9 @@ impl ResourceForm {
     #[must_use]
     pub fn group_of(&self, index: usize) -> Option<FieldGroup> {
         let field = self.fields.get(index)?;
-        Some(if field.spec.read_only {
+        Some(if field.spec().read_only {
             FieldGroup::ReadOnly
-        } else if field.spec.kind.is_link() {
+        } else if field.spec().kind.is_link() {
             FieldGroup::Links
         } else {
             FieldGroup::Values
@@ -440,7 +350,7 @@ impl ResourceForm {
             return true;
         }
         let query = self.query.to_lowercase();
-        field.spec.name.to_lowercase().contains(&query)
+        field.name().to_lowercase().contains(&query)
             || field.label().to_lowercase().contains(&query)
     }
 
@@ -480,9 +390,15 @@ impl ResourceForm {
                 continue;
             }
             rows.push(FormRow::Section(section));
-            if self.section_expanded(section) {
-                rows.extend(members.into_iter().map(FormRow::Field));
-            }
+            // A section that starts closed still lists what the user changed or must fix.
+            let expanded = self.section_expanded(section);
+            let kept = |index: &usize| {
+                let field = &self.fields[*index];
+                expanded
+                    || (starts_closed(&planned.title)
+                        && (field.is_modified() || field.error().is_some()))
+            };
+            rows.extend(members.into_iter().filter(kept).map(FormRow::Field));
         }
         rows
     }

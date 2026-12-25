@@ -23,9 +23,11 @@ use crate::{
         resource_form_model::{FormField, ResourceForm},
         safe_text::escape_str,
     },
+    icons::Glyph,
+    kit::icon_button,
     tokens::{
-        CONTROL_HEIGHT, SPACE_2, SPACE_4, TYPE_BODY_SIZE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
-        TYPE_TITLE_SIZE,
+        CONTROL_HEIGHT, SPACE_1, SPACE_2, SPACE_3, SPACE_4, TYPE_BODY_SIZE, TYPE_DENSE_SIZE,
+        TYPE_LABEL_SIZE,
     },
 };
 
@@ -40,6 +42,8 @@ pub enum CommandPanelEvent {
     },
     /// The user asked for the summary of this command.
     ShowSummary,
+    /// The user closed the panel. The command stays selected, and its values stay as they are.
+    Close,
 }
 
 struct FieldInput {
@@ -252,31 +256,43 @@ impl CommandPanel {
         } else {
             "No changes"
         };
-        h_flex()
+        // The title and the close button keep the first line, so close stays at the top right
+        // in a narrow sidebar. The state and the summary button follow below.
+        v_flex()
             .w_full()
             .min_w_0()
             .flex_shrink_0()
-            .items_center()
-            .justify_between()
-            .gap(px(SPACE_2))
-            .px(px(SPACE_4))
-            .py(px(SPACE_2))
-            .bg(theme.muted)
+            .px(px(SPACE_3))
+            .py(px(SPACE_1))
             .border_b_1()
             .border_color(theme.border)
             .child(
-                div()
+                h_flex()
+                    .w_full()
                     .min_w_0()
-                    .truncate()
-                    .text_size(px(TYPE_TITLE_SIZE))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(theme.foreground)
-                    .child(escape_str(&title)),
+                    .items_center()
+                    .justify_between()
+                    .gap(px(SPACE_2))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.0))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_color(theme.foreground)
+                            .child(escape_str(&title)),
+                    )
+                    .child(
+                        icon_button("command-close", Glyph::Close, 12.0, "Close command panel")
+                            .ghost()
+                            .flex_shrink_0()
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(CommandPanelEvent::Close))),
+                    ),
             )
             .child(self.render_header_actions(theme, status, cx))
     }
 
-    /// The state text and the Help button at the right end of the header.
+    /// The state text and the summary button under the title.
     fn render_header_actions(
         &self,
         theme: &Theme,
@@ -289,8 +305,10 @@ impl CommandPanel {
             theme.muted_foreground
         };
         h_flex()
-            .flex_shrink_0()
+            .w_full()
+            .min_w_0()
             .items_center()
+            .justify_between()
             .gap(px(SPACE_2))
             .child(
                 div()
@@ -344,6 +362,7 @@ impl CommandPanel {
                 FieldRowProps {
                     label: field.label(),
                     name: field.name().to_owned(),
+                    script_name: field.name().to_owned(),
                     unit: None,
                     edited: field.is_modified(),
                     read_only: false,

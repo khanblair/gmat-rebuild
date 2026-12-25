@@ -9,8 +9,8 @@ use std::{
 
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable as _, InteractiveElement, IntoElement, ParentElement, Pixels, Render, Size,
-    StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _, Window,
+    Focusable as _, InteractiveElement, IntoElement, ParentElement, Pixels, Render, ScrollStrategy,
+    Size, StatefulInteractiveElement as _, Styled, Subscription, TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Theme, VirtualListScrollHandle,
         input::{Input, InputEvent, InputState},
@@ -24,14 +24,19 @@ use crate::{
         field_row::{FieldRowProps, field_row, group_header},
         resource_form_model::{Control, FieldChange, FormRow, ResourceForm},
     },
-    tokens::{CONTROL_HEIGHT, SPACE_1, SPACE_2, TYPE_DENSE_SIZE},
+    tokens::{CONTROL_HEIGHT, SPACE_2, TYPE_DENSE_SIZE},
 };
 
 mod chrome;
 mod controls;
 mod load_state;
+mod number_check;
 mod sections;
 mod truncation;
+
+/// Widest the page's content gets, and the space left and right of it.
+const FORM_WIDTH: f32 = 720.0;
+const FORM_PAD: f32 = 24.0;
 
 /// Slot used in the option focus map for a read-only value. Choice buttons use their option index.
 const READ_ONLY_SLOT: usize = usize::MAX;
@@ -70,10 +75,18 @@ pub struct ResourcePanel {
     built_fields: HashSet<usize>,
     cut_values: HashSet<String>,
     fields_truncated: bool,
+    /// The script line that creates the resource.
+    created_line: Option<usize>,
+    /// A remark about the last write, shown under the header.
+    note: Option<String>,
     /// The engine's message when the last read failed. The page shows it and no fields.
     load_error: Option<String>,
     /// Messages of field writes that failed before a read failed. Shown under the read error.
     load_notes: Vec<String>,
+    /// Set when a search was dropped to show an error, so the search box must be emptied.
+    clear_search: bool,
+    /// The caller is writing the typed values. Nothing may change them until it says so.
+    busy: bool,
 }
 
 impl EventEmitter<ResourcePanelEvent> for ResourcePanel {}
@@ -97,8 +110,12 @@ impl ResourcePanel {
             built_fields: HashSet::new(),
             cut_values: HashSet::new(),
             fields_truncated: false,
+            created_line: None,
+            note: None,
             load_error: None,
             load_notes: Vec::new(),
+            clear_search: false,
+            busy: false,
         }
     }
 
@@ -110,16 +127,47 @@ impl ResourcePanel {
 
     /// Replaces the page with a new state, such as the loaded fields or a reloaded resource.
     pub fn set_form(&mut self, form: ResourceForm, window: &mut Window, cx: &mut Context<Self>) {
+        // Another resource starts at its first row. A reload of the same one stays put.
+        if form.resource() != self.form.resource() {
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        }
         self.form = form;
         self.built_fields.clear();
         self.inputs.clear();
         self.option_focus.clear();
         self.cut_values.clear();
         self.fields_truncated = false;
+        self.created_line = None;
+        self.note = None;
         self.load_error = None;
         self.load_notes.clear();
         self.search
             .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+
+    /// Locks the fields, Revert and Apply while the caller writes the typed values. A new form
+    /// keeps the lock, so only this call lifts it.
+    pub fn set_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
+        self.busy = busy;
+        cx.notify();
+    }
+
+    /// True while the fields are locked for a write.
+    #[must_use]
+    pub const fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    /// Sets the script line that creates the resource, shown under its name.
+    pub fn set_created_line(&mut self, line: Option<usize>, cx: &mut Context<Self>) {
+        self.created_line = line;
+        cx.notify();
+    }
+
+    /// Sets the remark about the last write, or clears it.
+    pub fn set_note(&mut self, note: Option<String>, cx: &mut Context<Self>) {
+        self.note = note;
         cx.notify();
     }
 
@@ -130,17 +178,44 @@ impl ResourcePanel {
         for (name, message) in errors {
             self.form.set_error(name, Some(message.clone()));
         }
+        if let Some((name, _)) = errors.first() {
+            self.scroll_to_field(name);
+        }
         cx.notify();
     }
 
-    /// Sets a field's value as if the user had typed it. An unknown index is ignored.
+    /// Brings a field's row into view, with the message under it.
+    fn scroll_to_field(&mut self, name: &str) {
+        let searched = !self.form.query().is_empty();
+        self.form.reveal(name);
+        self.clear_search = searched && self.form.query().is_empty();
+        let index = self.form.index_of(name);
+        let row = self
+            .form
+            .rows()
+            .into_iter()
+            .position(|row| index.is_some_and(|index| row == FormRow::Field(index)));
+        if let Some(row) = row {
+            // Any strategy but Center moves the list just far enough to show the whole row.
+            self.scroll.scroll_to_item(row, ScrollStrategy::Top);
+        }
+    }
+
+    /// Sets a field's value as if the user had typed it. An unknown index is ignored, and so is
+    /// every value while the fields are locked.
     pub fn set_field_text(&mut self, index: usize, text: &str, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         self.form.set_value(index, text);
         cx.notify();
     }
 
     /// Restores every field to the script's value and refreshes the text inputs.
     pub fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         self.form.revert();
         for (index, input) in &self.inputs {
             let text = self
@@ -155,9 +230,15 @@ impl ResourcePanel {
         cx.notify();
     }
 
-    /// Sends the changed fields to the caller. Does nothing while loading or when nothing changed.
+    /// Sends the changed fields to the caller. Does nothing while loading, while locked or when
+    /// nothing changed.
     pub fn apply(&mut self, cx: &mut Context<Self>) {
-        if self.form.is_loading() || self.form.modified_count() == 0 {
+        if self.busy || self.form.is_loading() || self.form.modified_count() == 0 {
+            return;
+        }
+        let refused = number_check::not_numbers(&self.form);
+        if !refused.is_empty() {
+            self.set_errors(&refused, cx);
             return;
         }
         cx.emit(ResourcePanelEvent::Apply {
@@ -279,7 +360,6 @@ impl ResourcePanel {
         };
         let control = match field.control() {
             Control::ReadOnly => self.read_only_control(index, &field, theme, cx),
-            Control::Switch => self.switch_control(index, &field, cx),
             Control::Choice => self.choice_control(index, &field, cx),
             Control::Text => self.text_control(index, &field, window, cx),
         };
@@ -288,6 +368,7 @@ impl ResourcePanel {
             FieldRowProps {
                 label: field.label(),
                 name: field.name().to_owned(),
+                script_name: format!("{}.{}", self.form.resource(), field.name()),
                 unit: spec.unit.clone(),
                 edited: field.is_modified(),
                 read_only: spec.read_only,
@@ -304,7 +385,7 @@ impl ResourcePanel {
             .into_any_element()
     }
 
-    fn render_search(&self) -> impl IntoElement + use<> {
+    fn render_search(&self) -> Input {
         Input::new(&self.search)
             .aria_label("Search fields by name")
             .w_full()
@@ -345,14 +426,15 @@ impl ResourcePanel {
             let text = "This type has no fields the engine can show.".to_owned();
             return self.render_message(text, theme).into_any_element();
         }
-        let search = self.render_search();
+        let search = self.render_search().bg(theme.background);
         let list = self.render_list(theme, cx);
         v_flex()
             .size_full()
             .min_h_0()
             .min_w_0()
-            .gap(px(SPACE_1))
-            .p(px(SPACE_2))
+            .gap(px(SPACE_2))
+            .px(px(FORM_PAD))
+            .pb(px(SPACE_2))
             .child(search)
             .children(self.fields_truncated.then(|| self.fields_limit_note(theme)))
             .child(list)
@@ -361,10 +443,13 @@ impl ResourcePanel {
 }
 
 impl Render for ResourcePanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.clear_search) {
+            self.search
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
         let theme = cx.theme().clone();
         let header = self.render_header(&theme, cx);
-        let footer = self.render_footer(&theme, cx);
         let body = self.render_body(&theme, cx);
 
         v_flex()
@@ -376,8 +461,15 @@ impl Render for ResourcePanel {
             .min_h_0()
             .overflow_hidden()
             .bg(theme.background)
-            .child(header)
-            .child(div().flex_1().min_h_0().min_w_0().w_full().child(body))
-            .children(footer)
+            .child(
+                v_flex()
+                    .size_full()
+                    .max_w(px(FORM_WIDTH))
+                    .min_w_0()
+                    .min_h_0()
+                    .child(header)
+                    .children(self.render_note(&theme))
+                    .child(div().flex_1().min_h_0().min_w_0().w_full().child(body)),
+            )
     }
 }

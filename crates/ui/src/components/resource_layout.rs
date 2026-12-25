@@ -5,6 +5,12 @@
 //! field names are the exact `PARAMETER_TEXT` or `PARAMETER_LABEL` names in the GMAT source
 //! (see the comment on each constant). A type with no layout here keeps the generic groups.
 
+use super::resource_elements::ELEMENTS_MARK;
+
+/// Title of the section that holds the element fields of the other state types. It starts
+/// closed.
+pub const OTHER_ELEMENTS_TITLE: &str = "Other element sets";
+
 /// Title of the section that holds every field no layout section names.
 pub const OTHER_TITLE: &str = "Other";
 
@@ -20,6 +26,7 @@ pub struct SectionSpec {
 pub fn layout_for(type_name: &str) -> Option<&'static [SectionSpec]> {
     match type_name {
         "Spacecraft" => Some(SPACECRAFT),
+        "ChemicalTank" => Some(CHEMICAL_TANK),
         "ForceModel" => Some(FORCE_MODEL),
         "Propagator" => Some(PROPAGATOR),
         "ImpulsiveBurn" => Some(IMPULSIVE_BURN),
@@ -27,35 +34,37 @@ pub fn layout_for(type_name: &str) -> Option<&'static [SectionSpec]> {
         "DifferentialCorrector" => Some(DIFFERENTIAL_CORRECTOR),
         "ReportFile" => Some(REPORT_FILE),
         "OrbitView" => Some(ORBIT_VIEW),
+        "XYPlot" => Some(XY_PLOT),
         "FileInterface" => Some(FILE_INTERFACE),
         _ => None,
     }
 }
 
-// Names from base/spacecraft/Spacecraft.cpp (PARAMETER_LABEL), and the Orbit, Attitude,
-// Ballistic/Mass, Tanks, Power System and Actuators tabs of gui/spacecraft/SpacecraftPanel.cpp.
+// Names from base/spacecraft/Spacecraft.cpp (PARAMETER_LABEL). The first three sections are the
+// designed page; the rest follow it.
 const SPACECRAFT: &[SectionSpec] = &[
     SectionSpec {
-        title: "Orbit",
+        title: "Epoch",
+        fields: &["DateFormat", "Epoch"],
+    },
+    SectionSpec {
+        title: "Orbit state",
+        fields: &["CoordinateSystem", "DisplayStateType", ELEMENTS_MARK],
+    },
+    SectionSpec {
+        title: "Mass",
+        fields: &["DryMass", "Tanks"],
+    },
+    SectionSpec {
+        title: "Ballistic",
         fields: &[
-            "DateFormat",
-            "Epoch",
-            "CoordinateSystem",
-            "StateType",
-            "DisplayStateType",
-            "AnomalyType",
-            "Element1",
-            "Element1Units",
-            "Element2",
-            "Element2Units",
-            "Element3",
-            "Element3Units",
-            "Element4",
-            "Element4Units",
-            "Element5",
-            "Element5Units",
-            "Element6",
-            "Element6Units",
+            "Cd",
+            "CdSigma",
+            "Cr",
+            "CrSigma",
+            "DragArea",
+            "SRPArea",
+            "TotalMass",
         ],
     },
     SectionSpec {
@@ -63,67 +72,49 @@ const SPACECRAFT: &[SectionSpec] = &[
         fields: &["Attitude"],
     },
     SectionSpec {
-        title: "Ballistic and mass",
-        fields: &[
-            "DryMass",
-            "TotalMass",
-            "Cd",
-            "CdSigma",
-            "Cr",
-            "CrSigma",
-            "DragArea",
-            "SRPArea",
-        ],
-    },
-    SectionSpec {
-        title: "Tanks",
-        fields: &["Tanks"],
-    },
-    SectionSpec {
-        title: "Power system",
-        fields: &["PowerSystem"],
-    },
-    SectionSpec {
-        title: "Actuators",
-        fields: &["Thrusters"],
+        title: "Hardware",
+        fields: &["PowerSystem", "Thrusters"],
     },
 ];
 
-// Names from base/forcemodel/ODEModel.cpp (PARAMETER_TEXT), grouped as gui/ForceModel tabs.
+// Names from base/hardware/ChemicalTank.cpp and FuelTank.cpp (PARAMETER_TEXT).
+const CHEMICAL_TANK: &[SectionSpec] = &[
+    SectionSpec {
+        title: "Fuel",
+        fields: &["FuelMass", "FuelDensity", "Volume"],
+    },
+    SectionSpec {
+        title: "Pressure",
+        fields: &["Pressure", "Temperature", "PressureModel"],
+    },
+];
+
+// Names from base/forcemodel/ODEModel.cpp (PARAMETER_TEXT).
 const FORCE_MODEL: &[SectionSpec] = &[
     SectionSpec {
-        title: "Bodies",
-        fields: &[
-            "CentralBody",
-            "PrimaryBodies",
-            "PointMasses",
-            "PolyhedralBodies",
-        ],
-    },
-    SectionSpec {
         title: "Forces",
-        fields: &["Drag", "SRP", "RelativisticCorrection"],
+        fields: &["CentralBody", "PointMasses", "SRP", "ErrorControl"],
     },
     SectionSpec {
-        title: "Error control",
-        fields: &["ErrorControl"],
+        title: "More forces",
+        fields: &[
+            "PrimaryBodies",
+            "PolyhedralBodies",
+            "Drag",
+            "RelativisticCorrection",
+        ],
     },
 ];
 
 // Names from base/propagator/PropSetup.cpp (PARAMETER_TEXT) and Integrator.cpp.
 const PROPAGATOR: &[SectionSpec] = &[
     SectionSpec {
-        title: "Force model",
-        fields: &["FM"],
-    },
-    SectionSpec {
         title: "Integrator",
         fields: &[
+            "FM",
             "Type",
             "InitialStepSize",
             "Accuracy",
-            "ErrorThreshold",
-            "SmallestInterval",
             "MinStep",
             "MaxStep",
             "MaxStepAttempts",
@@ -131,7 +122,13 @@ const PROPAGATOR: &[SectionSpec] = &[
     },
     SectionSpec {
         title: "Error control",
-        fields: &["LowerError", "TargetError", "StopIfAccuracyIsViolated"],
+        fields: &[
+            "ErrorThreshold",
+            "SmallestInterval",
+            "LowerError",
+            "TargetError",
+            "StopIfAccuracyIsViolated",
+        ],
     },
 ];
 
@@ -142,18 +139,16 @@ const IMPULSIVE_BURN: &[SectionSpec] = &[
         fields: &["CoordinateSystem", "Origin", "Axes"],
     },
     SectionSpec {
-        title: "Delta-V",
+        title: "Delta-v",
         fields: &["Element1", "Element2", "Element3"],
     },
     SectionSpec {
         title: "Mass",
-        fields: &[
-            "DecrementMass",
-            "Tank",
-            "Isp",
-            "GravitationalAccel",
-            "DeltaTankMass",
-        ],
+        fields: &["DecrementMass", "Isp"],
+    },
+    SectionSpec {
+        title: "Tank",
+        fields: &["Tank", "GravitationalAccel", "DeltaTankMass"],
     },
     SectionSpec {
         title: "Spacecraft",
@@ -185,16 +180,16 @@ const FINITE_BURN: &[SectionSpec] = &[
 // Names from base/solver/DifferentialCorrector.cpp and base/solver/Solver.cpp (PARAMETER_TEXT).
 const DIFFERENTIAL_CORRECTOR: &[SectionSpec] = &[
     SectionSpec {
-        title: "Goals",
-        fields: &["Goals"],
-    },
-    SectionSpec {
         title: "Solver",
-        fields: &["Algorithm", "DerivativeMethod", "MaximumIterations"],
+        fields: &["Algorithm", "MaximumIterations", "DerivativeMethod"],
     },
     SectionSpec {
         title: "Reporting",
-        fields: &["ShowProgress", "ReportStyle", "ReportFile"],
+        fields: &["ShowProgress", "ReportStyle"],
+    },
+    SectionSpec {
+        title: "Report file and goals",
+        fields: &["ReportFile", "Goals"],
     },
 ];
 
@@ -202,25 +197,29 @@ const DIFFERENTIAL_CORRECTOR: &[SectionSpec] = &[
 const REPORT_FILE: &[SectionSpec] = &[
     SectionSpec {
         title: "File",
-        fields: &["Filename", "FullPathFileName", "AppendToExistingFile"],
-    },
-    SectionSpec {
-        title: "Data",
-        fields: &["Add", "WriteReport"],
+        fields: &["Filename", "Add", "WriteHeaders", "Precision"],
     },
     SectionSpec {
         title: "Format",
         fields: &[
-            "Precision",
             "ColumnWidth",
             "Delimiter",
-            "WriteHeaders",
             "LeftJustify",
             "ZeroFill",
             "FixedWidth",
         ],
     },
+    SectionSpec {
+        title: "Output",
+        fields: &["FullPathFileName", "AppendToExistingFile", "WriteReport"],
+    },
 ];
+
+// Names from base/subscriber/XyPlot.cpp (PARAMETER_TEXT).
+const XY_PLOT: &[SectionSpec] = &[SectionSpec {
+    title: "Axes",
+    fields: &["XVariable", "YVariables", "ShowGrid"],
+}];
 
 // Names from plugins/DataInterfacePlugin/src/base/datainterface/FileInterface.cpp and
 // DataInterface.cpp (PARAMETER_LABEL).
@@ -242,6 +241,10 @@ const FILE_INTERFACE: &[SectionSpec] = &[
 // Names from base/subscriber/OrbitView.cpp (PARAMETER_TEXT).
 const ORBIT_VIEW: &[SectionSpec] = &[
     SectionSpec {
+        title: "View",
+        fields: &["Add", "CoordinateSystem", "ViewScaleFactor", "ShowPlot"],
+    },
+    SectionSpec {
         title: "View point",
         fields: &[
             "ViewPointRef",
@@ -255,16 +258,16 @@ const ORBIT_VIEW: &[SectionSpec] = &[
     },
     SectionSpec {
         title: "View direction",
-        fields: &["ViewDirection", "ViewDirectionType", "ViewDirectionVector"],
-    },
-    SectionSpec {
-        title: "View",
         fields: &[
-            "ViewScaleFactor",
+            "ViewDirection",
+            "ViewDirectionType",
+            "ViewDirectionVector",
             "ViewUpCoordinateSystem",
             "ViewUpAxis",
-            "CelestialPlane",
-            "ShowLabels",
         ],
+    },
+    SectionSpec {
+        title: "Drawing",
+        fields: &["CelestialPlane", "ShowLabels"],
     },
 ];

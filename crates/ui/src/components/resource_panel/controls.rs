@@ -1,34 +1,31 @@
-//! Field controls for the resource panel: text input, switch, choice buttons and read-only value.
+//! Field controls for the resource panel: text input, choice list and read-only value.
 //! Each control is keyboard reachable. Rows are built only when the virtual list shows them.
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement, IntoElement,
+    AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement, IntoElement,
     ParentElement, StatefulInteractiveElement as _, Styled, TestSupportExt as _, WeakEntity,
     Window,
-    assets::IconName as LucideIcon,
     component::{
-        ActiveTheme as _, Sizable as _, Theme,
+        ActiveTheme as _, Disableable as _, Sizable as _, Size, Theme,
         button::Button,
         h_flex,
         input::{Input, InputEvent, InputState},
         menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
-        switch::Switch,
     },
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 
 use super::{FieldInput, READ_ONLY_SLOT, ResourcePanel};
 use crate::{
-    components::resource_form_model::FormField,
+    components::resource_form_model::{FieldKind, FieldSpec, FormField},
     components::safe_text::escape_str,
+    icons::Glyph,
     tokens::{CONTROL_HEIGHT, RADIUS_CONTROL, SPACE_1, SPACE_2, TYPE_DENSE_SIZE},
 };
 
-/// A choice field with more than this many allowed values is one pop-up button, not one button
-/// per value.
-const MAX_CHOICE_BUTTONS: usize = 3;
-
-/// Option slot of the pop-up button's focus handle. Button fields use their option index instead.
+/// Option slot of the choice button's focus handle.
 const POPUP_SLOT: usize = 0;
 
 impl ResourcePanel {
@@ -41,38 +38,24 @@ impl ResourcePanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let state = self.input_for(index, field, window, cx);
-        Input::new(&state)
+        let theme = cx.theme();
+        let input = Input::new(&state)
+            .disabled(self.busy)
             .aria_label(format!("{} ({})", field.label(), field.name()))
             .w_full()
             .min_w_0()
             .h(px(CONTROL_HEIGHT))
-            .text_size(px(TYPE_DENSE_SIZE))
-            .into_any_element()
+            .bg(theme.background)
+            .font_family(theme.mono_font_family.clone())
+            .text_size(px(TYPE_DENSE_SIZE));
+        match field.error() {
+            Some(_) => input.border_color(theme.danger).into_any_element(),
+            None => input.into_any_element(),
+        }
     }
 
-    /// Switch for a Boolean field. The engine's words are "true" and "false".
-    pub(super) fn switch_control(
-        &mut self,
-        index: usize,
-        field: &FormField,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let on = field.value() == "true";
-        let weak = cx.entity().downgrade();
-        let id = ElementId::Name(format!("resource-field-switch-{index}").into());
-        Switch::new(id)
-            .checked(on)
-            .label(field.label())
-            .tab_stop(true)
-            .on_click(move |checked: &bool, _: &mut Window, cx: &mut App| {
-                let text = if *checked { "true" } else { "false" };
-                let _ = weak.update(cx, |this, cx| this.set_field_text(index, text, cx));
-            })
-            .into_any_element()
-    }
-
-    /// Three or fewer allowed values are one button each. More than three give one pop-up button
-    /// that lists them. A value outside the list keeps its note.
+    /// One button that shows the current value and opens the list of allowed values, with the
+    /// current one checked. A value outside the list keeps its note.
     pub(super) fn choice_control(
         &mut self,
         index: usize,
@@ -80,70 +63,14 @@ impl ResourcePanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let current = field.value().to_owned();
-        let row = if field.spec().allowed.len() > MAX_CHOICE_BUTTONS {
-            self.choice_popup(index, field, cx)
-        } else {
-            self.choice_buttons(index, field, cx)
-        };
-        if current.is_empty() || field.spec().allowed.contains(&current) {
+        let row = self.choice_popup(index, field, cx);
+        if current.is_empty() || listed(field.spec(), &current) {
             return row;
         }
         let theme = cx.theme().clone();
         with_off_list_note(row, &current, &theme)
     }
 
-    /// One button per allowed value. The selected value has a check icon and is marked in words
-    /// for screen readers.
-    fn choice_buttons(
-        &mut self,
-        index: usize,
-        field: &FormField,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let current = field.value().to_owned();
-        let weak = cx.entity().downgrade();
-        let mut buttons = Vec::new();
-        for (option, value) in field.spec().allowed.iter().enumerate() {
-            let selected = *value == current;
-            let focus = self
-                .option_focus
-                .entry((index, option))
-                .or_insert_with(|| cx.focus_handle().tab_stop(true))
-                .clone();
-            let chosen = value.clone();
-            let weak = weak.clone();
-            let label = if selected {
-                format!("{value}, selected")
-            } else {
-                value.clone()
-            };
-            let id = ElementId::Name(format!("resource-field-{index}-option-{option}").into());
-            let button = Button::new(id)
-                .small()
-                .label(value.clone())
-                .accessibility_label(label)
-                .track_focus(&focus)
-                .tab_stop(true)
-                .on_click(move |_, _, cx: &mut App| {
-                    let _ = weak.update(cx, |this, cx| this.set_field_text(index, &chosen, cx));
-                });
-            buttons.push(if selected {
-                button.outline().icon(LucideIcon::CircleCheck)
-            } else {
-                button.outline()
-            });
-        }
-        h_flex()
-            .w_full()
-            .min_w_0()
-            .flex_wrap()
-            .gap(px(SPACE_2))
-            .children(buttons)
-            .into_any_element()
-    }
-
-    /// One pop-up button that shows the current value. Its menu lists every allowed value, and the
-    /// current one is checked. The button's focus handle uses option slot 0.
     fn choice_popup(
         &mut self,
         index: usize,
@@ -151,22 +78,53 @@ impl ResourcePanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let current = field.value().to_owned();
-        let shown = choice_label(&current);
+        // A field the script does not set runs with the engine's default, so it shows that,
+        // in the muted colour of a placeholder.
+        let unset = current.is_empty();
+        let shown = choice_label(match field.default_text() {
+            Some(default) if unset => default,
+            _ => &current,
+        });
         let focus = self
             .option_focus
             .entry((index, POPUP_SLOT))
             .or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone();
         let weak = cx.entity().downgrade();
-        let allowed = field.spec().allowed.clone();
+        let mut allowed = field.spec().allowed.clone();
+        // The current value stays in the list, also when the engine does not list it.
+        if !unset && !listed(field.spec(), &current) {
+            allowed.push(current.clone());
+        }
         let id = ElementId::Name(format!("resource-field-{index}-choice").into());
+        let face = h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .justify_between()
+            .gap(px(SPACE_2))
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(px(TYPE_DENSE_SIZE))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .when(unset, |text| text.text_color(cx.theme().muted_foreground))
+                    .child(shown.clone()),
+            )
+            .child(Glyph::ChevronDown.icon(12.0));
         Button::new(id)
-            .small()
+            .with_size(Size::Large)
             .outline()
-            .label(shown.clone())
+            .w_full()
+            .h(px(CONTROL_HEIGHT))
+            .px(px(8.0))
+            .bg(cx.theme().background)
             .accessibility_label(format!("{} ({}): {shown}", field.label(), field.name()))
             .track_focus(&focus)
             .tab_stop(true)
+            .disabled(self.busy)
+            .child(div().w_full().min_w_0().child(face))
             .dropdown_menu(move |menu, _, _| choice_menu(menu, &weak, index, &allowed, &current))
             .into_any_element()
     }
@@ -204,14 +162,17 @@ impl ResourcePanel {
             .focus_visible(|style| style.border_2().border_color(theme.ring))
             .w_full()
             .min_w_0()
+            .h(px(CONTROL_HEIGHT))
+            .flex()
+            .items_center()
             .px(px(SPACE_2))
-            .py(px(SPACE_1))
             .rounded(px(RADIUS_CONTROL))
             .border_1()
             .border_color(theme.border)
+            .font_family(theme.mono_font_family.clone())
             .text_size(px(TYPE_DENSE_SIZE))
-            .text_color(theme.foreground)
-            .child(shown);
+            .text_color(theme.muted_foreground)
+            .child(div().min_w_0().truncate().child(shown));
         if cut {
             gpui_kit::component::v_flex()
                 .w_full()
@@ -272,6 +233,13 @@ impl ResourcePanel {
     }
 }
 
+/// True when the value is one of the choices. A Boolean's words ignore case, as GMAT does.
+fn listed(spec: &FieldSpec, current: &str) -> bool {
+    spec.allowed.iter().any(|value| {
+        value == current || (spec.kind == FieldKind::Boolean && value.eq_ignore_ascii_case(current))
+    })
+}
+
 /// The text of a choice pop-up button: the value with control and direction characters shown,
 /// since a value from a script can hold them.
 fn choice_label(current: &str) -> String {
@@ -296,7 +264,7 @@ fn choice_menu(
         let chosen = value.clone();
         menu.item(
             PopupMenuItem::new(value.clone())
-                .checked(value == current)
+                .checked(value.eq_ignore_ascii_case(current))
                 .on_click(move |_, _, cx| {
                     let _ = weak.update(cx, |this, cx| this.set_field_text(index, &chosen, cx));
                 }),
