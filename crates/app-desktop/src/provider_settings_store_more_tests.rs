@@ -24,17 +24,25 @@ pub(crate) const FAKE_KEY: &str = "fake-provider-key-for-more-tests-0001";
 /// One OpenAI-style streamed reply with a single text chunk, then the end marker.
 pub(crate) const STREAM_OK: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"gpt-test-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"OK\"},\"finish_reason\":null}]}\n\ndata: [DONE]\n\n";
 
-/// Answers the first connection with `reply` and sends the request text it read.
+/// Answers the first request that is not a model list with `reply` and sends the request
+/// text it read. A save with a new key reads the list first; that gets an empty one.
 pub(crate) fn capture_listener(reply: &'static [u8]) -> (String, mpsc::Receiver<String>) {
+    const NO_MODELS: &[u8] =
+        b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"data\":[]}";
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind local listener");
     let addr = listener.local_addr().expect("local address");
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
-        if let Ok((mut stream, _)) = listener.accept() {
+        for mut stream in listener.incoming().flatten() {
             let mut buf = [0_u8; 8192];
             let n = stream.read(&mut buf).unwrap_or(0);
+            if buf[..n].starts_with(b"GET ") {
+                let _ = stream.write_all(NO_MODELS);
+                continue;
+            }
             let _ = tx.send(String::from_utf8_lossy(&buf[..n]).into_owned());
             let _ = stream.write_all(reply);
+            break;
         }
     });
     (format!("http://{addr}/v1"), rx)

@@ -9,12 +9,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use providers::{
-    KeyStore, KeychainKeyStore, ProviderKind as ApiKind, ProviderSettings as SavedProvider, Secret,
-    SettingsDocument, SettingsError, SettingsStore, test_connection, validate_base_url,
+    KeyStore, KeychainKeyStore, OPENROUTER_AUTO_MODEL, ProviderKind as ApiKind,
+    ProviderSettings as SavedProvider, Secret, SettingsDocument, SettingsError, SettingsStore,
+    test_connection, validate_base_url,
 };
 use ui::components::{ProviderEntry, ProviderKind, ProviderSettingsState, ProviderStatus};
 
-/// How long a connection test may take, key read included.
+#[path = "provider_settings_models.rs"]
+mod models;
+pub use models::{adopt_default_model, run_list_models, run_pick_model};
+
+/// How long a connection test or a model list may take, key read included.
 pub const TEST_TIME_LIMIT: Duration = Duration::from_secs(20);
 
 const MISSING_STORAGE: &str = "Provider settings storage is not set up.";
@@ -50,6 +55,8 @@ pub struct ProviderOutcome {
     pub has_key: Option<bool>,
     /// Model and base URL that a successful save wrote.
     pub saved: Option<(String, Option<String>)>,
+    /// Model the app wrote for a saved entry that had none, during a test.
+    pub adopted: Option<String>,
     /// Status to show when the job succeeds.
     pub ok_status: ProviderStatus,
     /// Failure text. Never contains a key.
@@ -115,6 +122,7 @@ fn failed(storage: &ProviderStorage, provider: ProviderKind, cause: String) -> P
         provider,
         has_key: key_present(storage.keys.as_ref(), provider.id_slug()).ok(),
         saved: None,
+        adopted: None,
         ok_status: ProviderStatus::Empty,
         result: Err(cause),
     }
@@ -126,6 +134,7 @@ pub fn unavailable(provider: ProviderKind) -> ProviderOutcome {
         provider,
         has_key: None,
         saved: None,
+        adopted: None,
         ok_status: ProviderStatus::Empty,
         result: Err(MISSING_STORAGE.to_owned()),
     }
@@ -211,6 +220,13 @@ pub fn run_save(storage: &ProviderStorage, request: SaveRequest) -> ProviderOutc
     {
         return failed(storage, provider, err.to_string());
     }
+    // With no model chosen, OpenRouter routes by itself. The others get one from their list
+    // after this save.
+    let model = if request.model.is_empty() && provider == ProviderKind::OpenRouter {
+        OPENROUTER_AUTO_MODEL.to_owned()
+    } else {
+        request.model
+    };
     // Saving the form keeps the thinking effort the user already chose.
     let thinking_effort = doc
         .providers
@@ -222,7 +238,7 @@ pub fn run_save(storage: &ProviderStorage, request: SaveRequest) -> ProviderOutc
         id: id.to_owned(),
         kind: api_kind(provider),
         base_url: request.base_url.clone(),
-        default_model: request.model.clone(),
+        default_model: model.clone(),
         thinking_effort,
     };
     match doc.providers.iter_mut().find(|item| item.id == id) {
@@ -242,7 +258,8 @@ pub fn run_save(storage: &ProviderStorage, request: SaveRequest) -> ProviderOutc
     ProviderOutcome {
         provider,
         has_key,
-        saved: Some((request.model, request.base_url)),
+        saved: Some((model, request.base_url)),
+        adopted: None,
         ok_status,
         result: Ok(()),
     }
@@ -255,6 +272,7 @@ pub fn run_remove(storage: &ProviderStorage, provider: ProviderKind) -> Provider
             provider,
             has_key: Some(false),
             saved: None,
+            adopted: None,
             ok_status: ProviderStatus::Empty,
             result: Ok(()),
         },
@@ -274,7 +292,7 @@ pub fn run_test(
         Ok(doc) => doc,
         Err(err) => return failed(storage, provider, not_loaded(&err)),
     };
-    let Some(saved) = doc
+    let Some(mut saved) = doc
         .providers
         .iter()
         .find(|item| item.id == provider.id_slug())
@@ -294,6 +312,10 @@ pub fn run_test(
             "The fields on screen differ from the saved settings. Save them, then test.".to_owned(),
         );
     }
+    let adopted = match models::model_for_test(storage, provider, &mut saved) {
+        Ok(adopted) => adopted,
+        Err(cause) => return failed(storage, provider, cause),
+    };
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -307,20 +329,23 @@ pub fn run_test(
             );
         }
     };
-    match runtime.block_on(test_connection(
+    let tested = runtime.block_on(test_connection(
         &saved,
         Arc::clone(&storage.keys),
         time_limit,
-    )) {
+    ));
+    let outcome = match tested {
         Ok(()) => ProviderOutcome {
             provider,
             has_key: key_present(storage.keys.as_ref(), provider.id_slug()).ok(),
             saved: None,
+            adopted: None,
             ok_status: ProviderStatus::Ready,
             result: Ok(()),
         },
         Err(err) => failed(storage, provider, err.cause),
-    }
+    };
+    ProviderOutcome { adopted, ..outcome }
 }
 
 /// Makes a saved provider the one the agent uses. Its key and fields are kept.

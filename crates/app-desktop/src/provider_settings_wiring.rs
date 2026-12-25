@@ -3,25 +3,32 @@
 //! The view emits save, remove and test events. Each one runs off the interface thread and
 //! its result is applied only if no newer action on the same provider has started since.
 //! File and key work goes through one worker thread in the order the user asked, so two
-//! quick saves reach the disk in that order. Tests run on their own thread, so a slow
-//! connection never holds up a save.
+//! quick saves reach the disk in that order. Tests and model lists run on their own threads,
+//! so a slow connection never holds up a save.
 
 use std::collections::HashMap;
 use std::sync::mpsc;
 
 use gpui_kit::{App, AppContext as _, Context, Entity, Subscription, Task, Window};
+use providers::ModelInfo;
 use tokio::sync::oneshot;
 use ui::components::{
-    ProviderEntry, ProviderKind, ProviderSettings, ProviderSettingsEvent, ProviderSettingsState,
-    ProviderStatus,
+    ModelListRequest, ProviderEntry, ProviderKind, ProviderSettings, ProviderSettingsEvent,
+    ProviderSettingsState, ProviderStatus,
 };
 
 use crate::provider_settings_store::{
     ProviderOutcome, ProviderStorage, SaveRequest, TEST_TIME_LIMIT, TestRequest, load_state,
-    run_remove, run_save, run_test, save_selected_provider, unavailable, unavailable_state,
+    run_remove, run_test, save_selected_provider, unavailable, unavailable_state,
 };
 
+#[path = "provider_settings_listing.rs"]
+mod listing;
+#[path = "provider_settings_saving.rs"]
+mod saving;
+
 type Job = Box<dyn FnOnce() + Send>;
+type Listed = Result<Vec<ModelInfo>, String>;
 
 /// Owns the worker thread and applies results to the settings view.
 pub struct ProviderSettingsWiring {
@@ -31,8 +38,11 @@ pub struct ProviderSettingsWiring {
     latest: HashMap<ProviderKind, u64>,
     next_seq: u64,
     tasks: HashMap<ProviderKind, Task<()>>,
+    /// The model list being read for a provider, with its number. A list whose number is no
+    /// longer here was read with another key or base URL and is dropped.
+    listing: HashMap<ProviderKind, (u64, Task<()>)>,
     reload_task: Option<Task<()>>,
-    _sub: Subscription,
+    _subs: [Subscription; 2],
 }
 
 impl ProviderSettingsWiring {
@@ -44,8 +54,12 @@ impl ProviderSettingsWiring {
     ) -> Entity<Self> {
         let view = view.clone();
         cx.new(|cx| {
-            let sub = cx.subscribe_in(&view, window, |this: &mut Self, _, event, _, cx| {
+            let events = cx.subscribe_in(&view, window, |this: &mut Self, _, event, _, cx| {
                 this.on_event(event, cx);
+            });
+            let lists = cx.subscribe(&view, |this: &mut Self, _, event, cx| {
+                let ModelListRequest { provider } = *event;
+                drop(this.list_models(provider, cx));
             });
             Self {
                 view,
@@ -53,8 +67,9 @@ impl ProviderSettingsWiring {
                 latest: HashMap::new(),
                 next_seq: 0,
                 tasks: HashMap::new(),
+                listing: HashMap::new(),
                 reload_task: None,
-                _sub: sub,
+                _subs: [events, lists],
             }
         })
     }
@@ -97,6 +112,12 @@ impl ProviderSettingsWiring {
                 api_key,
                 model,
                 base_url,
+            }
+            | ProviderSettingsEvent::SaveAndTest {
+                provider,
+                api_key,
+                model,
+                base_url,
             } => {
                 let request = SaveRequest {
                     provider: *provider,
@@ -104,7 +125,8 @@ impl ProviderSettingsWiring {
                     model: model.clone(),
                     base_url: base_url.clone(),
                 };
-                self.save(request, cx);
+                let then_test = matches!(event, ProviderSettingsEvent::SaveAndTest { .. });
+                self.save(request, then_test, cx);
             }
             ProviderSettingsEvent::RemoveKey { provider } => self.remove_key(*provider, cx),
             ProviderSettingsEvent::Test { provider } => self.test(*provider, cx),
@@ -112,28 +134,35 @@ impl ProviderSettingsWiring {
         }
     }
 
-    fn save(&mut self, request: SaveRequest, cx: &mut Context<Self>) {
-        let provider = request.provider;
-        let seq = self.begin(provider);
-        let storage = cx.try_global::<ProviderStorage>().cloned();
-        let rx = run_on_worker(&self.jobs, move || match storage {
-            Some(storage) => run_save(&storage, request),
-            None => unavailable(provider),
-        });
-        self.track(provider, seq, rx, cx);
-    }
-
     fn remove_key(&mut self, provider: ProviderKind, cx: &mut Context<Self>) {
+        self.forget_models(provider, cx);
+        self.view
+            .update(cx, |view, cx| view.set_tested(provider, false, cx));
         let seq = self.begin(provider);
         let storage = cx.try_global::<ProviderStorage>().cloned();
         let rx = run_on_worker(&self.jobs, move || match storage {
             Some(storage) => run_remove(&storage, provider),
             None => unavailable(provider),
         });
-        self.track(provider, seq, rx, cx);
+        let task = cx.spawn(async move |this, cx| {
+            let Ok(outcome) = rx.await else { return };
+            let _ = this.update(cx, |this, cx| this.apply_outcome(seq, outcome, cx));
+        });
+        self.tasks.insert(provider, task);
     }
 
     fn test(&mut self, provider: ProviderKind, cx: &mut Context<Self>) {
+        // A test started now would take the number of the running save, and the screen would
+        // never get what that save wrote.
+        let saving = self
+            .view
+            .read(cx)
+            .state()
+            .entry(provider)
+            .is_some_and(|entry| entry.status == ProviderStatus::Saving);
+        if saving {
+            return;
+        }
         let seq = self.begin(provider);
         let view = self.view.read(cx);
         let request = TestRequest {
@@ -158,7 +187,22 @@ impl ProviderSettingsWiring {
                 None => unavailable(provider),
             }
         });
-        self.track(provider, seq, rx, cx);
+        let task = cx.spawn(async move |this, cx| {
+            let Ok(outcome) = rx.await else { return };
+            let _ = this.update(cx, |this, cx| this.apply_test(seq, outcome, cx));
+        });
+        self.tasks.insert(provider, task);
+    }
+
+    fn apply_test(&mut self, seq: u64, outcome: ProviderOutcome, cx: &mut Context<Self>) {
+        let provider = outcome.provider;
+        if self.latest.get(&provider) != Some(&seq) {
+            return;
+        }
+        let passed = outcome.result.is_ok();
+        self.view
+            .update(cx, |view, cx| view.set_tested(provider, passed, cx));
+        self.apply_outcome(seq, outcome, cx);
     }
 
     /// Claims the next sequence number for `provider`. Results with an older number are dropped.
@@ -168,36 +212,22 @@ impl ProviderSettingsWiring {
         self.next_seq
     }
 
-    /// Claims a new number for every provider the reload may replace. A provider with a test
-    /// running keeps its number, so the test result still lands.
+    /// Claims a new number for every provider the reload may replace. A provider with a save or
+    /// a test running keeps its number, so the result still lands.
     fn begin_all(&mut self, cx: &App) -> u64 {
         self.next_seq += 1;
         for provider in ProviderKind::ALL {
-            let testing = self
+            let busy = self
                 .view
                 .read(cx)
                 .state()
                 .entry(*provider)
-                .is_some_and(|entry| entry.status == ProviderStatus::Testing);
-            if !testing {
+                .is_some_and(ProviderEntry::is_busy);
+            if !busy {
                 self.latest.insert(*provider, self.next_seq);
             }
         }
         self.next_seq
-    }
-
-    fn track(
-        &mut self,
-        provider: ProviderKind,
-        seq: u64,
-        rx: oneshot::Receiver<ProviderOutcome>,
-        cx: &mut Context<Self>,
-    ) {
-        let task = cx.spawn(async move |this, cx| {
-            let Ok(outcome) = rx.await else { return };
-            let _ = this.update(cx, |this, cx| this.apply_outcome(seq, outcome, cx));
-        });
-        self.tasks.insert(provider, task);
     }
 
     fn apply_outcome(&mut self, seq: u64, outcome: ProviderOutcome, cx: &mut Context<Self>) {
@@ -211,17 +241,19 @@ impl ProviderSettingsWiring {
         if let Some(has_key) = outcome.has_key {
             entry.has_key = has_key;
         }
+        // Only a save carries these, and a saved provider is the one the agent uses. They are
+        // on disk even when a later step failed.
+        if let Some((model, base_url)) = outcome.saved {
+            entry.model = model;
+            entry.base_url = base_url;
+            self.view
+                .update(cx, |view, cx| view.set_in_use(provider, cx));
+        }
+        if let Some(model) = outcome.adopted {
+            entry.model = model;
+        }
         match outcome.result {
-            Ok(()) => {
-                // Only a save carries these, and a saved provider is the one the agent uses.
-                if let Some((model, base_url)) = outcome.saved {
-                    entry.model = model;
-                    entry.base_url = base_url;
-                    self.view
-                        .update(cx, |view, cx| view.set_in_use(provider, cx));
-                }
-                entry.status = outcome.ok_status;
-            }
+            Ok(()) => entry.status = outcome.ok_status,
             Err(cause) => entry.status = ProviderStatus::Error { cause },
         }
         self.view.update(cx, |view, cx| view.set_entry(entry, cx));
@@ -235,7 +267,7 @@ impl ProviderSettingsWiring {
         cx: &mut Context<Self>,
     ) {
         let current = self.view.read(cx).state().clone();
-        let entries = ProviderKind::ALL
+        let entries: Vec<ProviderEntry> = ProviderKind::ALL
             .iter()
             .map(|&provider| {
                 let source = if self.latest.get(&provider) == Some(&seq) {
@@ -249,6 +281,16 @@ impl ProviderSettingsWiring {
                     .unwrap_or_else(|| ProviderEntry::empty(provider))
             })
             .collect();
+        for entry in &entries {
+            let changed = current
+                .entry(entry.provider)
+                .is_some_and(|old| old.has_key != entry.has_key || old.base_url != entry.base_url);
+            if changed {
+                self.forget_models(entry.provider, cx);
+                self.view
+                    .update(cx, |view, cx| view.set_tested(entry.provider, false, cx));
+            }
+        }
         let state = ProviderSettingsState {
             selected: loaded.selected,
             in_use: loaded.in_use,
@@ -299,7 +341,7 @@ fn run_on_worker<T: Send + 'static>(
     rx
 }
 
-/// Runs `work` on its own thread. Used for connection tests, which can take a while.
+/// Runs `work` on its own thread. Used for requests to a provider, which can take a while.
 fn run_in_thread<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> oneshot::Receiver<T> {

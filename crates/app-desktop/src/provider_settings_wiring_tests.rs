@@ -20,6 +20,9 @@ use crate::{
     shell::MainWindow,
 };
 
+#[path = "provider_settings_picker_tests.rs"]
+mod picker;
+
 const FAKE_KEY: &str = "fake-provider-key-for-wiring-tests-0001";
 
 /// Opens the window. Test results come back from other threads, so the test scheduler must
@@ -54,8 +57,10 @@ fn sync_fields(shell: &Entity<MainWindow>, provider: ProviderKind, cx: &mut Visu
     settle(cx);
 }
 
+/// Saving a key reads the model list, so the base URL is a closed loopback port: no test
+/// may reach a real provider.
 fn save_event(provider: ProviderKind, key: Option<&str>, model: &str) -> ProviderSettingsEvent {
-    save_event_at(provider, key, model, None)
+    save_event_at(provider, key, model, Some("http://127.0.0.1:9/v1"))
 }
 
 fn save_event_at(
