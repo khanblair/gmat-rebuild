@@ -233,7 +233,8 @@ fn the_file_can_never_name_a_mode_that_asks_less() {
     for mode in ["bypass", "auto", "read-only", "plan"] {
         fs::write(&path, format!("{{\"new_chat_mode\": \"{mode}\"}}")).expect("write");
         let loaded = load(&path).expect("loads");
-        assert_eq!(loaded.new_chat_mode, NewChatMode::Keep, "{mode}");
+        // A value that cannot be read gives the careful choice.
+        assert_eq!(loaded.new_chat_mode, NewChatMode::Ask, "{mode}");
     }
 }
 
@@ -253,4 +254,35 @@ fn display_choices_reach_the_components() {
         UiSettings::default().display_prefs(),
         ui::kit::DisplayPrefs::default()
     );
+}
+
+#[test]
+fn a_broken_file_is_kept_aside_when_a_setting_is_saved() {
+    let folder = Folder::new("aside");
+    fs::create_dir_all(&folder.0).expect("folder");
+    let path = folder.0.join(FILE_NAME);
+    fs::write(&path, "{not json").expect("write");
+    save(&path, &UiSettings::default()).expect("save");
+    assert_eq!(load(&path), Ok(UiSettings::default()));
+    let kept = fs::read_dir(&folder.0)
+        .expect("list")
+        .filter_map(Result::ok)
+        .filter_map(|entry| fs::read_to_string(entry.path()).ok())
+        .any(|text| text == "{not json");
+    assert!(kept, "the broken text is still on disk");
+}
+
+#[test]
+fn a_value_that_cannot_be_read_gives_the_cautious_choice() {
+    let folder = Folder::new("cautious");
+    fs::create_dir_all(&folder.0).expect("folder");
+    let path = folder.0.join(FILE_NAME);
+    fs::write(
+        &path,
+        "{\"check_updates\": \"false\", \"new_chat_mode\": 3}",
+    )
+    .expect("write");
+    let loaded = load(&path).expect("loads");
+    assert!(!loaded.check_updates);
+    assert_eq!(loaded.new_chat_mode, NewChatMode::Ask);
 }

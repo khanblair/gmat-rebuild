@@ -11,7 +11,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, Global, Subscription, Window, component::ThemeMode};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use ui::kit::DisplayPrefs;
 
 #[cfg(not(test))]
@@ -207,67 +207,184 @@ pub(crate) fn default_path() -> Option<PathBuf> {
     None
 }
 
+/// What the settings file gave: the choices to use, and why some could not be read.
+#[derive(Debug, Default)]
+pub(crate) struct Saved {
+    pub(crate) settings: UiSettings,
+    /// For the Settings page. `None` when the file is missing or wholly read.
+    pub(crate) problem: Option<String>,
+}
+
+/// Where a broken file goes: `ui-settings.broken.json`, then `-2`, and so on.
+const ASIDE_NAME: &str = "ui-settings.broken";
+const MAX_ASIDE_FILES: u32 = 100;
+
+/// Reads the settings and says what could not be read. A file that cannot be read at all gives
+/// the cautious choices: no update check and `ask` for new chats.
+pub(crate) fn load_saved(path: &Path) -> Saved {
+    let (settings, reason) = match read(path) {
+        Ok((settings, bad)) if bad.is_empty() => {
+            return Saved {
+                settings,
+                problem: None,
+            };
+        }
+        Ok((settings, bad)) => {
+            let reason = format!(
+                "Some saved settings could not be read: {}. Each has a safe or default value.",
+                bad.join(", ")
+            );
+            (settings, reason)
+        }
+        Err(reason) => {
+            let reason = format!(
+                "{reason} Safe values are in use: no update check at start, Ask for new chats, \
+                 and every plugin on."
+            );
+            (cautious(), reason)
+        }
+    };
+    Saved {
+        settings,
+        problem: Some(format!(
+            "{reason} When a setting changes, the old file is kept beside the new one under a \
+             name that starts with {ASIDE_NAME}."
+        )),
+    }
+}
+
 /// Reads the settings file. A missing file gives the defaults. A file that cannot be read or
-/// parsed is an error, and the caller keeps the defaults.
+/// parsed is an error. A single value that cannot be read gets its cautious or default value.
 pub(crate) fn load(path: &Path) -> Result<UiSettings, String> {
+    read(path).map(|(settings, _)| settings)
+}
+
+/// The defaults, with the choices that must not be guessed set the careful way.
+fn cautious() -> UiSettings {
+    UiSettings {
+        check_updates: false,
+        new_chat_mode: NewChatMode::Ask,
+        ..UiSettings::default()
+    }
+}
+
+/// The settings and the keys whose values could not be read.
+fn read(path: &Path) -> Result<(UiSettings, Vec<&'static str>), String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(UiSettings::default()),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            return Ok((UiSettings::default(), Vec::new()));
+        }
         Err(err) => return Err(format!("Could not read {}: {err}.", path.display())),
     };
     let value: Value = serde_json::from_str(&text)
         .map_err(|err| format!("{} is not valid JSON: {err}.", path.display()))?;
-    Ok(from_value(&value))
-}
-
-fn from_value(value: &Value) -> UiSettings {
-    let defaults = UiSettings::default();
-    let text = |key: &str| value.get(key).and_then(Value::as_str);
-    let flag =
-        |key: &str, default: bool| value.get(key).and_then(Value::as_bool).unwrap_or(default);
-    let font_size = value
-        .get(KEY_FONT_SIZE)
-        .and_then(Value::as_u64)
-        .and_then(|size| u8::try_from(size).ok())
-        .filter(|size| FONT_SIZES.contains(size))
-        .unwrap_or(defaults.font_size);
-    UiSettings {
-        script_names: text(KEY_SCRIPT_NAMES)
-            .and_then(ScriptNameDisplay::from_key)
-            .unwrap_or_default(),
-        theme: text(KEY_THEME)
-            .and_then(ThemeChoice::from_key)
-            .unwrap_or_default(),
-        compact: text(KEY_DENSITY) == Some("compact"),
-        font_size,
-        line_numbers: flag(KEY_LINE_NUMBERS, defaults.line_numbers),
-        thinking_rows: flag(KEY_THINKING_ROWS, defaults.thinking_rows),
-        new_chat_mode: text(KEY_NEW_CHAT_MODE)
-            .and_then(NewChatMode::from_key)
-            .unwrap_or_default(),
-        check_updates: flag(KEY_CHECK_UPDATES, defaults.check_updates),
-        plugins_off: plugin_names(value.get(KEY_PLUGINS_OFF)),
-    }
-}
-
-fn plugin_names(value: Option<&Value>) -> Vec<String> {
-    let Some(list) = value.and_then(Value::as_array) else {
-        return Vec::new();
+    let Value::Object(map) = value else {
+        return Err(format!("{} does not hold settings.", path.display()));
     };
-    list.iter()
-        .filter_map(Value::as_str)
-        .filter(|name| !name.is_empty() && name.len() <= MAX_PLUGIN_NAME)
-        .take(MAX_PLUGINS_OFF)
-        .map(str::to_owned)
-        .collect()
+    Ok(from_map(&map))
 }
 
-/// Writes the settings file, creating its folder when needed.
-pub(crate) fn save(path: &Path, settings: &UiSettings) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)
-            .map_err(|err| format!("Could not create {}: {err}.", dir.display()))?;
+/// Reads one key at a time and remembers the keys that could not be read.
+struct Keys<'a> {
+    map: &'a Map<String, Value>,
+    bad: Vec<&'static str>,
+}
+
+impl Keys<'_> {
+    /// `default` for a missing key. `careful` for a value that cannot be read.
+    fn get<T>(
+        &mut self,
+        key: &'static str,
+        default: T,
+        careful: T,
+        parse: impl FnOnce(&Value) -> Option<T>,
+    ) -> T {
+        let Some(value) = self.map.get(key) else {
+            return default;
+        };
+        parse(value).unwrap_or_else(|| {
+            self.bad.push(key);
+            careful
+        })
     }
+
+    /// A key whose careful value is its default.
+    fn plain<T: Clone>(
+        &mut self,
+        key: &'static str,
+        default: T,
+        parse: impl FnOnce(&Value) -> Option<T>,
+    ) -> T {
+        self.get(key, default.clone(), default, parse)
+    }
+
+    /// The turned-off plugins. A list with an entry that cannot be used keeps the others.
+    fn plugins(&mut self) -> Vec<String> {
+        let Some(value) = self.map.get(KEY_PLUGINS_OFF) else {
+            return Vec::new();
+        };
+        let list = value.as_array().map_or(&[][..], Vec::as_slice);
+        let names: Vec<String> = list
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|name| !name.is_empty() && name.len() <= MAX_PLUGIN_NAME)
+            .take(MAX_PLUGINS_OFF)
+            .map(str::to_owned)
+            .collect();
+        if !value.is_array() || names.len() < list.len() {
+            self.bad.push(KEY_PLUGINS_OFF);
+        }
+        names
+    }
+}
+
+fn from_map(map: &Map<String, Value>) -> (UiSettings, Vec<&'static str>) {
+    let defaults = UiSettings::default();
+    let careful = cautious();
+    let mut keys = Keys {
+        map,
+        bad: Vec::new(),
+    };
+    let settings = UiSettings {
+        script_names: keys.plain(KEY_SCRIPT_NAMES, defaults.script_names, |value| {
+            value.as_str().and_then(ScriptNameDisplay::from_key)
+        }),
+        theme: keys.plain(KEY_THEME, defaults.theme, |value| {
+            value.as_str().and_then(ThemeChoice::from_key)
+        }),
+        compact: keys.plain(KEY_DENSITY, false, |value| match value.as_str()? {
+            "compact" => Some(true),
+            "comfortable" => Some(false),
+            _ => None,
+        }),
+        font_size: keys.plain(KEY_FONT_SIZE, defaults.font_size, |value| {
+            let size = u8::try_from(value.as_u64()?).ok()?;
+            FONT_SIZES.contains(&size).then_some(size)
+        }),
+        line_numbers: keys.plain(KEY_LINE_NUMBERS, defaults.line_numbers, Value::as_bool),
+        thinking_rows: keys.plain(KEY_THINKING_ROWS, defaults.thinking_rows, Value::as_bool),
+        new_chat_mode: keys.get(
+            KEY_NEW_CHAT_MODE,
+            defaults.new_chat_mode,
+            careful.new_chat_mode,
+            |value| value.as_str().and_then(NewChatMode::from_key),
+        ),
+        check_updates: keys.get(
+            KEY_CHECK_UPDATES,
+            defaults.check_updates,
+            careful.check_updates,
+            Value::as_bool,
+        ),
+        plugins_off: keys.plugins(),
+    };
+    (settings, keys.bad)
+}
+
+/// Writes the settings file through a temporary file, creating its folder when needed. A file
+/// that could not be read is kept beside it first.
+pub(crate) fn save(path: &Path, settings: &UiSettings) -> Result<(), String> {
+    keep_broken_file(path)?;
     let density = if settings.compact {
         "compact"
     } else {
@@ -286,8 +403,39 @@ pub(crate) fn save(path: &Path, settings: &UiSettings) -> Result<(), String> {
     });
     let text = serde_json::to_string_pretty(&value)
         .map_err(|err| format!("Could not encode the display settings: {err}."))?;
-    fs::write(path, format!("{text}\n"))
+    app_core::write_private_file(path, format!("{text}\n").as_bytes())
         .map_err(|err| format!("Could not write {}: {err}.", path.display()))
+}
+
+/// Gives a file that is not wholly read a second name, which the new file does not replace. An
+/// earlier kept file is never overwritten.
+fn keep_broken_file(path: &Path) -> Result<(), String> {
+    let whole = match read(path) {
+        Ok((_, bad)) => bad.is_empty(),
+        Err(_) => fs::symlink_metadata(path).is_err(),
+    };
+    if whole {
+        return Ok(());
+    }
+    let fail = |err: std::io::Error| {
+        format!(
+            "Nothing was saved: the old settings file could not be kept ({}): {err}.",
+            path.display()
+        )
+    };
+    for number in 1..=MAX_ASIDE_FILES {
+        let name = if number == 1 {
+            format!("{ASIDE_NAME}.json")
+        } else {
+            format!("{ASIDE_NAME}-{number}.json")
+        };
+        match fs::hard_link(path, path.with_file_name(name)) {
+            Ok(()) => return Ok(()),
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => {}
+            Err(err) => return Err(fail(err)),
+        }
+    }
+    Err(fail(std::io::Error::from(ErrorKind::AlreadyExists)))
 }
 
 /// Applies a theme choice at once. `System` follows the window or macOS appearance.
