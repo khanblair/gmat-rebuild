@@ -104,7 +104,10 @@ impl ApprovalCard {
                 .push(std::mem::replace(&mut self.session_focus, fresh_session));
         }
         self.escaped = escape_approval_fields(&request);
-        self.diff_view = build_diff_view(&request, cx);
+        // The same change keeps its view, so the whole file stays open while the card redraws.
+        if request.id != self.request.id || request.diff != self.request.diff {
+            self.diff_view = build_diff_view(&request, cx);
+        }
         self.request = request;
         cx.notify();
     }
@@ -179,7 +182,11 @@ fn build_diff_view(
                 return None;
             }
             let prefix = format!("approval-diff-{}", request.id);
-            Some(cx.new(|cx| DiffView::from_texts(prefix, before, after, cx)))
+            Some(cx.new(|cx| {
+                let mut view = DiffView::from_texts(prefix, before, after, cx);
+                view.for_approval();
+                view
+            }))
         }
         DiffContent::None | DiffContent::Unavailable { .. } => None,
     }

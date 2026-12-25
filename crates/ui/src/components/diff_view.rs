@@ -5,22 +5,19 @@ use std::{ops::Range, rc::Rc};
 use gpui_kit::{
     Context, ElementId, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     Render, ScrollStrategy, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
-    component::{
-        ActiveTheme as _, Icon, Sizable as _, Theme, VirtualListScrollHandle, h_flex, v_flex,
-        v_virtual_list,
-    },
+    component::{ActiveTheme as _, Theme, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list},
     div, px, size,
 };
 
 use crate::{
     components::{
+        diff_fold::{ShownRow, all_rows, change_count, first_change, fold_button, folded_rows},
+        diff_row::{render_diff_row, render_gap_row, render_more_note, render_notice_bar},
         line_diff::{DiffLineKind, LineDiff, compute_line_diff},
         safe_text::wrap_text_columns,
     },
     tokens::{
-        ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_CODE_LINE, TYPE_DENSE_SIZE,
-        TYPE_LABEL_SIZE,
+        RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_CODE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
     },
 };
 
@@ -29,8 +26,9 @@ use crate::{
 pub const DIFF_WRAP_COLS: usize = 24;
 
 const DEFAULT_DIFF_MAX_HEIGHT_PX: f32 = 240.0;
-const LINE_NUMBER_WIDTH_PX: f32 = 28.0;
-const MARKER_WIDTH_PX: f32 = 14.0;
+/// Rows of the box on an approval card. It stays low enough that the whole box and the Allow
+/// button fit the agent panel of the smallest usual window.
+pub const APPROVAL_DIFF_ROWS: usize = 20;
 const PAGE_SCROLL_ROWS: usize = 8;
 
 /// One visual row rendered inside [`DiffView`]. Long diff lines wrap into
@@ -67,11 +65,18 @@ pub fn wrap_diff_lines(diff: &LineDiff, max_cols: usize) -> Vec<WrappedDiffRow> 
     rows
 }
 
-/// Virtualized, keyboard-scrollable view of a [`LineDiff`].
+/// Virtualized, keyboard-scrollable view of a [`LineDiff`]. It shows every row in a low box
+/// unless [`DiffView::for_approval`] is called.
 pub struct DiffView {
     id_prefix: String,
     diff: LineDiff,
     rows: Vec<WrappedDiffRow>,
+    /// The rows the list draws: all of them, or the changes with their context.
+    shown: Vec<ShownRow>,
+    /// `None` when the view cannot fold, else whether it is folded now.
+    folded: Option<bool>,
+    /// The view is on an approval card: a taller box, which says when it has more to show.
+    approval: bool,
     max_height_px: f32,
     scroll_row: usize,
     focus_handle: FocusHandle,
@@ -94,16 +99,60 @@ impl DiffView {
     /// Creates a `DiffView` from an already-computed [`LineDiff`].
     pub fn new(id_prefix: impl Into<String>, diff: LineDiff, cx: &mut Context<Self>) -> Self {
         let rows = wrap_diff_lines(&diff, DIFF_WRAP_COLS);
+        let shown = all_rows(&rows);
         Self {
             id_prefix: id_prefix.into(),
             diff,
             rows,
+            shown,
+            folded: None,
+            approval: false,
             max_height_px: DEFAULT_DIFF_MAX_HEIGHT_PX,
             scroll_row: 0,
             focus_handle: cx.focus_handle().tab_stop(true),
             scroll_handle: VirtualListScrollHandle::new(),
             total_lines: None,
         }
+    }
+
+    /// Sets the view up for an approval card: a taller box that says when it has more rows,
+    /// and long stretches of unchanged lines folded, with a button that shows the whole file.
+    /// Every removed and added row stays in the list.
+    pub fn for_approval(&mut self) {
+        self.approval = true;
+        self.max_height_px = APPROVAL_DIFF_ROWS as f32 * TYPE_CODE_LINE;
+        if folded_rows(&self.diff.lines, &self.rows).len() < self.rows.len() {
+            self.show_folded(true);
+        }
+    }
+
+    /// The words under the box of an approval card that cannot hold every row.
+    fn more_note(&self) -> Option<String> {
+        let changed = self.diff.added_count + self.diff.removed_count;
+        (self.approval && self.shown.len() > APPROVAL_DIFF_ROWS && changed > 0)
+            .then(|| format!("Scroll to see all {changed} changed lines."))
+    }
+
+    fn show_folded(&mut self, folded: bool) {
+        self.folded = Some(folded);
+        self.shown = match folded {
+            true => folded_rows(&self.diff.lines, &self.rows),
+            false => all_rows(&self.rows),
+        };
+        // Centred, so wrapped lines above cannot push the first change out of the box.
+        self.scroll_row = first_change(&self.rows, &self.shown);
+        self.scroll_handle
+            .scroll_to_item(self.scroll_row, ScrollStrategy::Center);
+    }
+
+    /// The rows the list draws, in order.
+    pub fn shown_rows(&self) -> &[ShownRow] {
+        &self.shown
+    }
+
+    /// The row of the list that is scrolled to.
+    pub fn scroll_row(&self) -> usize {
+        self.scroll_row
     }
 
     /// Sets the line count shown in the summary, for a diff the caller trimmed before it
@@ -134,10 +183,10 @@ impl DiffView {
     }
 
     pub fn scroll_to_row(&mut self, row_index: usize, cx: &mut Context<Self>) {
-        if self.rows.is_empty() {
+        if self.shown.is_empty() {
             return;
         }
-        let clamped = row_index.min(self.rows.len() - 1);
+        let clamped = row_index.min(self.shown.len() - 1);
         self.scroll_row = clamped;
         self.scroll_handle
             .scroll_to_item(clamped, ScrollStrategy::Top);
@@ -145,22 +194,19 @@ impl DiffView {
     }
 
     pub fn scroll_to_line(&mut self, line_index: usize, cx: &mut Context<Self>) {
-        if let Some(row_ix) = self
-            .rows
-            .iter()
-            .position(|row| row.logical_line_index == line_index)
-        {
-            self.scroll_to_row(row_ix, cx);
-        } else if !self.rows.is_empty() {
-            self.scroll_to_row(self.rows.len() - 1, cx);
-        }
+        // A folded line scrolls to the next row shown.
+        let found = self.shown.iter().position(|shown| match shown {
+            ShownRow::Row(ix) => self.rows[*ix].logical_line_index >= line_index,
+            ShownRow::Gap { .. } => false,
+        });
+        self.scroll_to_row(found.unwrap_or(usize::MAX), cx);
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.rows.is_empty() {
+        if self.shown.is_empty() {
             return;
         }
-        let last = self.rows.len() - 1;
+        let last = self.shown.len() - 1;
         let next = match event.keystroke.key.as_str() {
             "down" => self.scroll_row.saturating_add(1).min(last),
             "up" => self.scroll_row.saturating_sub(1),
@@ -184,9 +230,13 @@ impl DiffView {
         let prefix = self.id_prefix.clone();
 
         range
-            .filter_map(|ix| {
-                let row = self.rows.get(ix)?.clone();
-                Some(render_diff_row(&prefix, ix, &row, &theme))
+            .filter_map(|ix| match *self.shown.get(ix)? {
+                ShownRow::Row(row) => Some(
+                    render_diff_row(&prefix, row, self.rows.get(row)?, &theme).into_any_element(),
+                ),
+                ShownRow::Gap { first_row, lines } => {
+                    Some(render_gap_row(&prefix, first_row, lines, &theme).into_any_element())
+                }
             })
             .collect()
     }
@@ -201,11 +251,11 @@ impl DiffView {
                 .child("No line changes.")
                 .into_any_element();
         }
-        let content_height = (self.rows.len() as f32 * TYPE_CODE_LINE)
+        let content_height = (self.shown.len() as f32 * TYPE_CODE_LINE)
             .min(self.max_height_px)
             .max(TYPE_CODE_LINE);
         let item_sizes = Rc::new(
-            self.rows
+            self.shown
                 .iter()
                 .map(|_| size(px(0.0), px(TYPE_CODE_LINE)))
                 .collect::<Vec<_>>(),
@@ -228,134 +278,56 @@ impl DiffView {
     }
 }
 
-fn format_line_no(number: Option<usize>) -> String {
-    match number {
-        Some(n) => n.to_string(),
-        None => String::new(),
+impl DiffView {
+    /// The counts above the rows. Two or more separate changes are said, so a change further
+    /// down is not missed.
+    fn summary(&self) -> String {
+        let places = match change_count(&self.diff.lines) {
+            0 | 1 => String::new(),
+            count => format!(" in {count} places"),
+        };
+        format!(
+            "+{} / -{} lines{places} ({} total)",
+            self.diff.added_count,
+            self.diff.removed_count,
+            self.total_lines.unwrap_or(self.diff.lines.len())
+        )
     }
-}
 
-fn render_gutter_cell(
-    width_px: f32,
-    text: String,
-    color: gpui_kit::Hsla,
-) -> impl IntoElement + use<> {
-    div()
-        .w(px(width_px))
-        .flex_shrink_0()
-        .px(px(SPACE_1))
-        .text_color(color)
-        .child(text)
-}
-
-fn row_gutter_labels(row: &WrappedDiffRow) -> (String, String, String) {
-    let marker = row.kind.marker();
-    if row.is_continuation {
-        return (
-            String::new(),
-            "\\".to_owned(),
-            format!("{marker} \\ {}", row.text),
-        );
+    fn render_header(
+        &self,
+        summary: String,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let toggle = self.folded.map(|folded| {
+            fold_button(&self.id_prefix, folded).on_click(cx.listener(move |this, _, _, cx| {
+                this.show_folded(!folded);
+                cx.notify();
+            }))
+        });
+        h_flex()
+            .w_full()
+            .items_center()
+            .gap(px(SPACE_2))
+            .px(px(SPACE_2))
+            .py(px(SPACE_1))
+            .bg(theme.muted)
+            .border_b_1()
+            .border_color(theme.border)
+            .font_family(theme.mono_font_family.clone())
+            .text_size(px(TYPE_LABEL_SIZE))
+            .text_color(theme.muted_foreground)
+            .child(div().flex_1().min_w_0().child(summary))
+            .children(toggle)
     }
-    let old_col = format_line_no(row.old_line);
-    let new_col = format_line_no(row.new_line);
-    let label = format!("{marker} {old_col} {new_col} {}", row.text);
-    (old_col, new_col, label)
-}
-
-fn render_diff_row(
-    prefix: &str,
-    ix: usize,
-    row: &WrappedDiffRow,
-    theme: &Theme,
-) -> impl IntoElement + use<> {
-    let (accent, row_bg) = match row.kind {
-        DiffLineKind::Unchanged => (theme.muted_foreground, theme.background),
-        DiffLineKind::Removed => (theme.danger, theme.muted),
-        DiffLineKind::Added => (theme.success, theme.muted),
-    };
-    let (old_col, new_col, label) = row_gutter_labels(row);
-    let marker = row.kind.marker();
-    let new_color = if row.is_continuation {
-        accent
-    } else {
-        theme.muted_foreground
-    };
-    let border_color = if row.kind == DiffLineKind::Unchanged {
-        theme.background
-    } else {
-        accent
-    };
-
-    h_flex()
-        .id(ElementId::Name(format!("{prefix}-line-{ix}").into()))
-        .test_support()
-        .aria_label(label)
-        .w_full()
-        .h(px(TYPE_CODE_LINE))
-        .items_center()
-        .bg(row_bg)
-        .border_l_2()
-        .border_color(border_color)
-        .font_family(theme.mono_font_family.clone())
-        .text_size(px(TYPE_LABEL_SIZE))
-        .child(render_gutter_cell(
-            LINE_NUMBER_WIDTH_PX,
-            old_col,
-            theme.muted_foreground,
-        ))
-        .child(render_gutter_cell(LINE_NUMBER_WIDTH_PX, new_col, new_color))
-        .child(
-            div()
-                .w(px(MARKER_WIDTH_PX))
-                .flex_shrink_0()
-                .text_color(accent)
-                .child(marker),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .pr(px(SPACE_2))
-                .text_color(theme.foreground)
-                .child(row.text.clone()),
-        )
-}
-
-fn render_notice_bar(text: &'static str, theme: &Theme) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap(px(SPACE_2))
-        .px(px(SPACE_2))
-        .py(px(SPACE_1))
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
-        .child(
-            Icon::new(LucideIcon::TriangleAlert)
-                .with_size(px(ICON_SMALL))
-                .text_color(theme.warning),
-        )
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.warning)
-                .child(text),
-        )
 }
 
 impl Render for DiffView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let summary = format!(
-            "+{} / -{} lines ({} total)",
-            self.diff.added_count,
-            self.diff.removed_count,
-            self.total_lines.unwrap_or(self.diff.lines.len())
-        );
+        let summary = self.summary();
+        let header = self.render_header(summary.clone(), &theme, cx);
         let fallback_notice = self.diff.used_fallback.then(|| {
             render_notice_bar(
                 "Large diff: showing all old lines removed and all new lines added.",
@@ -367,6 +339,9 @@ impl Render for DiffView {
             .had_escaped
             .then(|| render_notice_bar("Control and direction characters are escaped.", &theme));
         let body = self.render_body(&theme, cx);
+        let more = self
+            .more_note()
+            .map(|note| render_more_note(&self.id_prefix, note, &theme));
 
         v_flex()
             .id(ElementId::Name(self.id_prefix.clone().into()))
@@ -383,22 +358,11 @@ impl Render for DiffView {
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
             .on_key_down(cx.listener(Self::on_key_down))
-            .child(
-                h_flex()
-                    .w_full()
-                    .px(px(SPACE_2))
-                    .py(px(SPACE_1))
-                    .bg(theme.muted)
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .font_family(theme.mono_font_family.clone())
-                    .text_size(px(TYPE_LABEL_SIZE))
-                    .text_color(theme.muted_foreground)
-                    .child(summary),
-            )
+            .child(header)
             .children(fallback_notice)
             .children(escaped_notice)
             .child(body)
+            .children(more)
     }
 }
 

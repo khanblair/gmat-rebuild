@@ -1,9 +1,10 @@
 //! Pure, bounded line diff between two texts.
 
-use crate::components::safe_text::escape_visible_text;
+use crate::components::{line_diff_search::matching_lines, safe_text::escape_visible_text};
 
 /// Maximum combined line count of the changed middle (after the common prefix and suffix
-/// are removed) eligible for a minimal diff before falling back.
+/// are removed) eligible for the table search. A larger middle goes to the bounded search of
+/// `line_diff_search`, which falls back only when too many lines differ.
 pub const MAX_DIFF_LINES: usize = 4_000;
 
 /// Maximum DP cell count (at 4 bytes per cell, <= 400 KiB) for minimal LCS diff.
@@ -306,6 +307,32 @@ impl DiffBuilder {
         }
     }
 
+    /// Emits the middle from its equal pairs: before each pair, the removed then the added
+    /// lines.
+    fn push_matched_middle(
+        &mut self,
+        old_mid: &[&str],
+        new_mid: &[&str],
+        offset: usize,
+        matches: &[(usize, usize)],
+    ) {
+        let (mut i, mut j) = (0usize, 0usize);
+        let end = (old_mid.len(), new_mid.len());
+        for &(old_ix, new_ix) in matches.iter().chain([&end]) {
+            for (ix, raw) in old_mid.iter().enumerate().take(old_ix).skip(i) {
+                self.push(DiffLineKind::Removed, Some(offset + ix + 1), None, raw);
+            }
+            for (ix, raw) in new_mid.iter().enumerate().take(new_ix).skip(j) {
+                self.push(DiffLineKind::Added, None, Some(offset + ix + 1), raw);
+            }
+            if let Some(raw) = old_mid.get(old_ix) {
+                let (old_no, new_no) = (offset + old_ix + 1, offset + new_ix + 1);
+                self.push(DiffLineKind::Unchanged, Some(old_no), Some(new_no), raw);
+            }
+            (i, j) = (old_ix + 1, new_ix + 1);
+        }
+    }
+
     fn finish(self) -> LineDiff {
         LineDiff {
             lines: self.lines,
@@ -336,15 +363,25 @@ pub fn compute_line_diff(before: &str, after: &str) -> LineDiff {
 
     let middle_lines = old_mid.len().saturating_add(new_mid.len());
     let cells = old_mid.len().checked_mul(new_mid.len());
-    if middle_lines > MAX_DIFF_LINES || cells.is_none_or(|count| count > MAX_LCS_CELLS) {
-        return fallback_diff(&old_lines, &new_lines, before, after, both_crlf);
-    }
+    let fits_table =
+        middle_lines <= MAX_DIFF_LINES && cells.is_some_and(|count| count <= MAX_LCS_CELLS);
+    let matches = match fits_table {
+        true => None,
+        // Two small edits far apart make a large middle that is nearly all unchanged.
+        false => match matching_lines(old_mid, new_mid) {
+            Some(matches) => Some(matches),
+            None => return fallback_diff(&old_lines, &new_lines, before, after, both_crlf),
+        },
+    };
 
     let mut builder = DiffBuilder::new(old_lines.len().max(new_lines.len()));
     for (idx, raw) in old_lines[..prefix].iter().enumerate() {
         builder.push(DiffLineKind::Unchanged, Some(idx + 1), Some(idx + 1), raw);
     }
-    builder.push_lcs_middle(old_mid, new_mid, prefix, prefix);
+    match matches {
+        Some(matches) => builder.push_matched_middle(old_mid, new_mid, prefix, &matches),
+        None => builder.push_lcs_middle(old_mid, new_mid, prefix, prefix),
+    }
     for idx in 0..suffix {
         builder.push(
             DiffLineKind::Unchanged,

@@ -21,11 +21,14 @@ mod command_form_model;
 mod command_panel;
 mod command_summary_view;
 mod composer;
+mod diff_fold;
+mod diff_row;
 mod diff_view;
 mod field_row;
 mod help_model;
 mod help_panel;
 mod line_diff;
+mod line_diff_search;
 #[cfg(test)]
 mod line_diff_tests;
 mod lit_row;
@@ -129,7 +132,10 @@ pub use command_panel::{CommandPanel, CommandPanelEvent};
 pub use command_summary_view::{
     CommandSummaryEvent, CommandSummaryState, CommandSummaryView, SummaryHeading,
 };
-pub use diff_view::{DIFF_WRAP_COLS, DiffView, WrappedDiffRow, wrap_diff_lines};
+pub use diff_fold::{FOLD_CONTEXT_LINES, ShownRow};
+pub use diff_view::{
+    APPROVAL_DIFF_ROWS, DIFF_WRAP_COLS, DiffView, WrappedDiffRow, wrap_diff_lines,
+};
 pub use field_row::{
     ERROR_LINE_CHARS, ERROR_LINE_PX, FIELD_ROW_PX, FieldRowProps, GROUP_ROW_PX, field_row,
     field_row_height, group_header,

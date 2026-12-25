@@ -228,3 +228,43 @@ fn large_changed_middle_still_falls_back() {
     assert!(diff.used_fallback);
     assert_eq!(diff.lines.len(), 6_000);
 }
+
+/// Above the table limit the bounded search decides what an approval shows, so both texts must
+/// come back from its lines, numbers included.
+#[test]
+fn a_diff_over_the_table_limit_rebuilds_both_texts() {
+    // Every fourth line repeats, so equal lines are not all unique.
+    let line = |n: usize| match n % 4 {
+        0 => "end;".to_owned(),
+        _ => format!("line {n};"),
+    };
+    let old: Vec<String> = (0..900).map(line).collect();
+    let mut new = old.clone();
+    new.remove(700);
+    new.remove(699);
+    new[450] = "changed;".to_owned();
+    new.insert(300, "end;".to_owned());
+    new.insert(300, "added;".to_owned());
+    new[5] = "first change;".to_owned();
+    new.push("tail without a newline".to_owned());
+    let before = format!("{}\n", old.join("\n"));
+    let after = new.join("\n");
+
+    let diff = compute_line_diff(&before, &after);
+    assert!(!diff.used_fallback);
+    // The note on the final newline has no line number and is in neither text.
+    let real = (diff.lines.iter()).filter(|line| line.old_line.or(line.new_line).is_some());
+    let (mut rebuilt_old, mut rebuilt_new) = (Vec::new(), Vec::new());
+    for line in real {
+        if line.kind != DiffLineKind::Added {
+            assert_eq!(line.old_line, Some(rebuilt_old.len() + 1));
+            rebuilt_old.push(line.text.clone());
+        }
+        if line.kind != DiffLineKind::Removed {
+            assert_eq!(line.new_line, Some(rebuilt_new.len() + 1));
+            rebuilt_new.push(line.text.clone());
+        }
+    }
+    assert_eq!(rebuilt_old, old);
+    assert_eq!(rebuilt_new, new);
+}
