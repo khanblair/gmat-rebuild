@@ -1,51 +1,55 @@
 //! Permission approval card showing exact files, escaped text, diff, and risk class.
+//! `approval_view` draws it.
 
 use gpui_kit::{
-    AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, Role,
-    StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
-    component::{
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _, Theme,
-        button::{Button, ButtonVariants as _},
-        h_flex, v_flex,
-    },
-    div, px,
+    AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _,
+    Styled, TestSupportExt as _, Window,
+    component::{ActiveTheme as _, v_flex},
+    px,
 };
 
 use crate::{
     components::{
         agent_model::{
             ApprovalCardEvent, ApprovalDecision, ApprovalRequest, ApprovalState, DiffContent,
-            RiskClass, diff_too_large_reason,
+            RiskClass, UndoOffer, diff_too_large_reason,
         },
-        approval_parts::{
-            EscapedApprovalFields, escape_approval_fields, render_arguments, render_file_list,
-            render_notice,
-        },
+        approval_parts::{EscapedApprovalFields, escape_approval_fields},
         diff_view::DiffView,
     },
-    tokens::{
-        ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
-    },
+    tokens::RADIUS_DIALOG,
 };
 
 /// Renders one permission request and emits [`ApprovalCardEvent`] decisions.
 ///
 /// The card never mutates its own approval state and never auto-focuses Allow.
 pub struct ApprovalCard {
-    request: ApprovalRequest,
-    escaped: EscapedApprovalFields,
-    diff_view: Option<Entity<DiffView>>,
+    pub(super) request: ApprovalRequest,
+    pub(super) escaped: EscapedApprovalFields,
+    pub(super) diff_view: Option<Entity<DiffView>>,
     card_focus: FocusHandle,
-    refuse_focus: FocusHandle,
-    allow_focus: FocusHandle,
-    session_focus: FocusHandle,
+    pub(super) refuse_focus: FocusHandle,
+    pub(super) allow_focus: FocusHandle,
+    pub(super) session_focus: FocusHandle,
     stale_focus: Vec<FocusHandle>,
-    request_generation: u64,
+    pub(super) request_generation: u64,
+    /// The undo offer of the edit this card allowed, with the id of its tool row.
+    pub(super) undo: Option<(String, UndoOffer)>,
 }
 
 impl EventEmitter<ApprovalCardEvent> for ApprovalCard {}
+
+/// Order of the buttons by Tab, inside the button row: Deny always comes before Allow.
+const DENY_ORDER: isize = 1;
+const ALLOW_ORDER: isize = 2;
+const SESSION_ORDER: isize = 3;
+
+/// A Tab stop at `order`. A handle passed to `track_focus` keeps its own tab-stop flag and
+/// order, so both are set on the handle.
+fn stop_at(order: isize, cx: &mut Context<ApprovalCard>) -> FocusHandle {
+    cx.focus_handle().tab_index(order).tab_stop(true)
+}
 
 impl ApprovalCard {
     pub fn new(request: ApprovalRequest, cx: &mut Context<Self>) -> Self {
@@ -55,14 +59,13 @@ impl ApprovalCard {
             request,
             escaped,
             diff_view,
-            // A handle passed to `track_focus` keeps its own tab-stop flag, so the
-            // flag is set on each handle here.
             card_focus: cx.focus_handle().tab_stop(true),
-            refuse_focus: cx.focus_handle().tab_stop(true),
-            allow_focus: cx.focus_handle().tab_stop(true),
-            session_focus: cx.focus_handle().tab_stop(true),
+            refuse_focus: stop_at(DENY_ORDER, cx),
+            allow_focus: stop_at(ALLOW_ORDER, cx),
+            session_focus: stop_at(SESSION_ORDER, cx),
             stale_focus: Vec::new(),
             request_generation: 0,
+            undo: None,
         }
     }
 
@@ -93,12 +96,12 @@ impl ApprovalCard {
     pub fn set_request(&mut self, request: ApprovalRequest, cx: &mut Context<Self>) {
         if request != self.request {
             self.request_generation = self.request_generation.wrapping_add(1);
-            let old_allow =
-                std::mem::replace(&mut self.allow_focus, cx.focus_handle().tab_stop(true));
-            let old_session =
-                std::mem::replace(&mut self.session_focus, cx.focus_handle().tab_stop(true));
-            self.stale_focus.push(old_allow);
-            self.stale_focus.push(old_session);
+            let fresh_allow = stop_at(ALLOW_ORDER, cx);
+            let fresh_session = stop_at(SESSION_ORDER, cx);
+            self.stale_focus
+                .push(std::mem::replace(&mut self.allow_focus, fresh_allow));
+            self.stale_focus
+                .push(std::mem::replace(&mut self.session_focus, fresh_session));
         }
         self.escaped = escape_approval_fields(&request);
         self.diff_view = build_diff_view(&request, cx);
@@ -106,7 +109,13 @@ impl ApprovalCard {
         cx.notify();
     }
 
-    fn emit_decision(
+    /// Offers "Undo edit" on an allowed card. `row_id` is the id of the edit's tool row.
+    pub(super) fn set_undo(&mut self, undo: Option<(String, UndoOffer)>, cx: &mut Context<Self>) {
+        self.undo = undo;
+        cx.notify();
+    }
+
+    pub(super) fn emit_decision(
         &mut self,
         generation: u64,
         decision: ApprovalDecision,
@@ -129,6 +138,22 @@ impl ApprovalCard {
         });
     }
 
+    /// Emits the undo request, only while the offer is still open.
+    pub(super) fn request_undo(&mut self, cx: &mut Context<Self>) {
+        let Some((row_id, offer)) = self.undo.as_ref() else {
+            return;
+        };
+        if !offer.button_enabled() {
+            return;
+        }
+        let event = ApprovalCardEvent::Undo {
+            id: row_id.clone(),
+            path: offer.path.clone(),
+            after_digest: offer.after_digest.clone(),
+        };
+        cx.emit(event);
+    }
+
     fn on_card_key_down(
         &mut self,
         event: &KeyDownEvent,
@@ -141,205 +166,6 @@ impl ApprovalCard {
         {
             cx.stop_propagation();
         }
-    }
-
-    fn render_header(&self, theme: &Theme) -> impl IntoElement {
-        let risk = self.request.risk;
-        let state = self.request.state;
-        let risk_color = risk.color(theme);
-        let state_color = state.color(theme);
-
-        h_flex()
-            .w_full()
-            .items_center()
-            .justify_between()
-            .gap(px(SPACE_2))
-            .px(px(SPACE_3))
-            .py(px(SPACE_2))
-            .bg(theme.muted)
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(SPACE_1))
-                    .child(
-                        Icon::new(risk.icon())
-                            .with_size(px(ICON_SMALL))
-                            .text_color(risk_color),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL_SIZE))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(risk_color)
-                            .child(format!("{} risk", risk.label())),
-                    ),
-            )
-            .child(
-                h_flex()
-                    .items_center()
-                    .gap(px(SPACE_1))
-                    .child(
-                        Icon::new(state.icon())
-                            .with_size(px(ICON_SMALL))
-                            .text_color(state_color),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(TYPE_LABEL_SIZE))
-                            .text_color(state_color)
-                            .child(state.label()),
-                    ),
-            )
-    }
-
-    fn render_body(&self, theme: &Theme) -> impl IntoElement {
-        let id = &self.request.id;
-        let mut body = v_flex()
-            .w_full()
-            .min_w_0()
-            .px(px(SPACE_3))
-            .py(px(SPACE_2))
-            .gap(px(SPACE_2))
-            .child(
-                div()
-                    .id(ElementId::Name(format!("approval-action-{id}").into()))
-                    .test_support()
-                    .w_full()
-                    .min_w_0()
-                    .whitespace_normal()
-                    .text_size(px(TYPE_DENSE_SIZE))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(theme.foreground)
-                    .child(self.escaped.action.clone()),
-            )
-            .child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .whitespace_normal()
-                    .text_size(px(TYPE_LABEL_SIZE))
-                    .text_color(theme.muted_foreground)
-                    .child(self.request.risk.description()),
-            )
-            .child(render_file_list(id, &self.escaped.files, theme));
-
-        if !self.escaped.arguments.is_empty() {
-            body = body.child(render_arguments(id, &self.escaped.arguments, theme));
-        }
-        body = self.append_body_notices(body, theme);
-        if let Some(diff_view) = &self.diff_view {
-            body = body.child(diff_view.clone());
-        } else if !self.request.changes_files
-            && self.request.diff == DiffContent::None
-            && self.escaped.unshowable_reason.is_none()
-        {
-            body = body.child(
-                div()
-                    .id(ElementId::Name(format!("approval-no-diff-{id}").into()))
-                    .test_support()
-                    .aria_label("No file changes.")
-                    .w_full()
-                    .min_w_0()
-                    .text_size(px(TYPE_LABEL_SIZE))
-                    .text_color(theme.muted_foreground)
-                    .child("No file changes."),
-            );
-        }
-        body
-    }
-
-    fn append_body_notices(&self, mut body: gpui_kit::Div, theme: &Theme) -> gpui_kit::Div {
-        if self.escaped.had_escaped {
-            body = body.child(render_notice(
-                LucideIcon::TriangleAlert,
-                "Control and direction characters are escaped.",
-                theme.warning,
-            ));
-        }
-        if self.request.risk == RiskClass::Forbidden {
-            body = body.child(render_notice(
-                LucideIcon::CircleX,
-                "Forbidden actions cannot be allowed.",
-                theme.danger,
-            ));
-        }
-        if let Some(reason) = &self.escaped.unshowable_reason {
-            body = body.child(render_notice(
-                LucideIcon::CircleX,
-                &format!("Cannot show full content. Allowing is disabled. {reason}"),
-                theme.danger,
-            ));
-        }
-        body
-    }
-
-    fn render_actions(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let id = &self.request.id;
-        let generation = self.request_generation;
-        let allow_enabled = self.request.allow_enabled();
-        let session_enabled = self.request.session_allow_enabled();
-        let show_session = self.request.shows_session_button();
-
-        // Refuse comes before Allow in tab order so moving focus never lands on Allow first.
-        let refuse_btn = Button::new(ElementId::Name(format!("approval-refuse-{id}").into()))
-            .small()
-            .outline()
-            .label("Refuse")
-            .accessibility_label("Refuse")
-            .track_focus(&self.refuse_focus)
-            .tab_stop(true)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.emit_decision(generation, ApprovalDecision::Refuse, cx);
-            }));
-
-        // An external action is allowed once; the warning color marks it.
-        let external = self.request.risk == RiskClass::External;
-        let allow_label = if external { "Allow once" } else { "Allow" };
-        let allow_base = Button::new(ElementId::Name(format!("approval-allow-{id}").into()))
-            .small()
-            .label(allow_label)
-            .accessibility_label(allow_label)
-            .track_focus(&self.allow_focus)
-            .tab_stop(true)
-            .disabled(!allow_enabled)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.emit_decision(generation, ApprovalDecision::Allow, cx);
-            }));
-        let allow_btn = if external {
-            allow_base.warning()
-        } else {
-            allow_base.primary()
-        };
-
-        let session_btn = show_session.then(|| {
-            Button::new(ElementId::Name(format!("approval-session-{id}").into()))
-                .small()
-                .link()
-                .label("Allow edits for this session")
-                .accessibility_label("Allow edits for this session")
-                .track_focus(&self.session_focus)
-                .tab_stop(true)
-                .disabled(!session_enabled)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.emit_decision(generation, ApprovalDecision::AllowEditsForSession, cx);
-                }))
-        });
-
-        h_flex()
-            .w_full()
-            .flex_wrap()
-            .items_center()
-            .gap(px(SPACE_2))
-            .px(px(SPACE_3))
-            .py(px(SPACE_2))
-            .border_t_1()
-            .border_color(theme.border)
-            .bg(theme.background)
-            .child(refuse_btn)
-            .child(allow_btn)
-            .children(session_btn)
     }
 }
 
@@ -369,20 +195,23 @@ impl Render for ApprovalCard {
             self.card_focus.focus(window, cx);
         }
         let theme = cx.theme().clone();
+        // A waiting card stands out from a decided one; external and forbidden say why.
         let border_color = match (self.request.state, self.request.risk) {
             (ApprovalState::Pending, RiskClass::Forbidden) => theme.danger,
             (ApprovalState::Pending, RiskClass::External) => theme.warning,
+            (ApprovalState::Pending, _) => theme.input,
             _ => theme.border,
         };
         let on_card_key_down = cx.listener(Self::on_card_key_down);
-        let actions =
-            (self.request.state == ApprovalState::Pending).then(|| self.render_actions(&theme, cx));
         let label = format!(
             "{} approval, {}, {}",
             self.request.risk.label(),
             self.request.state.label(),
             self.escaped.action
         );
+        let head = self.render_head(&theme);
+        let sections = self.render_sections(&theme);
+        let footer = self.render_footer(&theme, cx);
 
         v_flex()
             .id(ElementId::Name(
@@ -393,7 +222,7 @@ impl Render for ApprovalCard {
             .aria_label(label)
             .w_full()
             .min_w_0()
-            .rounded(px(RADIUS_CONTROL))
+            .rounded(px(RADIUS_DIALOG))
             .border_1()
             .border_color(border_color)
             .bg(theme.background)
@@ -402,8 +231,8 @@ impl Render for ApprovalCard {
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
             .on_key_down(on_card_key_down)
-            .child(self.render_header(&theme))
-            .child(self.render_body(&theme))
-            .children(actions)
+            .child(head)
+            .children(sections)
+            .child(footer)
     }
 }

@@ -5,13 +5,10 @@ use std::{rc::Rc, sync::Arc};
 use gpui_kit::{
     App, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
     component::{
-        Icon, Sizable as _, Theme,
+        Theme,
         button::{Button, ButtonVariants as _},
-        h_flex,
-        spinner::Spinner,
-        v_flex,
+        h_flex, v_flex,
     },
     div, px, relative,
 };
@@ -20,9 +17,8 @@ use crate::{
     components::{
         agent_conversation_model::TurnEnd,
         agent_markdown::{AgentMarkdownProps, LinkCallback, agent_markdown, confirm_and_open},
+        agent_panel_notes::{ErrorActions, render_end_line_row},
         approval_card::ApprovalCard,
-        panel_header::panel_header,
-        panel_placeholder::{PlaceholderAction, panel_placeholder_with_actions},
         plan_card::PlanCard,
         question_card::QuestionCard,
         question_model::QuestionRequest,
@@ -30,64 +26,23 @@ use crate::{
         thinking_row::ThinkingRow,
         tool_call_row::ToolCallRow,
     },
+    icons::Glyph,
     tokens::{
-        ICON_SMALL, RADIUS_COMPOSER, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, SPACE_4,
-        TYPE_DENSE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
+        RADIUS_CARD, RADIUS_COMPOSER, SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, TYPE_BODY_LINE,
+        TYPE_BODY_SIZE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
     },
 };
 
 /// Widest share of the panel that one of your messages fills.
 pub const USER_BUBBLE_MAX_WIDTH: f32 = 0.85;
 
-/// Header close button tooltip when the panel is shown as a compact overlay.
-pub const AGENT_CLOSE_OVERLAY_TOOLTIP: &str = "Close agent overlay (Esc)";
+/// Widest one of your messages gets in a wide panel.
+const USER_BUBBLE_MAX_PIXELS: f32 = 300.0;
 
-/// Header close button tooltip when the panel is docked in the main split.
-pub const AGENT_CLOSE_DOCKED_TOOLTIP: &str = "Hide agent panel (Cmd+Shift+A)";
-
-pub(crate) fn agent_close_tooltip(overlay: bool) -> &'static str {
-    if overlay {
-        AGENT_CLOSE_OVERLAY_TOOLTIP
-    } else {
-        AGENT_CLOSE_DOCKED_TOOLTIP
-    }
-}
+/// The corner of the bubble that points at its sender.
+const USER_BUBBLE_TAIL_RADIUS: f32 = 4.0;
 
 pub(crate) type CloseCallback = Rc<dyn Fn(&mut Window, &mut App)>;
-
-/// Header contents. Mode, model and effort controls live in the chat box, and provider
-/// settings are reached from the model menu, so the header holds only the title and close.
-pub(crate) struct AgentHeaderProps {
-    pub overlay: bool,
-    pub on_close: Option<CloseCallback>,
-}
-
-pub(crate) fn render_agent_header(props: AgentHeaderProps, cx: &App) -> gpui_kit::Div {
-    let close_btn = props
-        .on_close
-        .map(|h| render_close_button(props.overlay, h));
-    let trailing = h_flex()
-        .items_center()
-        .gap(px(SPACE_1))
-        .children(close_btn)
-        .into_any_element();
-    panel_header("Agent", Some(trailing), cx)
-}
-
-pub(crate) fn render_close_button(
-    overlay: bool,
-    handler: CloseCallback,
-) -> impl IntoElement + use<> {
-    Button::new("agent-close")
-        .xsmall()
-        .ghost()
-        .icon(LucideIcon::Close)
-        .tooltip(agent_close_tooltip(overlay))
-        .accessibility_label("Close agent panel")
-        .on_click(move |_, window, cx| {
-            handler(window, cx);
-        })
-}
 
 /// Child view handle for a tool call row or approval card in the agent panel.
 pub enum AgentEntryView {
@@ -145,93 +100,12 @@ pub(crate) fn prepare_agent_text(id: String, text: String) -> AgentConversationR
     }
 }
 
-/// The empty state's title: "Ask about this mission" with a provider key, else "Connect a provider".
-pub(crate) fn empty_state_title(connected: bool) -> &'static str {
-    if connected {
-        "Ask about this mission"
-    } else {
-        "Connect a provider"
-    }
-}
-
-/// The empty conversation. With no provider key it asks the user to connect one, and offers the
-/// Provider settings button. With a key it says what to ask.
-pub(crate) fn render_empty_state(
-    connected: bool,
-    open_settings: Option<CloseCallback>,
-    cx: &App,
-) -> impl IntoElement {
-    let title = empty_state_title(connected);
-    let (description, actions) = if connected {
-        (
-            "Ask the agent to read, edit, or run your mission script and explain the results.",
-            Vec::new(),
-        )
-    } else {
-        let actions = open_settings
-            .map(|handler| {
-                vec![PlaceholderAction::new(
-                    "agent-connect-provider",
-                    "Provider settings",
-                    move |window, cx| handler(window, cx),
-                )]
-            })
-            .unwrap_or_default();
-        (
-            "Add an API key for one provider. The agent needs a key to answer.",
-            actions,
-        )
-    };
-    div()
-        .id("agent-panel-empty")
-        .test_support()
-        .size_full()
-        .child(panel_placeholder_with_actions(
-            LucideIcon::Bot,
-            title,
-            description,
-            actions,
-            cx,
-        ))
-}
-
-/// The spinner line shown at the end of the conversation while a turn runs.
-pub(crate) fn render_working_line(theme: &Theme) -> impl IntoElement + use<> {
+pub(crate) fn render_escaped_notice(theme: &Theme) -> impl IntoElement + use<> {
     h_flex()
-        .id("agent-working")
-        .test_support()
-        .role(Role::Status)
-        .aria_label("Working")
         .w_full()
-        .flex_shrink_0()
         .items_center()
         .gap(px(SPACE_2))
-        .px(px(SPACE_3))
-        .py(px(SPACE_1))
-        .child(
-            Spinner::new()
-                .xsmall()
-                .color(theme.muted_foreground)
-                .into_any_element(),
-        )
-        .child(
-            div()
-                .text_size(px(TYPE_DENSE_SIZE))
-                .text_color(theme.muted_foreground)
-                .child("Working"),
-        )
-}
-
-fn render_escaped_notice(theme: &Theme) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .items_center()
-        .gap(px(SPACE_1))
-        .child(
-            Icon::new(LucideIcon::TriangleAlert)
-                .with_size(px(ICON_SMALL))
-                .text_color(theme.warning),
-        )
+        .child(Glyph::Warn.icon(14.0).text_color(theme.warning))
         .child(
             div()
                 .flex_1()
@@ -250,8 +124,8 @@ fn render_chat_text(text: &str, theme: &Theme) -> impl IntoElement + use<> {
         .w_full()
         .min_w_0()
         .whitespace_normal()
-        .line_height(px(TYPE_DENSE_LINE))
-        .text_size(px(TYPE_DENSE_SIZE))
+        .line_height(px(TYPE_BODY_LINE))
+        .text_size(px(TYPE_BODY_SIZE))
         .text_color(theme.foreground)
         .child(text.to_owned())
 }
@@ -260,30 +134,33 @@ pub(crate) fn render_user_message_row(
     id: &str,
     escaped: &EscapedText,
     theme: &Theme,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     // A right-aligned bubble. Its label is for screen readers only; no "You" text is drawn.
     let mut bubble = v_flex()
         .id(ElementId::Name(format!("agent-msg-{id}").into()))
         .test_support()
         .role(Role::Group)
         .aria_label(format!("You: {}", escaped.text))
-        .max_w(relative(USER_BUBBLE_MAX_WIDTH))
+        .max_w(px(USER_BUBBLE_MAX_PIXELS))
         .min_w_0()
         .overflow_hidden()
-        .px(px(SPACE_3))
-        .py(px(SPACE_2))
-        .gap(px(SPACE_1))
+        .px(px(SPACE_4))
+        .py(px(SPACE_3))
+        .gap(px(SPACE_2))
         .rounded(px(RADIUS_COMPOSER))
+        .rounded_br(px(USER_BUBBLE_TAIL_RADIUS))
         .bg(theme.muted);
 
     if escaped.had_escaped {
         bubble = bubble.child(render_escaped_notice(theme));
     }
-    h_flex()
-        .w_full()
-        .min_w_0()
-        .justify_end()
-        .child(bubble.child(render_chat_text(&escaped.text, theme)))
+    h_flex().w_full().min_w_0().justify_end().child(
+        h_flex()
+            .max_w(relative(USER_BUBBLE_MAX_WIDTH))
+            .min_w_0()
+            .justify_end()
+            .child(bubble.child(render_chat_text(&escaped.text, theme))),
+    )
 }
 
 /// Agent answers are formatted text: no box and no label. Links ask before they open. The
@@ -293,7 +170,7 @@ pub(crate) fn render_agent_text_row(
     raw: &str,
     escaped: &EscapedText,
     theme: &Theme,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let on_link: LinkCallback = Arc::new(confirm_and_open);
     let answer = agent_markdown(AgentMarkdownProps {
         id: ElementId::Name(format!("agent-md-{id}").into()),
@@ -307,7 +184,7 @@ pub(crate) fn render_agent_text_row(
         .aria_label(format!("Agent: {}", escaped.text))
         .w_full()
         .min_w_0()
-        .gap(px(SPACE_1));
+        .gap(px(SPACE_2));
 
     if escaped.had_escaped {
         text_el = text_el.child(render_escaped_notice(theme));
@@ -315,112 +192,148 @@ pub(crate) fn render_agent_text_row(
     text_el.child(answer)
 }
 
-pub(crate) fn render_end_line_row(
-    ix: usize,
-    kind: TurnEnd,
-    detail: Option<&EscapedText>,
+/// The heading of a group of tool calls, drawn above its first row.
+pub(crate) struct GroupHeader {
+    /// The id of the group's first call.
+    pub id: String,
+    pub summary: String,
+    pub on_toggle: CloseCallback,
+}
+
+/// Where a tool call row sits in its group. Tool call rows that follow each other form one card:
+/// they touch, the first carries the heading, and the last closes the frame.
+#[derive(Default)]
+pub(crate) struct ToolGroup {
+    pub joins_above: bool,
+    pub joins_below: bool,
+    pub collapsed: bool,
+    pub header: Option<GroupHeader>,
+}
+
+/// What a row needs beyond its own data.
+#[derive(Default)]
+pub(crate) struct RowContext {
+    pub group: ToolGroup,
+    /// Set on the error that ended the newest turn.
+    pub error_actions: Option<ErrorActions>,
+    /// Settings can hide the reasoning rows.
+    pub hide_thinking: bool,
+}
+
+fn render_group_header(
+    header: &GroupHeader,
+    collapsed: bool,
     theme: &Theme,
-) -> impl IntoElement {
-    let color = kind.color(theme);
-    let label = match detail {
-        Some(d) => format!("{}: {}", kind.label(), d.text),
-        None => kind.label().to_owned(),
+) -> impl IntoElement + use<> {
+    let (chevron, state) = if collapsed {
+        (Glyph::ChevronRight, "collapsed")
+    } else {
+        (Glyph::ChevronDown, "expanded")
     };
-    let had_escaped = detail.is_some_and(|d| d.had_escaped);
-
-    // One line: icon, word, then the cause. The cause wraps under the word when it is long.
-    let line = h_flex()
-        .id(ElementId::Name(format!("agent-end-line-{ix}").into()))
-        .test_support()
-        .role(Role::Status)
-        .aria_label(label)
-        .w_full()
-        .min_w_0()
-        .items_start()
-        .gap(px(SPACE_2))
-        .py(px(SPACE_1))
-        .child(
-            Icon::new(kind.icon())
-                .with_size(px(ICON_SMALL))
-                .text_color(color),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(color)
-                .child(kind.label()),
-        )
-        .children(detail.map(|d| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .whitespace_normal()
-                .text_size(px(TYPE_DENSE_SIZE))
-                .line_height(px(TYPE_DENSE_LINE))
-                .text_color(theme.muted_foreground)
-                .child(d.text.clone())
-        }));
-
-    v_flex()
-        .w_full()
-        .min_w_0()
-        .child(line)
-        .children(had_escaped.then(|| render_escaped_notice(theme)))
-}
-
-/// Where a tool call row sits among its neighbours. Tool call rows that follow each other form
-/// one bordered list: they touch, and only the first and last rows carry the outer edges.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ToolEdges {
-    pub(crate) joins_above: bool,
-    pub(crate) joins_below: bool,
-}
-
-/// The edges of row `ix`. A row that is not a tool call has no edges to join.
-pub(crate) fn tool_edges(rows: &[AgentConversationRow], ix: usize) -> ToolEdges {
-    let is_tool =
-        |row: Option<&AgentConversationRow>| matches!(row, Some(AgentConversationRow::ToolCall(_)));
-    if !is_tool(rows.get(ix)) {
-        return ToolEdges::default();
+    let on_toggle = header.on_toggle.clone();
+    let button = Button::new(ElementId::Name(
+        format!("agent-tool-group-{}", header.id).into(),
+    ))
+    .ghost()
+    .w_full()
+    .h_auto()
+    .px(px(SPACE_3 + SPACE_1))
+    .py(px(SPACE_3 - SPACE_1))
+    .justify_start()
+    .tab_stop(true)
+    .accessibility_label(format!("{}, {state}", header.summary))
+    .on_click(move |_, window, cx| on_toggle(window, cx))
+    .child(
+        h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .gap(px(SPACE_3))
+            .child(chevron.icon(10.0).text_color(theme.muted_foreground))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_normal()
+                    .text_size(px(TYPE_DENSE_SIZE))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(header.summary.clone()),
+            ),
+    );
+    let mut frame = div().w_full().min_w_0().child(button);
+    if !collapsed {
+        frame = frame.border_b_1().border_color(theme.border);
     }
-    ToolEdges {
-        joins_above: ix > 0 && is_tool(rows.get(ix - 1)),
-        joins_below: is_tool(rows.get(ix + 1)),
-    }
+    frame
 }
 
-/// Frames one tool call row. Each row has a top rule, which is also the divider between grouped
-/// rows; the list's outer corners and bottom rule belong to its first and last row.
-fn render_tool_frame(child: impl IntoElement, edges: ToolEdges, theme: &Theme) -> impl IntoElement {
-    let mut frame = div()
+/// Frames one tool call row of a group.
+fn render_tool_frame(
+    child: Entity<ToolCallRow>,
+    group: &ToolGroup,
+    theme: &Theme,
+) -> gpui_kit::Div {
+    let mut frame = v_flex()
         .w_full()
         .min_w_0()
         .overflow_hidden()
         .border_l_1()
         .border_r_1()
-        .border_t_1()
         .border_color(theme.border)
         .bg(theme.background);
-    if !edges.joins_above {
-        frame = frame.rounded_t(px(RADIUS_CONTROL));
+    if !group.joins_above {
+        frame = frame.border_t_1().rounded_t(px(RADIUS_CARD));
     }
-    if !edges.joins_below {
-        frame = frame.border_b_1().rounded_b(px(RADIUS_CONTROL));
+    if !group.joins_below || group.collapsed {
+        frame = frame.border_b_1().rounded_b(px(RADIUS_CARD));
     }
-    frame.child(child)
+    frame = frame.children(
+        group
+            .header
+            .as_ref()
+            .map(|header| render_group_header(header, group.collapsed, theme)),
+    );
+    if group.collapsed {
+        return frame;
+    }
+    let pad_top = if group.joins_above { 0.0 } else { SPACE_2 };
+    let pad_bottom = if group.joins_below { 0.0 } else { SPACE_2 };
+    frame.child(
+        div()
+            .w_full()
+            .pt(px(pad_top))
+            .pb(px(pad_bottom))
+            .child(child),
+    )
+}
+
+/// The space under a row. Rows of one group touch, and a hidden row takes no space.
+fn row_gap(row: &AgentConversationRow, context: &RowContext) -> f32 {
+    let group = &context.group;
+    match row {
+        AgentConversationRow::Thinking(_) if context.hide_thinking => 0.0,
+        AgentConversationRow::ToolCall(_) if group.collapsed => {
+            if group.header.is_some() {
+                SPACE_4
+            } else {
+                0.0
+            }
+        }
+        _ if group.joins_below => 0.0,
+        _ => SPACE_4,
+    }
 }
 
 pub(crate) fn render_conversation_row(
     ix: usize,
     row: Option<&AgentConversationRow>,
-    edges: ToolEdges,
+    context: RowContext,
     theme: &Theme,
 ) -> impl IntoElement + use<> {
     let Some(row) = row else {
         return div().into_any_element();
     };
+    let gap = row_gap(row, &context);
     let inner = match row {
         AgentConversationRow::UserMessage { id, escaped } => {
             render_user_message_row(id, escaped, theme).into_any_element()
@@ -428,9 +341,15 @@ pub(crate) fn render_conversation_row(
         AgentConversationRow::AgentText { id, raw, escaped } => {
             render_agent_text_row(id, raw, escaped, theme).into_any_element()
         }
+        AgentConversationRow::Thinking(_) if context.hide_thinking => div().into_any_element(),
         AgentConversationRow::Thinking(entity) => entity.clone().into_any_element(),
+        AgentConversationRow::ToolCall(_)
+            if context.group.collapsed && context.group.header.is_none() =>
+        {
+            div().into_any_element()
+        }
         AgentConversationRow::ToolCall(entity) => {
-            render_tool_frame(entity.clone(), edges, theme).into_any_element()
+            render_tool_frame(entity.clone(), &context.group, theme).into_any_element()
         }
         AgentConversationRow::Approval(entity) => entity.clone().into_any_element(),
         AgentConversationRow::Plan(entity) => entity.clone().into_any_element(),
@@ -439,28 +358,18 @@ pub(crate) fn render_conversation_row(
         } => entity.clone().into_any_element(),
         AgentConversationRow::Question { card: None, .. } => div().into_any_element(),
         AgentConversationRow::EndLine { kind, detail } => {
-            render_end_line_row(ix, *kind, detail.as_ref(), theme).into_any_element()
+            render_end_line_row(ix, *kind, detail.as_ref(), context.error_actions, theme)
+                .into_any_element()
         }
     };
 
-    // Grouped tool call rows touch: only a row with no tool call below it leaves a gap.
-    let pad_bottom = if edges.joins_below { 0.0 } else { SPACE_4 };
+    let top = if ix == 0 { SPACE_4 } else { 0.0 };
     div()
         .w_full()
         .min_w_0()
-        .px(px(SPACE_3))
-        .pb(px(pad_bottom))
+        .px(px(SPACE_5))
+        .pt(px(top))
+        .pb(px(gap))
         .child(inner)
         .into_any_element()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::empty_state_title;
-
-    #[test]
-    fn empty_state_asks_for_a_key_until_one_is_set() {
-        assert_eq!(empty_state_title(false), "Connect a provider");
-        assert_eq!(empty_state_title(true), "Ask about this mission");
-    }
 }

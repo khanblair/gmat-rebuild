@@ -6,8 +6,9 @@ use crate::components::agent_model::{ApprovalRequest, ToolCallItem};
 use crate::components::plan_model::PlanRequest;
 use crate::components::question_model::QuestionRequest;
 
-/// Shown in the agent panel and status bar while `bypass` is on.
-pub const BYPASS_WARNING: &str = "Bypass is on: nothing asks before files change or actions run.";
+/// Shown above the chat box while `bypass` is on.
+pub const BYPASS_WARNING: &str = "Bypass is on. Nothing asks first, so text in a script could \
+                                  make the agent delete files. Every action is still logged.";
 
 /// Permission mode matching `docs/security.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -64,14 +65,12 @@ impl PermissionMode {
     /// One-line summary of what this mode allows, from `docs/security.md`.
     pub fn description(self) -> &'static str {
         match self {
-            Self::ReadOnly => "Allows read actions; refuses edits and external actions.",
-            Self::Ask => "Allows reads; asks for edits and external actions.",
-            Self::Auto => "Allows reads and edits; asks for external actions.",
-            Self::Plan => {
-                "Allows reads only; the agent proposes a plan and waits for your approval."
-            }
+            Self::ReadOnly => "Reads scripts and results. It refuses edits and runs.",
+            Self::Ask => "Reads freely, and asks before every edit and run.",
+            Self::Auto => "Edits and clean runs go ahead. Asks for external actions.",
+            Self::Plan => "Proposes a plan first. Changes nothing until you approve.",
             Self::Bypass => {
-                "Nothing asks, so text that tricks the agent can change files or send data away."
+                "Nothing asks. Text in a script could make the agent delete files or send data away."
             }
         }
     }
@@ -103,6 +102,8 @@ pub enum TurnEnd {
     Done,
     Stopped,
     Error,
+    /// A line from the app that is not the end of a turn, such as "a rule could not be saved".
+    Notice,
 }
 
 impl TurnEnd {
@@ -111,6 +112,7 @@ impl TurnEnd {
             Self::Done => "Done",
             Self::Stopped => "Stopped",
             Self::Error => "Error",
+            Self::Notice => "Notice",
         }
     }
 
@@ -119,6 +121,7 @@ impl TurnEnd {
             Self::Done => LucideIcon::CircleCheck,
             Self::Stopped => LucideIcon::Square,
             Self::Error => LucideIcon::CircleX,
+            Self::Notice => LucideIcon::TriangleAlert,
         }
     }
 
@@ -127,6 +130,7 @@ impl TurnEnd {
             Self::Done => theme.success,
             Self::Stopped => theme.muted_foreground,
             Self::Error => theme.danger,
+            Self::Notice => theme.warning,
         }
     }
 }
@@ -215,6 +219,8 @@ pub enum ConversationItem {
     Thinking {
         id: String,
         text: String,
+        /// How long the reasoning took, once the model has moved on.
+        seconds: Option<u64>,
     },
     ToolCall(ToolCallItem),
     Approval(ApprovalRequest),

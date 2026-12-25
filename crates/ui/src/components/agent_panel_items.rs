@@ -64,11 +64,22 @@ impl AgentPanel {
     ) {
         let card = cx.new(|cx| ApprovalCard::new(request, cx));
         let sub = cx.subscribe(&card, |_, _, event, cx| {
-            let ApprovalCardEvent::Decision { id, decision } = event;
-            cx.emit(AgentPanelEvent::ApprovalAction {
-                id: id.clone(),
-                decision: *decision,
-            });
+            let panel_event = match event {
+                ApprovalCardEvent::Decision { id, decision } => AgentPanelEvent::ApprovalAction {
+                    id: id.clone(),
+                    decision: *decision,
+                },
+                ApprovalCardEvent::Undo {
+                    id,
+                    path,
+                    after_digest,
+                } => AgentPanelEvent::UndoEdit {
+                    id: id.clone(),
+                    path: path.clone(),
+                    after_digest: after_digest.clone(),
+                },
+            };
+            cx.emit(panel_event);
         });
         self.rows.push(AgentConversationRow::Approval(card.clone()));
         self.entry_views.push(AgentEntryView::Approval(card));
@@ -103,7 +114,12 @@ impl AgentPanel {
             ConversationItem::UserMessage { id, text } => {
                 self.rows.push(prepare_user_message(id, text));
             }
-            ConversationItem::Thinking { text, .. } => self.push_thinking(text, cx),
+            ConversationItem::Thinking { text, seconds, .. } => {
+                self.push_thinking(text, cx);
+                if let Some(AgentConversationRow::Thinking(row)) = self.rows.last() {
+                    row.update(cx, |row, cx| row.set_seconds(seconds, cx));
+                }
+            }
             ConversationItem::AgentText { id, text } => {
                 self.rows.push(prepare_agent_text(id, text));
             }

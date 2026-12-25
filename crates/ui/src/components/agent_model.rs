@@ -66,7 +66,10 @@ pub enum ToolCallState {
     Running,
     Done,
     Failed,
+    /// The user denied the request, so the action did not run.
     Refused,
+    /// The user stopped the turn before the action reported a result.
+    Stopped,
 }
 
 impl ToolCallState {
@@ -75,7 +78,8 @@ impl ToolCallState {
             Self::Running => "Running",
             Self::Done => "Done",
             Self::Failed => "Failed",
-            Self::Refused => "Refused",
+            Self::Refused => "Denied",
+            Self::Stopped => "Stopped",
         }
     }
 
@@ -84,7 +88,8 @@ impl ToolCallState {
             Self::Running => LucideIcon::Activity,
             Self::Done => LucideIcon::CircleCheck,
             Self::Failed => LucideIcon::CircleX,
-            Self::Refused => LucideIcon::Square,
+            Self::Refused => LucideIcon::Slash,
+            Self::Stopped => LucideIcon::Square,
         }
     }
 
@@ -92,8 +97,9 @@ impl ToolCallState {
         match self {
             Self::Running => theme.primary,
             Self::Done => theme.success,
-            Self::Failed => theme.danger,
-            Self::Refused => theme.warning,
+            Self::Failed => theme.warning,
+            Self::Refused => theme.danger,
+            Self::Stopped => theme.muted_foreground,
         }
     }
 }
@@ -171,7 +177,13 @@ pub struct ToolCallItem {
 pub enum ApprovalState {
     Pending,
     Allowed,
+    /// Allowed, and the user also allowed edits for the rest of the session.
+    AllowedForSession,
     Refused,
+    /// The request could no longer be answered, for example after a mode change.
+    Expired,
+    /// The user stopped the turn while the request was open.
+    ExpiredByStop,
 }
 
 impl ApprovalState {
@@ -179,23 +191,23 @@ impl ApprovalState {
         match self {
             Self::Pending => "Pending approval",
             Self::Allowed => "Allowed",
-            Self::Refused => "Refused",
+            Self::AllowedForSession => "Allowed, and edits are allowed for this session",
+            Self::Refused => "Denied",
+            Self::Expired => "Expired",
+            Self::ExpiredByStop => "Expired when you stopped the turn",
         }
     }
 
-    pub fn icon(self) -> LucideIcon {
-        match self {
-            Self::Pending => LucideIcon::TriangleAlert,
-            Self::Allowed => LucideIcon::CircleCheck,
-            Self::Refused => LucideIcon::Square,
-        }
+    /// True when the user allowed the request.
+    pub fn is_allowed(self) -> bool {
+        matches!(self, Self::Allowed | Self::AllowedForSession)
     }
 
     pub fn color(self, theme: &Theme) -> Hsla {
         match self {
             Self::Pending => theme.warning,
-            Self::Allowed => theme.success,
-            Self::Refused => theme.muted_foreground,
+            Self::Allowed | Self::AllowedForSession => theme.success,
+            Self::Refused | Self::Expired | Self::ExpiredByStop => theme.muted_foreground,
         }
     }
 }
@@ -367,6 +379,12 @@ pub enum ApprovalCardEvent {
         id: String,
         decision: ApprovalDecision,
     },
+    /// The user pressed "Undo edit" on an allowed card. `id` is the edit's tool row.
+    Undo {
+        id: String,
+        path: String,
+        after_digest: String,
+    },
 }
 /// Event emitted by the agent panel for child interactions, input actions, and mode changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,6 +416,10 @@ pub enum AgentPanelEvent {
         text: String,
     },
     StopTurn,
+    /// The user asked to send the last message again after a failed turn.
+    Retry,
+    /// The user asked for an empty conversation.
+    NewChat,
     ModeChanged {
         mode: PermissionMode,
     },

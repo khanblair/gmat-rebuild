@@ -5,8 +5,9 @@ use std::rc::Rc;
 
 use gpui_kit::{App, Context, IntoElement, Window, component::Theme};
 
-use super::AgentPanel;
+use super::{AgentPanel, tokens::token_total_text};
 use crate::components::{
+    ProviderKind,
     agent_panel_rows::CloseCallback,
     composer::{self, ComposerProps},
 };
@@ -37,9 +38,43 @@ impl AgentPanel {
                 stop_focus: &self.stop_focus,
                 on_send,
                 on_stop,
+                foot: foot_text(self.model_choice.selected(), self.reported_tokens),
             },
             theme,
             cx,
         )
+    }
+}
+
+/// The line under the chat box: who gets what the user types and what the agent reads, then the
+/// tokens the providers reported, or how Return works.
+fn foot_text(provider: Option<ProviderKind>, tokens: u64) -> String {
+    let who = provider.map_or_else(String::new, |provider| {
+        format!(
+            "{} gets this chat and the script text the agent reads. ",
+            provider.label()
+        )
+    });
+    let rest = token_total_text(tokens)
+        .unwrap_or_else(|| "Return sends, Shift Return adds a line.".to_owned());
+    format!("{who}{rest}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::foot_text;
+    use crate::components::ProviderKind;
+
+    #[test]
+    fn the_foot_names_the_provider_only_when_one_is_chosen() {
+        assert_eq!(
+            foot_text(None, 0),
+            "Return sends, Shift Return adds a line."
+        );
+        assert_eq!(
+            foot_text(Some(ProviderKind::Claude), 3060),
+            "Claude gets this chat and the script text the agent reads. \
+             3,060 tokens this session."
+        );
     }
 }

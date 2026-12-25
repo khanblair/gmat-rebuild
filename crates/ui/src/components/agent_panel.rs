@@ -1,45 +1,45 @@
-//! Virtualized agent conversation panel with state indicator, `ModeMenu`, and composer.
+//! Virtualized agent conversation panel with its header, chat box and mode, model and effort
+//! menus.
 
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Render, Role, StatefulInteractiveElement as _, StyleRefinement,
-    Styled, Subscription, TestSupportExt as _, Window,
+    IntoElement, ParentElement, Render, Styled, Subscription, TestSupportExt as _, Window,
     component::{
         ActiveTheme as _, Theme,
         input::{InputEvent, TextareaState},
-        message_scroller::{MessageScroller, MessageScrollerState},
+        message_scroller::MessageScrollerState,
         v_flex,
     },
-    div,
+    div, px,
 };
 
-use crate::components::{
-    agent_conversation_model::{
-        AgentConversationState, AgentTurnState, BYPASS_WARNING, ModeMenuEvent, PermissionMode,
+use crate::{
+    components::{
+        agent_conversation_model::{AgentTurnState, ModeMenuEvent, PermissionMode},
+        agent_model::AgentPanelEvent,
+        agent_panel_empty::MissionContext,
+        agent_panel_header::{AgentHeaderProps, agent_close_tooltip, render_agent_header},
+        agent_panel_question::{fill_question_cards, question_cards_in},
+        agent_panel_rows::{AgentConversationRow, AgentEntryView, CloseCallback},
+        composer::{EnterAction, enter_action},
+        mode_menu::ModeMenu,
+        model_menu::ModelMenu,
+        question_card::QuestionCard,
+        session_allowance_model::SessionAllowanceRow,
+        thinking_effort::ThinkingEffort,
+        thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
     },
-    agent_model::{AgentPanelEvent, AgentPanelState},
-    agent_panel_question::{fill_question_cards, question_cards_in},
-    agent_panel_rows::{
-        AgentConversationRow, AgentEntryView, AgentHeaderProps, CloseCallback, agent_close_tooltip,
-        render_agent_header, render_conversation_row, render_empty_state, render_working_line,
-        tool_edges,
-    },
-    composer::{EnterAction, enter_action},
-    mode_menu::ModeMenu,
-    model_menu::ModelMenu,
-    question_card::QuestionCard,
-    safe_text::escape_layout_text,
-    session_allowance_model::SessionAllowanceRow,
-    thinking_effort::ThinkingEffort,
-    thinking_menu::{ThinkingMenu, ThinkingMenuEvent},
+    tokens::{SPACE_3, SPACE_5, TYPE_DENSE_SIZE},
 };
 
 mod allowances;
+mod body;
 mod composer_view;
 mod model_choice;
 mod permissions;
+mod state;
 mod tokens;
 
 use self::model_choice::{ModelChoice, new_model_menu};
@@ -66,6 +66,13 @@ pub struct AgentPanel {
     overlay: bool,
     on_close: Option<CloseCallback>,
     on_open_settings: Option<CloseCallback>,
+    mission: MissionContext,
+    /// Tool call groups the user closed, by the id of their first call.
+    collapsed_groups: BTreeSet<String>,
+    /// (approval request id, tool call id).
+    approval_calls: Vec<(String, String)>,
+    /// The hint the text field shows now.
+    placeholder_shown: String,
     _subs: Vec<Subscription>,
     pub(super) row_subs: Vec<Subscription>,
 }
@@ -79,9 +86,8 @@ impl AgentPanel {
         let scroller_state = cx.new(|cx| MessageScrollerState::new(0, cx));
         let input_state = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .auto_grow(1, 8)
+                .auto_grow(2, 8)
                 .submit_on_enter(true)
-                .placeholder("Ask the agent about your mission...")
         });
 
         let mode_sub = cx.subscribe(&mode_menu, |_, _, event, cx| {
@@ -115,6 +121,10 @@ impl AgentPanel {
             overlay: false,
             on_close: None,
             on_open_settings: None,
+            mission: MissionContext::default(),
+            collapsed_groups: BTreeSet::new(),
+            approval_calls: Vec::new(),
+            placeholder_shown: String::new(),
             _subs: vec![mode_sub, thinking_sub, input_sub],
             row_subs: Vec::new(),
         }
@@ -244,145 +254,20 @@ impl AgentPanel {
         self.scroller_state.read(cx).is_following_tail()
     }
 
-    /// Replaces only the tool call / approval entries (legacy setter kept for existing callers).
-    pub fn set_entries_state(&mut self, state: AgentPanelState, cx: &mut Context<Self>) {
-        self.rows.clear();
-        self.entry_views.clear();
-        self.row_subs.clear();
-
-        if let AgentPanelState::Filled(entries) = state {
-            for entry in entries {
-                self.push_entry(entry, cx);
-            }
-        }
-        let count = self.rows.len();
-        self.scroller_state.update(cx, |s, cx| s.reset(count, cx));
-        cx.notify();
-    }
-
-    /// Replaces the entire conversation state, permission mode, and turn state.
-    pub fn set_conversation_state(
-        &mut self,
-        state: AgentConversationState,
-        cx: &mut Context<Self>,
-    ) {
-        self.mode_menu
-            .update(cx, |menu, cx| menu.set_mode(state.mode, cx));
-        self.turn_state = state.turn_state;
-        self.rows.clear();
-        self.entry_views.clear();
-        self.row_subs.clear();
-
-        for item in state.items {
-            self.push_conversation_item(item, cx);
-        }
-        let count = self.rows.len();
-        self.scroller_state.update(cx, |s, cx| {
-            // A reset follows the tail again, so remember a place the user scrolled up to.
-            let scrolled_up = !s.is_following_tail();
-            let place = s.logical_scroll_top();
-            s.reset(count, cx);
-            if count == 0 {
-                return;
-            }
-            if scrolled_up {
-                s.scroll_to_offset(place, cx);
-            } else {
-                s.scroll_to_end(cx);
-            }
+    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let panel = cx.entity().downgrade();
+        let on_new_chat: CloseCallback = Rc::new(move |_, cx| {
+            let _ = panel.update(cx, |_, cx| cx.emit(AgentPanelEvent::NewChat));
         });
-        cx.notify();
-    }
-
-    /// Appends streaming text to the trailing agent text message, or starts a new one.
-    pub fn append_agent_text(&mut self, delta: &str, cx: &mut Context<Self>) {
-        if let Some(AgentConversationRow::AgentText { raw, escaped, .. }) = self.rows.last_mut() {
-            raw.push_str(delta);
-            *escaped = escape_layout_text(raw);
-            let last = self.rows.len() - 1;
-            self.scroller_state.update(cx, |s, cx| {
-                s.remeasure_items(last..last + 1, cx);
-            });
-            cx.notify();
-            return;
-        }
-
-        let id = format!("agent-stream-{}", self.next_message_id);
-        self.next_message_id += 1;
-        self.rows.push(AgentConversationRow::AgentText {
-            id,
-            raw: delta.to_owned(),
-            escaped: escape_layout_text(delta),
-        });
-        self.scroller_state.update(cx, |s, cx| {
-            s.append(1, cx);
-        });
-        cx.notify();
-    }
-
-    pub fn set_turn_state(&mut self, state: AgentTurnState, cx: &mut Context<Self>) {
-        self.turn_state = state;
-        cx.notify();
-    }
-
-    pub fn submit_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.turn_state.is_running() {
-            return;
-        }
-        let raw = self.input_state.read(cx).value().to_string();
-        if raw.trim().is_empty() {
-            return;
-        }
-        self.input_state
-            .update(cx, |state, cx| state.set_value("", window, cx));
-        cx.emit(AgentPanelEvent::SendMessage { text: raw });
-        cx.notify();
-    }
-
-    pub fn stop_turn(&mut self, cx: &mut Context<Self>) {
-        if !self.turn_state.is_running() {
-            return;
-        }
-        cx.emit(AgentPanelEvent::StopTurn);
-        cx.notify();
-    }
-
-    fn render_body(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        if self.rows.is_empty() {
-            let connected = !self.model_choice.providers().is_empty();
-            let open_settings = self.on_open_settings.clone();
-            return render_empty_state(connected, open_settings, cx).into_any_element();
-        }
-
-        let entity = cx.entity().clone();
-        let rendered_indices = self.rendered_indices.clone();
-        let scroller = MessageScroller::new(
-            "agent-conversation-scroller",
-            self.scroller_state.clone(),
-            move |ix, _, cx| {
-                rendered_indices.borrow_mut().insert(ix);
-                let theme = cx.theme().clone();
-                let panel = entity.read(cx);
-                let edges = tool_edges(&panel.rows, ix);
-                render_conversation_row(ix, panel.rows.get(ix), edges, &theme)
+        render_agent_header(
+            AgentHeaderProps {
+                overlay: self.overlay,
+                on_close: self.on_close.clone(),
+                turn: self.turn_state,
+                on_new_chat,
             },
+            cx,
         )
-        // Each row brings its own gap, so grouped tool call rows can touch.
-        .with_row_style(StyleRefinement::default().pb_0())
-        .with_jump_button_label("Jump to latest")
-        .size_full();
-
-        div()
-            .id("agent-entry-list")
-            .test_support()
-            .role(Role::List)
-            .aria_label("Agent conversation")
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .overflow_hidden()
-            .child(scroller)
-            .into_any_element()
     }
 }
 
@@ -405,31 +290,27 @@ fn subscribe_input(
     )
 }
 
+/// The warning that the saved rules file is broken.
 fn danger_line(text: String, theme: &Theme) -> impl IntoElement {
-    div().px_2().py_1().text_color(theme.danger).child(text)
+    div()
+        .px(px(SPACE_5))
+        .py(px(SPACE_3))
+        .text_size(px(TYPE_DENSE_SIZE))
+        .text_color(theme.danger)
+        .child(text)
 }
 
 impl Render for AgentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         fill_question_cards(&mut self.rows, &mut self.row_subs, window, cx);
+        self.sync_placeholder(window, cx);
         self.rendered_indices.borrow_mut().clear();
         let theme = cx.theme().clone();
-        let header = render_agent_header(
-            AgentHeaderProps {
-                overlay: self.overlay,
-                on_close: self.on_close.clone(),
-            },
-            cx,
-        );
-        let working = self
-            .turn_state
-            .is_running()
-            .then(|| render_working_line(&theme));
+        let header = self.render_header(cx);
         let body = self.render_body(cx);
         let allowances = self.render_allowances(&theme, cx);
         let rules_problem = self.rules_problem.clone().map(|m| danger_line(m, &theme));
-        let bypass_notice = (self.mode(cx) == PermissionMode::Bypass)
-            .then(|| danger_line(BYPASS_WARNING.to_owned(), &theme));
+        let banner = self.render_banner(&theme, cx);
         let composer = self.render_composer(&theme, cx);
 
         v_flex()
@@ -437,9 +318,6 @@ impl Render for AgentPanel {
             .test_support()
             .size_full()
             .min_w_0()
-            .bg(theme.sidebar)
-            .border_l_1()
-            .border_color(theme.sidebar_border)
             .track_focus(&self.panel_focus)
             .tab_stop(true)
             .focus_visible(|style| style.border_2().border_color(theme.ring))
@@ -452,10 +330,9 @@ impl Render for AgentPanel {
                     .overflow_hidden()
                     .child(body),
             )
-            .children(working)
             .children(allowances)
             .children(rules_problem)
-            .children(bypass_notice)
+            .children(banner)
             .child(composer)
     }
 }
