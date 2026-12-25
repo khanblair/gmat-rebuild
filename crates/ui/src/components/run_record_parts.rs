@@ -214,7 +214,8 @@ fn goal_status(status: &GoalStatus, unit: &str, theme: &Theme) -> AnyElement {
             .items_center()
             .text_color(color)
             .child(glyph.icon(12.0).text_color(color))
-            .child(words)
+            // A long miss wraps in its column; a cut number would read as another number.
+            .child(div().min_w_0().child(words))
             .into_any_element()
     };
     match status {
