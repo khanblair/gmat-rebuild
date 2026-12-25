@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use app_core::engine_catalog::CatalogError;
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{Entity, TestAppContext, VisualTestContext, test::TestWindowExt as _};
 use ui::components::{FieldChange, ResourceGroup, ResourcePanelEvent, ResourceTreeEvent};
 
 use crate::resource_catalog::CatalogState;
@@ -15,6 +15,9 @@ use crate::resource_events::CatalogLoad;
 use crate::run_test_support::{FakePlan, LiveEnv, ScriptedLauncher, open_window, settle};
 use crate::script_pane::PaneState;
 use crate::shell::MainWindow;
+
+mod apply_checks;
+mod apply_hold;
 
 const MISSION: &str = "Create Spacecraft Sat;\nSat.SMA = 7000;\nBeginMissionSequence;\n";
 const TWO: &str = "Create Spacecraft Sat;\nCreate Spacecraft Other;\nBeginMissionSequence;\n";
@@ -259,6 +262,27 @@ fn a_field_edit_writes_the_value_through_the_action(cx: &mut TestAppContext) {
     });
     wait_until(cx, |_| file_text(&env).contains("Sat.SMA = 7100"));
     wait_until(cx, |cx| editor_text(cx, &shell) == file_text(&env));
+}
+
+#[gpui_kit::test]
+fn the_footer_says_form_modified_until_the_value_is_applied(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("resource-footer");
+    let (shell, cx) = open_mission(cx, &env, MISSION);
+    wait_for_tree(cx, &shell, 1);
+    select_in_tree(cx, &shell, "Sat");
+    wait_until(cx, |cx| panel_resource(cx, &shell) == "Sat");
+
+    cx.update(|_, cx| {
+        let panel = shell.read(cx).resource_book.panel.clone();
+        panel.update(cx, |panel, cx| {
+            let index = panel.form().index_of("SMA").expect("SMA field");
+            panel.set_field_text(index, "7100", cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| {
+        assert_eq!(window.find("sb-sync").label(), Some("Form modified"));
+    });
 }
 
 #[gpui_kit::test]
