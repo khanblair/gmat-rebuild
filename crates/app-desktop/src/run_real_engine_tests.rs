@@ -90,7 +90,7 @@ fn real_engine_simple_script_ends_completed(cx: &mut TestAppContext) {
                 .find("run-outcome-badge")
                 .label()
                 .unwrap_or("")
-                .starts_with("Completed")
+                .starts_with("Succeeded")
         );
         assert!(!shell.read(cx).runner().expect("runner").is_polling());
     });
@@ -117,7 +117,7 @@ fn real_engine_target_not_converged_never_shows_completed(cx: &mut TestAppContex
         let badge = window.find("run-outcome-badge");
         let label = badge.label().expect("badge label");
         assert!(label.starts_with("Not converged"), "got: {label}");
-        assert!(!label.contains("Completed"));
+        assert!(!label.contains("Succeeded"));
         assert!(!shell.read(cx).runner().expect("runner").is_polling());
     });
 }

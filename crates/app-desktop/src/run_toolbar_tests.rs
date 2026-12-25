@@ -240,7 +240,7 @@ fn outcome_badges_show_non_success_styling_for_unverified_and_not_converged(
     for &outcome in RunOutcome::ALL {
         let badge = RunOutcomeBadge::new(outcome).duration(Duration::from_millis(1200));
         assert_eq!(badge.label(), outcome.label());
-        assert_eq!(badge.icon(), outcome.icon());
+        assert_eq!(badge.icon(), outcome.glyph());
         if outcome == RunOutcome::Completed {
             assert!(outcome.is_success());
             assert_eq!(outcome.color(&theme), theme.success);
@@ -338,7 +338,7 @@ fn toolbar_is_toolbar_height_with_square_icon_buttons(cx: &mut TestAppContext) {
             "toolbar should stay at {TOOLBAR_HEIGHT} px, got {:?}",
             bar.size.height
         );
-        for id in ["tb-new", "tb-open", "tb-save"] {
+        for id in ["tb-toggle-left", "tb-pause", "tb-stop", "tb-toggle-agent"] {
             let size = window.find(id).bounds().size;
             assert!(
                 (f32::from(size.width) - f32::from(size.height)).abs() <= 1.0,
@@ -349,17 +349,30 @@ fn toolbar_is_toolbar_height_with_square_icon_buttons(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn mission_name_sits_near_the_middle_at_1280(cx: &mut TestAppContext) {
+fn run_status_sits_near_the_middle_at_1280(cx: &mut TestAppContext) {
     let (_shell, cx) = open_window(cx, 1280.0, 800.0);
     cx.update(|window, _| {
         let bar = window.find("run-toolbar").bounds();
-        let name = window.find("toolbar-mission-name").bounds();
-        let offset = (f32::from(name.center().x) - f32::from(bar.center().x)).abs();
+        let status = window.find("run-toolbar-status").bounds();
+        let offset = (f32::from(status.center().x) - f32::from(bar.center().x)).abs();
         assert!(
-            offset <= 40.0,
-            "mission name is {offset} px off the middle of the bar"
+            offset <= 60.0,
+            "run status is {offset} px off the middle of the bar"
         );
     });
+}
+
+#[gpui_kit::test]
+fn the_file_menu_hides_the_messages_panel(cx: &mut TestAppContext) {
+    let (shell, cx) = open_window(cx, 1280.0, 800.0);
+    let trigger = cx.update(|window, _| window.find("tb-file").bounds().center());
+    cx.simulate_click(trigger, Modifiers::default());
+    settle(cx);
+    // Up from no choice lands on the last item, the Messages switch.
+    press_key(cx, "up");
+    press_key(cx, "enter");
+    settle(cx);
+    cx.update(|_, cx| assert!(!shell.read(cx).messages_visible()));
 }
 
 #[gpui_kit::test]
@@ -368,16 +381,12 @@ fn mission_name_overlaps_no_button_at_960(cx: &mut TestAppContext) {
     cx.update(|window, _| {
         let name = window.find("toolbar-mission-name").bounds();
         let ids = [
-            "tb-new",
-            "tb-open",
-            "tb-recent",
-            "tb-save",
             "tb-run",
             "tb-pause",
             "tb-stop",
             "run-toolbar-status",
             "tb-toggle-left",
-            "tb-toggle-messages",
+            "tb-settings",
             "tb-toggle-agent",
         ];
         for id in ids {
@@ -409,12 +418,12 @@ fn status_bar_shows_no_sync_state_without_a_mission(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn status_bar_shows_no_mode_outside_bypass(cx: &mut TestAppContext) {
+fn status_bar_shows_the_mode_outside_bypass(cx: &mut TestAppContext) {
     let (_shell, cx) = open_window(cx, 1280.0, 800.0);
     cx.update(|window, _| {
-        assert!(
-            window.try_find("sb-permission-mode").is_none(),
-            "mode text should show only in Bypass"
+        assert_eq!(
+            window.find("sb-permission-mode").label(),
+            Some("Permission mode: Ask")
         );
     });
 }

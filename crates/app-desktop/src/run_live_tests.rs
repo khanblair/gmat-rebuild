@@ -33,13 +33,13 @@ fn run_to_completed_shows_badge_messages_and_stops_polling(cx: &mut TestAppConte
             window.find("sb-engine-version").label(),
             Some("GMAT R2026a-fake")
         );
-        assert_eq!(window.find("sb-sync").label(), Some("In sync"));
+        assert_eq!(window.find("sb-sync").label(), Some("Synchronized"));
         assert!(
             window
                 .find("run-outcome-badge")
                 .label()
                 .unwrap_or("")
-                .starts_with("Completed")
+                .starts_with("Succeeded")
         );
         assert_eq!(window.find("tb-run").label(), Some("Run"));
         assert!(
@@ -51,10 +51,17 @@ fn run_to_completed_shows_badge_messages_and_stops_polling(cx: &mut TestAppConte
         );
         assert!(
             window
-                .find("message-row-1")
+                .find("message-row-2")
                 .label()
                 .unwrap_or("")
                 .contains("Solver DC1: converged")
+        );
+        assert!(
+            window
+                .find("message-row-1")
+                .label()
+                .unwrap_or("")
+                .contains("Run started.")
         );
     });
     assert_eq!(launcher.launches(), 1);
@@ -83,7 +90,7 @@ fn not_converged_never_looks_completed_and_shows_reason(cx: &mut TestAppContext)
         let badge = window.find("run-outcome-badge");
         let label = badge.label().expect("badge label");
         assert!(label.starts_with("Not converged"), "got: {label}");
-        assert!(!label.contains("Completed"));
+        assert!(!label.contains("Succeeded"));
         assert!(
             window
                 .find("run-toolbar-detail")
@@ -331,4 +338,25 @@ fn closing_window_while_run_is_live_stops_run_before_closing(cx: &mut TestAppCon
             .iter()
             .any(|(actor, action)| *actor == Actor::User && action == "run.stop")
     );
+}
+
+#[gpui_kit::test]
+fn a_paused_run_says_paused_in_the_footer_and_takes_it_back(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("paused");
+    let launcher = ScriptedLauncher::new(FakePlan::StayRunningUntilStop);
+    let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), launcher));
+    start_via_click(cx);
+    pump_until(cx, &shell, |view| {
+        view.run_status().phase == RunPhase::Running
+    });
+
+    for (pause, phase) in [(true, RunPhase::Paused), (false, RunPhase::Running)] {
+        cx.update(|_, app| shell.update(app, |view, cx| view.pause_or_resume_run(pause, cx)));
+        pump_until(cx, &shell, |view| view.run_status().phase == phase);
+        cx.update(|_, app| {
+            let view = shell.read(app);
+            let runner = view.runner().expect("runner");
+            assert_eq!(runner.status_message(), Some(phase.label()));
+        });
+    }
 }
