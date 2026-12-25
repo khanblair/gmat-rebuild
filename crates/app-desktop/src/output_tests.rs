@@ -161,12 +161,13 @@ fn check_output_filled_and_keyboard(shell: &Entity<MainWindow>, cx: &mut VisualT
         );
         assert!(
             window
-                .try_find_by_label("Alpha.script, 2026-12-22T09:00:00Z, Completed")
+                .try_find_by_label("Alpha.script, 2026-12-22T09:00:00Z, Succeeded")
                 .is_some()
         );
     });
 
-    cx.simulate_keystrokes("down down enter");
+    // The run, its record row, then its first file.
+    cx.simulate_keystrokes("down down down enter");
     settle(cx);
     assert_eq!(
         *opened.borrow(),

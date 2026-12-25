@@ -32,9 +32,7 @@ fn open<'a>(
     });
     cx.simulate_resize(size(px(960.0), px(640.0)));
     settle(cx);
-    // At 960 px the window is compact, where the side panels are overlays that start closed.
-    cx.update(|window, cx| shell.update(cx, |this, cx| this.toggle_left_panel(window, cx)));
-    settle(cx);
+    // At 960 px the window is compact. The outline stays docked there.
     (shell, cx)
 }
 
@@ -339,4 +337,137 @@ fn a_search_opens_a_folded_section_that_holds_a_match(cx: &mut TestAppContext) {
     press_key(cx, "escape");
     settle(cx);
     assert!(folded(cx), "clearing the search did not fold Files again");
+}
+
+#[gpui_kit::test]
+fn the_command_panel_is_capped_closes_and_opens_again(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-command-close");
+    let (_shell, cx) = open(cx, &env);
+    click_center(cx, "mission-row-1");
+
+    assert!(
+        height(cx, "command-panel") <= height(cx, "left-panel") * 0.4,
+        "the command panel takes more than its share"
+    );
+    assert!(
+        height(cx, "mission-row-1") > 0.0,
+        "the selected row is shown"
+    );
+    cx.update(|window, _| {
+        let view = window.find("outline-scroll").bounds();
+        let row = window.find("mission-row-1").bounds();
+        assert!(
+            row.top() >= view.top() && row.bottom() <= view.bottom(),
+            "the selected row is out of view: {row:?} in {view:?}"
+        );
+    });
+
+    click_center(cx, "command-close");
+    cx.update(|window, _| {
+        assert!(window.try_find("command-panel").is_none());
+    });
+
+    click_center(cx, "mission-row-1");
+    cx.update(|window, _| {
+        assert!(window.try_find("command-panel").is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn a_compact_window_keeps_the_outline_beside_the_agent_panel(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-compact-agent");
+    let (shell, cx) = open(cx, &env);
+    cx.update(|window, cx| shell.update(cx, |this, cx| this.toggle_agent_panel(window, cx)));
+    settle(cx);
+
+    cx.update(|window, app| {
+        let outline = window.find("left-panel").bounds();
+        let agent = window.find("agent-panel").bounds();
+        assert!(
+            agent.left() >= outline.right(),
+            "the agent panel covers the outline: {agent:?} over {outline:?}"
+        );
+        let view = shell.read(app);
+        assert!(view.left_panel_open() && view.agent_panel_open());
+    });
+    // The outline still answers while the agent panel is open.
+    click_center(cx, "mission-row-0");
+    cx.update(|window, _| {
+        assert!(window.try_find("command-panel").is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn a_row_low_in_the_outline_stays_in_view_when_its_panel_opens(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-command-reveal");
+    let commands: String = (1..=30)
+        .map(|n| format!("Propagate P{n}(Sat) {{Sat.ElapsedSecs = 60}};\n"))
+        .collect();
+    let mission = format!(
+        "Create Spacecraft Sat;\nCreate Propagator Prop;\nBeginMissionSequence;\n{commands}"
+    );
+    fs::write(&env.mission_a, mission).expect("mission");
+    let launcher = ScriptedLauncher::new(FakePlan::Complete);
+    let (shell, cx) = open_window(cx, env.config(env.mission_a.clone(), launcher));
+    pump_until(cx, &shell, |view| {
+        view.mission_book.listing.commands.len() == 30
+    });
+    settle(cx);
+
+    // The lowest command row that shows whole before the panel opens.
+    let low = cx.update(|window, _| {
+        let view = window.find("outline-scroll").bounds();
+        (0..30)
+            .map(|n| format!("mission-row-{n}"))
+            .filter_map(|id| window.try_find(id.clone()).map(|row| (id, row.bounds())))
+            .rfind(|(_, row)| row.bottom() <= view.bottom())
+            .expect("a command row in view")
+    });
+    cx.simulate_click(low.1.center(), Modifiers::default());
+    settle(cx);
+    settle(cx);
+
+    cx.update(|window, _| {
+        assert!(window.try_find("command-panel").is_some());
+        let view = window.find("outline-scroll").bounds();
+        let row = window.find(low.0.clone()).bounds();
+        assert!(
+            row.top() >= view.top() && row.bottom() <= view.bottom(),
+            "the selected row {} is out of view: {row:?} in {view:?}",
+            low.0
+        );
+    });
+}
+
+/// The command panel starts at about four tenths of the sidebar, and the divider above it can be
+/// dragged.
+#[gpui_kit::test]
+fn the_command_panel_starts_near_four_tenths_and_its_divider_drags(cx: &mut TestAppContext) {
+    let env = LiveEnv::new("outline-splitter");
+    let (_shell, cx) = open(cx, &env);
+    cx.simulate_resize(size(px(1440.0), px(857.0)));
+    settle(cx);
+    click_center(cx, "mission-row-0");
+    settle(cx);
+
+    let sidebar = height(cx, "left-panel");
+    let before = height(cx, "command-panel");
+    let share = before / sidebar;
+    assert!((0.3..0.45).contains(&share), "share {share}");
+
+    let top = cx.update(|window, _| window.find("command-panel").bounds().origin);
+    let grab = point(top.x + px(20.0), top.y - px(1.0));
+    let to = point(grab.x, grab.y - px(80.0));
+    cx.simulate_mouse_down(grab, gpui_kit::MouseButton::Left, Modifiers::default());
+    settle(cx);
+    let held = Some(gpui_kit::MouseButton::Left);
+    cx.simulate_mouse_move(point(grab.x, grab.y - px(10.0)), held, Modifiers::default());
+    settle(cx);
+    cx.simulate_mouse_move(to, held, Modifiers::default());
+    settle(cx);
+    cx.simulate_mouse_up(to, gpui_kit::MouseButton::Left, Modifiers::default());
+    settle(cx);
+
+    let after = height(cx, "command-panel");
+    assert!(after > before + 40.0, "{before} -> {after}");
 }

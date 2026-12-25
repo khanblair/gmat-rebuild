@@ -3,14 +3,19 @@
 //! Runs and report files are listed and read on background threads. A result
 //! that arrives after the mission or the selected report changed is dropped.
 
+use std::collections::BTreeMap;
+
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use ui::components::{
     OutputTree, OutputTreeEvent, OutputTreeState, ReportViewer, ReportViewerState, RunRecord,
 };
 
-use crate::output_load::{ReportText, load_run_listing, read_report_text};
+use crate::documents::DocKind;
+use crate::output_load::{ReportText, list_with_lines, read_report_text};
 use crate::panels::work_area::WorkTab;
+use crate::report_writer::writer_of;
 use crate::shell::MainWindow;
+use crate::shell_documents::REPORT_KEY;
 
 /// Shown above a report that was longer than the viewer reads.
 pub(crate) const CUT_NOTICE: &str =
@@ -29,6 +34,8 @@ pub(crate) struct OutputState {
     pub(crate) read_seq: u64,
     /// The run the report in the viewer belongs to. `None` when no report is open.
     pub(crate) report_run: Option<String>,
+    /// That report's file, as the runs tree names it.
+    pub(crate) report_file: Option<String>,
     list_task: Option<Task<()>>,
     read_task: Option<Task<()>>,
     _tree_sub: Subscription,
@@ -44,17 +51,23 @@ impl OutputState {
         let tree_sub = cx.subscribe_in(
             tree,
             window,
-            |this, _, event: &OutputTreeEvent, window, cx| {
-                if let OutputTreeEvent::OpenFile { run_id, file_id } = event {
+            |this, _, event: &OutputTreeEvent, window, cx| match event {
+                OutputTreeEvent::OpenFile { run_id, file_id } => {
                     let (run_id, file_id) = (run_id.clone(), file_id.clone());
                     this.open_output_file(&run_id, &file_id, window, cx);
                 }
+                OutputTreeEvent::OpenRecord { run_id } => {
+                    let run_id = run_id.clone();
+                    this.open_record(&run_id, window, cx);
+                }
+                _ => {}
             },
         );
         Self {
             list_seq: 0,
             read_seq: 0,
             report_run: None,
+            report_file: None,
             list_task: None,
             read_task: None,
             _tree_sub: tree_sub,
@@ -82,12 +95,34 @@ impl MainWindow {
             .update(cx, |tree, cx| tree.set_state(OutputTreeState::Loading, cx));
         let bg = cx.background_executor().clone();
         let task = cx.spawn(async move |this, cx| {
-            let result = bg.spawn(async move { load_run_listing(&session) }).await;
+            let (result, lines) = bg.spawn(async move { list_with_lines(&session) }).await;
             let _ = this.update(cx, |this, cx| {
+                this.apply_sparklines(epoch, seq, lines, cx);
                 this.apply_output_listing(epoch, seq, result, cx);
             });
         });
         self.output.list_task = Some(task);
+    }
+
+    /// Gives the tree the mission and the sparklines of a listing that is still current.
+    fn apply_sparklines(
+        &mut self,
+        epoch: u64,
+        seq: u64,
+        lines: BTreeMap<String, Vec<f64>>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_epoch_current(epoch) || self.output.list_seq != seq {
+            return;
+        }
+        let mission = self
+            .runner
+            .as_ref()
+            .and_then(|runner| runner.mission_relative_path().map(str::to_owned));
+        self.output_tree.update(cx, |tree, cx| {
+            tree.set_mission(mission, cx);
+            tree.set_sparklines(lines, cx);
+        });
     }
 
     /// Clears the selected report and any pending read, then lists the new mission's runs.
@@ -96,6 +131,8 @@ impl MainWindow {
         self.output.read_task = None;
         self.report_viewer = None;
         self.output.report_run = None;
+        self.output.report_file = None;
+        self.reset_record();
         self.refresh_output(cx);
     }
 
@@ -138,6 +175,7 @@ impl MainWindow {
         let seq = self.output.read_seq;
         let name = file_id.rsplit('/').next().unwrap_or(file_id).to_owned();
         self.output.report_run = Some(run_id.to_owned());
+        self.output.report_file = Some(file_id.to_owned());
         self.open_report(
             ReportViewerState::Loading {
                 name: Some(name.clone()),
@@ -208,5 +246,53 @@ impl MainWindow {
             self.report_viewer = Some(viewer);
         }
         self.set_active_tab(WorkTab::Report, cx);
+        self.name_report_after_run(cx);
+    }
+
+    /// Puts the run's number in the report tab's title and beside the file name. A file that no
+    /// `ReportFile` of the mission writes is titled by its own name.
+    fn name_report_after_run(&mut self, cx: &mut Context<Self>) {
+        let number = self
+            .output
+            .report_run
+            .as_deref()
+            .and_then(|run| self.output_tree.read(cx).run_number(run));
+        let (title, mut origin) = match number {
+            Some(number) => (
+                format!("Report, run {number}"),
+                Some(format!("run {number}")),
+            ),
+            None => ("Report".to_owned(), None),
+        };
+        let writer = self.shown_report_writer(cx);
+        let title = match (&writer, self.output.report_file.as_deref()) {
+            (None, Some(file)) => file.rsplit('/').next().unwrap_or(file).to_owned(),
+            _ => title,
+        };
+        if let Some(writer) = writer {
+            let written = format!("written by {writer}");
+            origin = Some(match origin {
+                Some(run) => format!("{run}, {written}"),
+                None => written,
+            });
+        }
+        self.documents
+            .set_title(DocKind::Report, REPORT_KEY, &title);
+        if let Some(viewer) = &self.report_viewer {
+            viewer.update(cx, |viewer, cx| viewer.set_origin(origin, cx));
+        }
+    }
+
+    /// The `ReportFile` of the open mission that writes the report on display, if one does.
+    fn shown_report_writer(&self, cx: &Context<Self>) -> Option<String> {
+        let viewer = self.report_viewer.as_ref()?.read(cx);
+        let ReportViewerState::Filled {
+            name: Some(name), ..
+        } = viewer.state()
+        else {
+            return None;
+        };
+        let script = self.mission_pane.read(cx).editor().read(cx).text(cx);
+        writer_of(&self.resource_book.records, &script, name).map(str::to_owned)
     }
 }

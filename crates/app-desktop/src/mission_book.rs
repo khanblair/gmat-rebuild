@@ -8,9 +8,10 @@ use gpui_kit::{
     App, AppContext as _, Context, Entity, FocusHandle, IntoElement, ParentElement, Styled,
     Subscription, Task, Window,
     component::{ActiveTheme as _, v_flex},
-    div,
 };
-use ui::components::{CommandPanel, CommandPanelEvent, MissionTree, MissionTreeEvent};
+use ui::components::{
+    CommandPanel, CommandPanelEvent, MissionTree, MissionTreeEvent, outline_empty_line,
+};
 
 use crate::mission_ops::{Listing, PathErrors};
 use crate::resource_book::NO_MISSION;
@@ -30,6 +31,8 @@ pub(crate) struct MissionBook {
     pub(crate) notice: Option<String>,
     /// Why the selected command is read only, such as a shared line. `None` when it can be edited.
     pub(crate) read_only_notice: Option<String>,
+    /// The command panel is closed until a command is selected again.
+    pub(crate) panel_closed: bool,
     /// The message of the last failed write for a command, by its tree path. Cleared by a good write.
     pub(crate) errors: PathErrors,
     /// The message of the last failed write that has no command row, such as an append. Cleared by
@@ -51,7 +54,7 @@ pub(crate) struct MissionBook {
 impl MissionBook {
     /// Creates the tree and the panel, and routes their events to the window.
     pub(crate) fn new(window: &mut Window, cx: &mut Context<MainWindow>) -> Self {
-        let tree = cx.new(|cx| MissionTree::new(window, cx).without_controls());
+        let tree = cx.new(|cx| MissionTree::new(window, cx).without_controls().embedded());
         let panel = cx.new(|cx| CommandPanel::new(window, cx));
         let tree_sub = cx.subscribe_in(
             &tree,
@@ -77,6 +80,7 @@ impl MissionBook {
             listing: Listing::default(),
             notice: Some(NO_MISSION.to_string()),
             read_only_notice: None,
+            panel_closed: false,
             errors: BTreeMap::new(),
             action_error: None,
             generation: 0,
@@ -94,40 +98,22 @@ impl MissionBook {
 /// the header. The command panel shows under the outline; the summary is a document tab.
 pub(crate) fn render_mission_body(view: &MainWindow, cx: &App) -> impl IntoElement {
     let book = &view.mission_book;
-    let muted = cx.theme().muted_foreground;
+    let danger = cx.theme().danger;
     let notices = book
         .notice
         .clone()
         .into_iter()
-        .map(|message| {
-            div()
-                .px_2()
-                .py_1()
-                .text_sm()
-                .text_color(muted)
-                .child(message)
-        })
-        .chain(book.read_only_notice.clone().into_iter().map(|message| {
-            div()
-                .px_2()
-                .py_1()
-                .text_sm()
-                .text_color(muted)
-                .child(message)
-        }))
-        .chain(book.action_error.clone().into_iter().map(|message| {
-            div()
-                .px_2()
-                .py_1()
-                .text_sm()
-                .text_color(cx.theme().danger)
-                .child(message)
-        }));
-    v_flex().size_full().min_h_0().children(notices).child(
-        div()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .child(book.tree.clone()),
-    )
+        .chain(book.read_only_notice.clone())
+        .map(|message| outline_empty_line(message, cx))
+        .chain(
+            book.action_error
+                .clone()
+                .map(|message| outline_empty_line(message, cx).text_color(danger)),
+        );
+    // With no mission open the notice says so, and the tree would only offer an add button that
+    // cannot work.
+    let no_mission = book.notice.as_deref() == Some(NO_MISSION);
+    let tree =
+        (!no_mission || !book.tree.read(cx).commands().is_empty()).then(|| book.tree.clone());
+    v_flex().w_full().children(notices).children(tree)
 }

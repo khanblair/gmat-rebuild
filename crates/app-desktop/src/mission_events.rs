@@ -165,9 +165,15 @@ impl MainWindow {
     ) {
         match event {
             MissionTreeEvent::Select { path } => {
+                self.mission_book.panel_closed = false;
                 self.mission_show_selected(cx);
+                // The command panel takes room under the outline, so the row moves into view.
+                self.mission_book
+                    .tree
+                    .update(cx, |tree, cx| tree.reveal_selected(cx));
                 self.summary_select(Some(path), window, cx);
             }
+            MissionTreeEvent::Activate { path } => self.summary_open(Some(path), window, cx),
             MissionTreeEvent::Summary { path } => self.summary_toggle(Some(path), window, cx),
             MissionTreeEvent::Append { type_name } => {
                 let place = Ok(append_place(&self.mission_book.listing.commands));
@@ -217,6 +223,11 @@ impl MainWindow {
     ) {
         let new_statement = match event {
             CommandPanelEvent::StatementChanged { new_statement, .. } => new_statement,
+            CommandPanelEvent::Close => {
+                self.mission_book.panel_closed = true;
+                cx.notify();
+                return;
+            }
             CommandPanelEvent::ShowSummary => {
                 let path = self
                     .mission_book

@@ -2,10 +2,7 @@
 //! summary shows, the last answer read and the read in progress. The view is drawn in the summary
 //! tab of the work area. The reads and the window's handling of them are in `summary_wiring`.
 
-use gpui_kit::{
-    AnyElement, AppContext as _, Context, Entity, IntoElement as _, ParentElement, Styled,
-    Subscription, Task, Window, div,
-};
+use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use ui::components::{CommandSummaryEvent, CommandSummaryView};
 
 use crate::shell::MainWindow;
@@ -65,16 +62,6 @@ impl SummaryBook {
             _subs: vec![view_sub],
         }
     }
-}
-
-/// Renders the summary view. The work area shows it in the summary tab.
-pub(crate) fn render_summary_panel(book: &SummaryBook) -> AnyElement {
-    div()
-        .size_full()
-        .min_h_0()
-        .overflow_hidden()
-        .child(book.view.clone())
-        .into_any_element()
 }
 
 #[cfg(test)]

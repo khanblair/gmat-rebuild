@@ -1,6 +1,9 @@
 //! Blocking reads of run records and report files for the output tree.
 //! Every function here runs on a background thread, never on the interface thread.
 
+use std::collections::BTreeMap;
+
+use crate::run_controller::read_progress_once;
 use app_core::actions::{ActionOutput, ActionSession};
 use app_core::runs::RunOutcome as CoreOutcome;
 use serde_json::json;
@@ -38,6 +41,45 @@ pub(crate) fn load_run_listing(session: &ActionSession) -> Result<Vec<RunRecord>
         });
     }
     Ok(records)
+}
+
+/// For each run with solver data, how far its goals were from their targets at each kept
+/// iteration: the largest miss of the last solver. A run whose progress cannot be read has no
+/// line.
+pub(crate) fn load_sparklines(
+    session: &ActionSession,
+    runs: &[RunRecord],
+) -> BTreeMap<String, Vec<f64>> {
+    runs.iter()
+        .filter_map(|run| {
+            let progress = read_progress_once(session, &run.id).ok()?;
+            let solver = progress.solvers.last()?;
+            let misses: Vec<f64> = solver
+                .frames
+                .iter()
+                .filter_map(|frame| {
+                    let misses = frame.goals.iter();
+                    misses
+                        .map(|goal| (goal.achieved - goal.desired).abs())
+                        .reduce(f64::max)
+                })
+                .collect();
+            (!misses.is_empty()).then(|| (run.id.clone(), misses))
+        })
+        .collect()
+}
+
+/// The runs of the listing, or why it failed, and the sparkline of each run that has one.
+type Listing = (Result<Vec<RunRecord>, String>, BTreeMap<String, Vec<f64>>);
+
+/// Reads the run listing and then the solver data of its runs.
+pub(crate) fn list_with_lines(session: &ActionSession) -> Listing {
+    let result = load_run_listing(session);
+    let lines = result
+        .as_ref()
+        .map(|runs| load_sparklines(session, runs))
+        .unwrap_or_default();
+    (result, lines)
 }
 
 /// Reads up to `MAX_REPORT_BYTES` of a run's report file, one page at a time.
@@ -107,6 +149,10 @@ pub(crate) fn file_kind(path: &str) -> RunOutputFileKind {
     let extension = name.rsplit('.').next().unwrap_or("");
     if extension == "log" || name.starts_with("gmatlog") {
         return RunOutputFileKind::Log;
+    }
+    // The engine's copy of its startup settings is text, but no report of the mission.
+    if name.starts_with("gmat_startup_file") {
+        return RunOutputFileKind::Other;
     }
     match extension {
         "txt" | "report" | "csv" => RunOutputFileKind::Report,

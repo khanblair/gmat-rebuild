@@ -100,13 +100,14 @@ fn wait_for_one_run(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) {
     });
 }
 
-/// Focuses the tree and presses keys that open its second row (the first file).
+/// Focuses the tree and presses keys that open its third row (the first file, after the run
+/// record row).
 fn open_first_file_by_keyboard(cx: &mut VisualTestContext, shell: &Entity<MainWindow>) {
     cx.update(|window, cx| {
         let handle = shell.read(cx).output_tree().read(cx).focus_handle().clone();
         handle.focus(window, cx);
     });
-    cx.simulate_keystrokes("down down enter");
+    cx.simulate_keystrokes("down down down enter");
     settle(cx);
 }
 
@@ -152,7 +153,8 @@ fn runs_are_listed_after_a_run_ends(cx: &mut TestAppContext) {
         assert_eq!(runs[0].outcome, RunOutcome::Completed);
         assert_eq!(runs[0].files[0].name, "ReportFile1.txt");
         assert_eq!(runs[0].files[0].kind, RunOutputFileKind::Report);
-        assert_eq!(view.output_tree().read(cx).rows().len(), 2);
+        // The run, its record row and its report.
+        assert_eq!(view.output_tree().read(cx).rows().len(), 3);
         assert!(window.try_find("output-tree").is_some());
     });
 }
