@@ -319,6 +319,9 @@ fn sanitized_record(record: &RunRecord) -> RunRecord {
     let mut sanitized = record.clone();
     sanitized.id = strip_control_chars(&sanitized.id);
     sanitized.mission = strip_control_chars(&sanitized.mission);
+    for plugin in &mut sanitized.plugins_off {
+        *plugin = strip_control_chars(plugin);
+    }
     sanitized.engine_version = sanitized.engine_version.as_deref().map(strip_control_chars);
     sanitized.solver_results = sanitized
         .solver_results
