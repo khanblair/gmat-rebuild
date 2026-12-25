@@ -4,7 +4,10 @@ use std::net::{IpAddr, Ipv6Addr};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GenAiProvider, KeyStore, ProviderConfig, ProviderError, ProviderKind, ThinkingEffort};
+use crate::{
+    GenAiProvider, KeyStore, OPENROUTER_AUTO_MODEL, ProviderConfig, ProviderError, ProviderKind,
+    ThinkingEffort,
+};
 
 /// Persisted provider settings. API keys live in the Keychain, never here.
 ///
@@ -47,13 +50,23 @@ pub(crate) fn provider_from_key(
     settings: &ProviderSettings,
     api_key: &str,
 ) -> Result<GenAiProvider, ProviderError> {
+    // With no model chosen, OpenRouter routes the request itself. The others need a model.
+    let model = match settings.default_model.trim() {
+        "" if settings.kind == ProviderKind::OpenRouter => OPENROUTER_AUTO_MODEL,
+        "" => {
+            return Err(ProviderError::MissingModel {
+                provider: settings.id.clone(),
+            });
+        }
+        _ => settings.default_model.as_str(),
+    };
     let provider = GenAiProvider::new(ProviderConfig {
         kind: settings.kind,
-        model: settings.default_model.clone(),
+        model: model.to_owned(),
         api_key: api_key.to_string(),
         base_url: settings.base_url.clone(),
     })?;
-    Ok(provider.with_thinking_effort(settings.thinking_effort, &settings.default_model))
+    Ok(provider.with_thinking_effort(settings.thinking_effort, model))
 }
 
 /// Check that a custom base URL uses `https`, or `http` on a loopback address.

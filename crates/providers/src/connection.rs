@@ -8,8 +8,8 @@ use thiserror::Error;
 
 use crate::settings::provider_from_key;
 use crate::{
-    GenAiProvider, KeyStore, Message, Provider, ProviderError, ProviderSettings, redact_secret,
-    validate_base_url,
+    GenAiProvider, KeyStore, Message, Provider, ProviderError, ProviderSettings, Secret,
+    redact_secret, validate_base_url,
 };
 
 /// A failed connection test. Names the provider and the cause; never the key.
@@ -49,22 +49,27 @@ pub async fn test_connection(
     }
 }
 
-/// Key lookup and request. Returns a cause with the key already removed.
-async fn attempt(settings: &ProviderSettings, keys: Arc<dyn KeyStore>) -> Result<(), String> {
-    let lookup_id = settings.id.clone();
+/// Read the saved key on a blocking thread. A missing or blank key is an error.
+pub(crate) async fn saved_key(id: &str, keys: Arc<dyn KeyStore>) -> Result<Secret, ProviderError> {
+    let lookup_id = id.to_owned();
     let stored = tokio::task::spawn_blocking(move || keys.get(&lookup_id))
         .await
-        .map_err(|err| format!("key lookup did not finish: {err}"))?
+        .map_err(|err| ProviderError::Request {
+            status: None,
+            message: format!("key lookup did not finish: {err}"),
+        })??;
+    stored
+        .filter(|secret| !secret.expose().trim().is_empty())
+        .ok_or_else(|| ProviderError::MissingKey {
+            provider: id.to_owned(),
+        })
+}
+
+/// Key lookup and request. Returns a cause with the key already removed.
+async fn attempt(settings: &ProviderSettings, keys: Arc<dyn KeyStore>) -> Result<(), String> {
+    let key = saved_key(&settings.id, keys)
+        .await
         .map_err(|err| err.to_string())?;
-    let key = match stored {
-        Some(secret) if !secret.expose().trim().is_empty() => secret,
-        _ => {
-            let missing = ProviderError::MissingKey {
-                provider: settings.id.clone(),
-            };
-            return Err(missing.to_string());
-        }
-    };
     let api_key = key.expose().to_string();
     let redact = |text: &str| redact_secret(text, &api_key);
 

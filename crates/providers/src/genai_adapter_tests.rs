@@ -8,7 +8,7 @@ fn map_error_unwraps_web_stream_http_status_and_redacts_key() {
     let http_err = genai::Error::HttpError {
         status: 429.try_into().unwrap(),
         canonical_reason: "Too Many Requests".to_string(),
-        body: format!("rate limited for {secret}"),
+        body: format!(r#"{{"error":{{"message":"rate limited for {secret}"}}}}"#),
         headers: Box::default(),
     };
     let wrapped = genai::Error::WebStream {

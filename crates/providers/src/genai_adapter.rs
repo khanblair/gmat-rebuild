@@ -12,11 +12,12 @@ use genai::resolver::{AuthData, Endpoint, ServiceTargetResolver};
 use genai::{Client, ModelIden, ServiceTarget};
 use serde::{Deserialize, Serialize};
 
+use crate::error_text::{body_message, provider_error, retry_after_ms, value_message};
 use crate::http_client::build_http_client;
 use crate::{
     EventStream, Message, Provider, ProviderConfig, ProviderData, ProviderError, ProviderKind,
-    Reply, Secret, StreamEvent, ThinkingEffort, TokenUsage, ToolCall, ToolDef, redact_secret,
-    requested_effort, validate_base_url,
+    Reply, Secret, StreamEvent, ThinkingEffort, TokenUsage, ToolCall, ToolDef, requested_effort,
+    validate_base_url,
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -211,7 +212,7 @@ fn adapter_kind_for(kind: ProviderKind) -> AdapterKind {
     }
 }
 
-fn ensure_trailing_slash(url: &str) -> String {
+pub(crate) fn ensure_trailing_slash(url: &str) -> String {
     if url.ends_with('/') {
         url.to_string()
     } else {
@@ -393,29 +394,21 @@ fn map_error(err: genai::Error, api_key: &str) -> ProviderError {
     };
     let status_err = inner.unwrap_or(&err);
     let status = status_err.status().map(|s| s.as_u16());
-    let retry_after_ms = status_err.headers().and_then(|headers| {
-        if let Some(ms) = headers.get("retry-after-ms").and_then(|v| v.to_str().ok())
-            && let Ok(parsed) = ms.trim().parse::<u64>()
-        {
-            return Some(parsed);
+    let retry = status_err.headers().and_then(retry_after_ms);
+    // The `genai` text holds bodies, payloads and model names, so it is never shown.
+    let (detail, fallback) = match status_err {
+        genai::Error::HttpError { body, .. } | genai::Error::StreamResponseNotSse { body, .. } => {
+            (body_message(body), "the reply was not a stream")
         }
-        let secs = headers.get("retry-after").and_then(|v| v.to_str().ok())?;
-        secs.trim()
-            .parse::<u64>()
-            .ok()
-            .map(|s| s.saturating_mul(1000))
-    });
-    let message = redact_secret(&err.to_string(), api_key);
-
-    match status {
-        Some(429) => ProviderError::RateLimited {
-            status: 429,
-            message,
-            retry_after_ms,
-        },
-        Some(s) if (500..=599).contains(&s) => ProviderError::Server { status: s, message },
-        _ => ProviderError::Request { status, message },
-    }
+        genai::Error::ChatResponse { body, .. } => (
+            value_message(body),
+            "the provider sent an error in its reply",
+        ),
+        genai::Error::WebStream { .. } => (None, "the connection to the provider failed"),
+        genai::Error::StreamParse { .. } => (None, "the reply could not be read"),
+        _ => (None, "the request failed"),
+    };
+    provider_error(status, detail, fallback, retry, api_key)
 }
 
 #[cfg(test)]

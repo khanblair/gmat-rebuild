@@ -3,9 +3,11 @@
 #![forbid(unsafe_code)]
 
 mod connection;
+mod error_text;
 mod genai_adapter;
 mod http_client;
 mod key_store;
+mod model_list;
 mod reasoning;
 mod secret;
 mod settings;
@@ -23,6 +25,7 @@ use thiserror::Error;
 pub use connection::{ConnectionTestError, test_connection};
 pub use genai_adapter::GenAiProvider;
 pub use key_store::{KEYCHAIN_SERVICE, KeyStore, KeyStoreError, KeychainKeyStore, MemoryKeyStore};
+pub use model_list::{ModelInfo, OPENROUTER_AUTO_MODEL, list_models, pick_default_model};
 pub use reasoning::{EffortSupport, ThinkingEffort, effort_support, requested_effort};
 pub use secret::Secret;
 pub use settings::{ProviderSettings, build_provider, validate_base_url};
@@ -136,15 +139,15 @@ pub enum StreamEvent {
 /// Typed provider error. Never wraps raw HTTP client errors or keys.
 #[derive(Debug, Error)]
 pub enum ProviderError {
-    #[error("rate limited (status {status}): {message}")]
+    #[error("HTTP {status}: {message}")]
     RateLimited {
         status: u16,
         message: String,
         retry_after_ms: Option<u64>,
     },
-    #[error("server error (status {status}): {message}")]
+    #[error("HTTP {status}: {message}")]
     Server { status: u16, message: String },
-    #[error("request error (status {status:?}): {message}")]
+    #[error("{}", request_text(*status, message))]
     Request {
         status: Option<u16>,
         message: String,
@@ -155,10 +158,19 @@ pub enum ProviderError {
     IncompleteStream,
     #[error("missing API key for provider '{provider}'")]
     MissingKey { provider: String },
+    #[error("no model is saved for provider '{provider}'")]
+    MissingModel { provider: String },
     #[error("invalid base URL: {reason}")]
     InvalidBaseUrl { reason: &'static str },
     #[error("key store error: {0}")]
     KeyStore(#[from] KeyStoreError),
+}
+
+fn request_text(status: Option<u16>, message: &str) -> String {
+    match status {
+        Some(status) => format!("HTTP {status}: {message}"),
+        None => message.to_owned(),
+    }
 }
 
 impl ProviderError {
