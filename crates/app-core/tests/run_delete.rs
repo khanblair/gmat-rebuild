@@ -1,8 +1,10 @@
 //! Deleting every saved run of a workspace, on temporary workspaces only.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{BufRead as _, BufReader};
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -10,7 +12,7 @@ use std::time::{Duration, Instant};
 use app_core::actions::{ActionOutput, ActionSession, CallOutcome, MINIMAL_MISSION_SCRIPT};
 use app_core::audit::{AuditLog, RotationConfig};
 use app_core::run_registry::{LaunchedRun, RunControl, RunLaunchError, RunLauncher};
-use app_core::run_store::RunStoreError;
+use app_core::run_store::{RunStore, RunStoreError};
 use app_core::{DeletedRuns, RunDeleteError};
 use engine_client::{LaunchConfig, RunEnd, RunEvent};
 use engine_protocol::EndStatus;
@@ -344,4 +346,119 @@ fn nothing_is_deleted_while_a_run_is_live() {
     }
     assert!(!env.runs().join(&run_id).exists());
     assert!(!session.has_open_runs());
+}
+
+/// Names the workspace for the child half of the test below.
+const HOLD_WORKSPACE: &str = "GMAT_TEST_HOLD_WORKSPACE";
+
+/// Kills its process when dropped, so a test that fails leaves none behind.
+struct Holder(Child);
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The child half of `a_run_of_another_process_refuses_the_delete_until_it_ends`: it makes a
+/// run as the command line does and holds it. Without the variable it does nothing.
+#[test]
+fn holds_a_run_for_the_parent_test() {
+    let Some(workspace) = std::env::var_os(HOLD_WORKSPACE) else {
+        return;
+    };
+    let store = RunStore::open(workspace).expect("store");
+    let prepared = store.create("m.script").expect("run");
+    println!("holding {}", prepared.record.id);
+    std::thread::sleep(Duration::from_secs(60));
+}
+
+#[test]
+fn a_run_of_another_process_refuses_the_delete_until_it_ends() {
+    let env = TestEnv::new("process");
+    let session = env.session();
+    env.add_run("20260101000000-0001");
+    let child = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "holds_a_run_for_the_parent_test", "--nocapture"])
+        .env(HOLD_WORKSPACE, &env.workspace)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("child");
+    let mut child = Holder(child);
+    let id = BufReader::new(child.0.stdout.take().expect("output"))
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| Some(line.split_once("holding ")?.1.to_owned()))
+        .expect("the child holds a run");
+
+    let refused = session.delete_all_runs();
+    let kept = env.runs().join(&id).join("record.json").is_file();
+    let other_kept = env.runs().join("20260101000000-0001").is_dir();
+    let lines = env.delete_lines();
+    // A killed process stands for a crashed one: its lock goes with it.
+    drop(child);
+
+    assert!(
+        matches!(refused, Err(RunDeleteError::RunActive)),
+        "{refused:?}"
+    );
+    assert!(kept && other_kept, "nothing is removed");
+    assert!(
+        lines.last().is_some_and(|line| line.contains("refused")),
+        "{lines:?}"
+    );
+    assert_eq!(session.delete_all_runs().expect("delete"), deleted(2));
+}
+
+#[test]
+fn a_run_of_another_session_refuses_the_delete_until_it_ends() {
+    let env = TestEnv::new("session");
+    let launcher = HeldLauncher::default();
+    let runner = env
+        .session()
+        .with_engine_paths("host", "engine")
+        .with_run_checker(Arc::new(app_core::run_check::CleanChecker))
+        .with_run_launcher(Arc::new(launcher.clone()));
+    runner
+        .run_as_user("run.start", json!({ "path": "m.script" }))
+        .expect("start");
+    let other = env.session();
+
+    let refused = other.delete_all_runs();
+    launcher.end_all();
+
+    assert!(
+        matches!(refused, Err(RunDeleteError::RunActive)),
+        "{refused:?}"
+    );
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while runner.has_open_runs() {
+        assert!(Instant::now() < deadline, "the run did not end");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The lock is gone as soon as the run has left its slot.
+    assert_eq!(other.delete_all_runs().expect("delete"), deleted(1));
+}
+
+#[test]
+fn a_new_run_waits_while_a_delete_holds_the_runs_folder() {
+    let env = TestEnv::new("waits");
+    fs::create_dir_all(env.runs()).expect("runs folder");
+    // What a delete holds from its first look at the folders to the last removal.
+    let held = File::open(env.runs()).expect("runs folder");
+    held.lock().expect("lock");
+    let workspace = env.workspace.clone();
+    let creator = std::thread::spawn(move || {
+        let store = RunStore::open(workspace).expect("store");
+        store.create("m.script").expect("run").record.id
+    });
+
+    std::thread::sleep(Duration::from_millis(300));
+    let waited = !creator.is_finished();
+    held.unlock().expect("unlock");
+    let id = creator.join().expect("creator");
+
+    assert!(waited, "no run folder is made under a delete");
+    assert!(env.runs().join(id).join("record.json").is_file());
 }

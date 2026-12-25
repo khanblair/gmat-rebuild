@@ -46,6 +46,12 @@ mod handle;
 pub(crate) mod undo_action;
 use self::undo_action::undo_named;
 
+/// The `group.verb` name of the action called by that name or by its tool name.
+#[must_use]
+pub fn action_name_of(name_or_tool: &str) -> Option<&'static str> {
+    find_action(name_or_tool).map(|def| def.name)
+}
+
 /// App-owned session that controls permission mode, approvals, undo and user actions.
 ///
 /// The run registry sits outside the state lock, so a run start or stop
@@ -407,8 +413,11 @@ impl ActionSession {
         };
         match stored.request {
             StoredRequest::Write(planned) => approve_write(&mut state, &ctx, &planned),
-            StoredRequest::RunStart { inspection, .. } => {
-                run_work(state, &self.runs, &ctx, RunWork::Start { inspection })
+            StoredRequest::RunStart {
+                inspection, setup, ..
+            } => {
+                let start = RunWork::Start { inspection, setup };
+                run_work(state, &self.runs, &ctx, start)
             }
             StoredRequest::RunStop { run_id } => {
                 run_work(state, &self.runs, &ctx, RunWork::Stop { run_id })

@@ -289,6 +289,7 @@ pub(crate) fn handle_ask(
                     inspection: checked.inspection,
                     files,
                     findings: checked.findings,
+                    setup: Some(checked.setup),
                 },
             )
         }
@@ -395,6 +396,7 @@ fn prepare_request(
                 inspection,
                 files,
                 findings,
+                setup: None,
             })
         }
         ParsedArgs::RunStop(a) => {

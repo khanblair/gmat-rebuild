@@ -18,6 +18,7 @@ use crate::action_types::RESERVED_DIR;
 use crate::permissions::RiskClass;
 use crate::python_hint::{PYTHON_HINT, with_python_hint};
 use crate::python_setup::EngineFiles;
+use crate::run_registry::CheckedSetup;
 use crate::run_store::RunInspection;
 
 /// Longest time one pre-run check may take, host start-up included.
@@ -94,6 +95,8 @@ pub struct CheckedStart {
     pub inspection: RunInspection,
     pub risk: RiskClass,
     pub findings: Vec<RunFinding>,
+    /// The engine setup the check used.
+    pub(crate) setup: CheckedSetup,
 }
 
 static NEXT_CHECK_DIR: AtomicU64 = AtomicU64::new(0);

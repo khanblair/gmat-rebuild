@@ -17,6 +17,7 @@ pub use crate::run_follow::follow;
 use crate::action_fs::validate_mission_path;
 use crate::action_types::{ActionError, MAX_FILE_BYTES, RESERVED_DIR};
 use crate::audit::{sha256_hex, utc_now_rfc3339};
+pub use crate::run_lock::RunLock;
 use crate::run_store_io::{create_run_folder, read_record, write_record};
 use crate::runs::RunRecord;
 use crate::script_facts::ScriptFacts;
@@ -70,6 +71,8 @@ pub struct PreparedRun {
     pub mission_path: PathBuf,
     /// The folder the run host writes to.
     pub output_dir: PathBuf,
+    /// Keeps the run folder from being deleted. Hold it for as long as the run lives.
+    pub lock: Option<RunLock>,
 }
 
 /// The source files checked before a run folder is made.
@@ -164,6 +167,15 @@ impl RunStore {
         &self,
         inspection: &RunInspection,
     ) -> Result<PreparedRun, RunStoreError> {
+        self.create_with_plugins(inspection, engine_client::plugins_off())
+    }
+
+    /// As `create_from_inspection`, with the turned-off plugins the run was checked with.
+    pub(crate) fn create_with_plugins(
+        &self,
+        inspection: &RunInspection,
+        plugins_off: Vec<String>,
+    ) -> Result<PreparedRun, RunStoreError> {
         let validated = validate_mission_path(&self.workspace, &inspection.mission)?;
         let mission_file = canonical(&validated.resolved)?;
         if mission_file != inspection.resolved_mission {
@@ -188,7 +200,7 @@ impl RunStore {
         )?;
         let facts = ScriptFacts::analyze(&mission_dir, &mission_file, &script);
         let started = utc_now_rfc3339();
-        let id = create_run_folder(&self.workspace, &started, &script)?;
+        let (id, held) = create_run_folder(&self.workspace, &started, &script)?;
         let output_dir = self
             .workspace
             .join(RESERVED_DIR)
@@ -196,7 +208,7 @@ impl RunStore {
             .join(&id)
             .join(OUTPUT_DIR);
         let mut record = RunRecord::queued(id, validated.relative, sha256_hex(&script), started);
-        record.plugins_off = engine_client::plugins_off();
+        record.plugins_off = plugins_off;
         self.save(&record)?;
         lock(&self.sources).insert(
             record.id.clone(),
@@ -211,6 +223,7 @@ impl RunStore {
             facts,
             mission_path: mission_file,
             output_dir,
+            lock: Some(held),
         })
     }
 

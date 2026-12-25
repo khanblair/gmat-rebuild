@@ -246,6 +246,18 @@ impl Folder<'_> {
         }
     }
 
+    /// Opens this folder again, as a handle of its own that can be locked.
+    pub(crate) fn reopen(&self) -> Result<File, HandleError> {
+        self.open_dir(OsStr::new("."))
+    }
+
+    /// Opens the folder `name` directly inside this one, as a handle that can be locked. A
+    /// link is refused.
+    pub(crate) fn open_dir(&self, name: &OsStr) -> Result<File, HandleError> {
+        self.ready()?;
+        open_level(self.fd(), name, false).map(File::from)
+    }
+
     /// Lists the entries of this folder, without following links.
     pub(crate) fn list(&self) -> Result<Vec<(OsString, FileType)>, HandleError> {
         self.ready()?;

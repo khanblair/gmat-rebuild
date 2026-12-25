@@ -4,12 +4,14 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 use std::thread::JoinHandle;
 
 use super::RunRegistry;
 use super::registry_host::RunControl;
 use super::registry_summary::KeptSlot;
+use crate::run_lock::RunLock;
 use crate::run_store::RunStore;
 use crate::runs::RunTracker;
 
@@ -27,15 +29,42 @@ pub(crate) struct LiveRun {
     pub(crate) stop_requested: Mutex<bool>,
     /// The run's start number, from `RegistryInner::begin_run`.
     pub(crate) started: u64,
+    /// The lock of the run folder, released when the run leaves its slot.
+    pub(crate) folder_lock: Mutex<Option<RunLock>>,
 }
 
 /// Where the next host launch finds the engine. A live run keeps what it was started with.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct LaunchPaths {
     pub(crate) host_binary: Option<PathBuf>,
     pub(crate) engine_dir: Option<PathBuf>,
     /// The GMAT data folder of the install, given to every host launch.
     pub(crate) data_dir: Option<PathBuf>,
+    /// Changes with every new set of paths, so a check can tell that they are still its own.
+    pub(crate) number: u64,
+}
+
+impl LaunchPaths {
+    pub(crate) fn new(
+        host_binary: Option<PathBuf>,
+        engine_dir: Option<PathBuf>,
+        data_dir: Option<PathBuf>,
+    ) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Self {
+            host_binary,
+            engine_dir,
+            data_dir,
+            number: NEXT.fetch_add(1, Ordering::Relaxed),
+        }
+    }
+}
+
+/// The engine setup a pre-run check used. A run it covers launches only with the same one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CheckedSetup {
+    pub(crate) number: u64,
+    pub(crate) plugins_off: Vec<String>,
 }
 
 /// State shared by a registry and its follow threads.
@@ -64,11 +93,7 @@ impl<L> RegistryInner<L> {
         Self {
             store,
             launcher,
-            paths: Mutex::new(LaunchPaths {
-                host_binary,
-                engine_dir,
-                data_dir,
-            }),
+            paths: Mutex::new(LaunchPaths::new(host_binary, engine_dir, data_dir)),
             slots: Mutex::new(0),
             live: Mutex::new(HashMap::new()),
             kept: Mutex::new(VecDeque::new()),
@@ -118,6 +143,8 @@ impl<L> RegistryInner<L> {
             self.keep_host(id, live.started, control);
         }
         if lock(&self.live).remove(id).is_some() {
+            // Before the slot is free, so a delete that sees the run ended finds no lock.
+            drop(lock(&live.folder_lock).take());
             self.release_slot();
         }
     }
@@ -175,6 +202,11 @@ impl<L> Drop for RegistryOwner<L> {
 }
 
 impl<L> RunRegistry<L> {
+    /// Where a run launched now would find the engine, read at once.
+    pub(crate) fn launch_paths(&self) -> LaunchPaths {
+        self.owner.inner.launch_paths()
+    }
+
     /// Changes where later launches find the engine. Live runs and the messages of ended runs
     /// stay. The kept host of the last run is closed, because it runs the engine as it was.
     pub(crate) fn set_launch_paths(&self, paths: LaunchPaths) {

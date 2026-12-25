@@ -49,6 +49,7 @@ mod python_setup;
 pub mod run_check;
 mod run_delete;
 mod run_follow;
+mod run_lock;
 pub mod run_log;
 pub mod run_plots;
 mod run_plots_grid;

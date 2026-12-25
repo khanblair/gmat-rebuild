@@ -1,5 +1,6 @@
 //! Deletes every saved run of one workspace, for "Delete all sessions and runs" in Settings.
 //!
+//! A run folder that a runner holds, in this process or another, refuses the whole delete.
 //! Only folders with a valid run id under `<workspace>/.gmat-rebuild/runs` are removed. A link
 //! at `.gmat-rebuild`, at `runs` or at a run folder refuses the whole delete before anything is
 //! removed. Inside a run folder a link is removed as a link and never followed, because the run
@@ -20,6 +21,7 @@ use crate::actions::ActionSession;
 use crate::audit::{Actor, ArgumentDigest, AuditEvent, AuditLog, AuditResult};
 use crate::dir_handle::{HandleError, Root};
 use crate::permissions::Decision;
+use crate::run_lock::{self, RunLock};
 use crate::run_store::{RUNS_DIR, RunStoreError, is_valid_id};
 use crate::run_store_io::handle_error;
 
@@ -78,16 +80,12 @@ impl ActionSession {
     pub fn delete_all_runs(&self) -> Result<DeletedRuns, RunDeleteError> {
         let audit = Arc::clone(&self.lock_state()?.audit);
         record(&audit, Decision::Allow, AuditResult::Recorded)?;
-        // The state lock is not held here: a run start takes it before it takes a run slot.
-        let deleted = self
-            .runs
-            .registry()
-            .while_idle(|| delete_run_folders(&self.workspace));
-        let Some(deleted) = deleted else {
+        let deleted = self.delete_free_runs();
+        if matches!(deleted, Err(RunDeleteError::RunActive)) {
             // The refusal is the answer. A log that cannot take it changes nothing.
             let _ = record(&audit, Decision::Refuse, AuditResult::Refused);
             return Err(RunDeleteError::RunActive);
-        };
+        }
         let result = if deleted.is_ok() {
             AuditResult::Succeeded
         } else {
@@ -98,6 +96,22 @@ impl ActionSession {
             removed: deleted?,
             audit_problem: after.err().map(|err| err.to_string()),
         })
+    }
+
+    /// Deletes the run folders, unless a run is live here or in another process.
+    fn delete_free_runs(&self) -> Result<usize, RunDeleteError> {
+        // The folders are looked at first: an idle session drops its kept host and messages,
+        // which a refused delete must not lose.
+        let held = hold_free_runs(&self.workspace)?;
+        // The state lock is not held here: a run start takes it before it takes a run slot.
+        let registry = self.runs.registry();
+        // With no `runs` folder nothing is held, so nothing is listed either: another process
+        // may be making the first run right now.
+        let deleted = registry.while_idle(|| match &held {
+            Some(_) => delete_run_folders(&self.workspace),
+            None => Ok(0),
+        });
+        deleted.unwrap_or(Err(RunDeleteError::RunActive))
     }
 
     fn lock_state(&self) -> Result<MutexGuard<'_, SessionState>, ActionError> {
@@ -143,6 +157,32 @@ fn run_folders(workspace: &Path) -> Result<Vec<OsString>, RunStoreError> {
     }
     ids.sort();
     Ok(ids)
+}
+
+/// Locks the `runs` folder, so that no run folder is made until the lock is dropped, and
+/// refuses when a runner holds any run folder in it. `None` when there is no `runs` folder.
+fn hold_free_runs(workspace: &Path) -> Result<Option<RunLock>, RunDeleteError> {
+    let runs_path = runs_path(workspace);
+    let failed = |err| handle_error(&runs_path, err);
+    let io_failed = |source| RunStoreError::Io {
+        path: runs_path.clone(),
+        source,
+    };
+    let root = Root::open(workspace).map_err(failed)?;
+    let runs = match root.folder(&run_parts(), false) {
+        Ok(folder) => folder,
+        Err(HandleError::NotFound) => return Ok(None),
+        Err(err) => return Err(failed(err).into()),
+    };
+    let held = run_lock::lock(runs.reopen().map_err(failed)?).map_err(io_failed)?;
+    // One folder at a time: only a new folder can become locked, and none is made now.
+    for id in run_folders(workspace)? {
+        let folder = runs.open_dir(&id).map_err(failed)?;
+        if run_lock::try_lock(folder).map_err(io_failed)?.is_none() {
+            return Err(RunDeleteError::RunActive);
+        }
+    }
+    Ok(Some(held))
 }
 
 fn delete_run_folders(workspace: &Path) -> Result<usize, RunDeleteError> {

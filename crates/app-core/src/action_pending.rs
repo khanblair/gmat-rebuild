@@ -4,6 +4,7 @@ use crate::action_fs::PlannedWrite;
 use crate::action_types::PendingRequest;
 use crate::actions::undo_action::{EditUndoArgs, UndoPreview};
 use crate::run_check::RunFinding;
+use crate::run_registry::CheckedSetup;
 use crate::run_store::RunInspection;
 
 /// What a pending request will do when approved.
@@ -13,6 +14,8 @@ pub(crate) enum StoredRequest {
         inspection: RunInspection,
         files: Vec<String>,
         findings: Vec<RunFinding>,
+        /// The setup of the pre-run check, when one ran.
+        setup: Option<CheckedSetup>,
     },
     RunStop {
         run_id: String,

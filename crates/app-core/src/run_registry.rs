@@ -4,20 +4,20 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use engine_client::{LaunchConfig, RunEvent, SummaryError};
+use engine_client::{RunEvent, SummaryError};
 use futures::channel::mpsc::Receiver;
 use thiserror::Error;
 
-use crate::gmat_install::with_data_dir;
 use crate::run_log::RunMessages;
 use crate::run_plots::{PlotPointsRead, RunPlotList};
 use crate::run_progress::RunProgress;
 use crate::run_store::{OUTPUT_DIR, RunInspection, RunStore, RunStoreError, existing_dir, follow};
 use crate::runs::{RunRecord, RunTracker};
-use registry_summary::KEPT_HOST_IDLE;
 
 #[path = "run_registry_host.rs"]
 mod registry_host;
+#[path = "run_registry_start.rs"]
+mod registry_start;
 #[path = "run_registry_state.rs"]
 mod registry_state;
 #[path = "run_registry_summary.rs"]
@@ -27,12 +27,11 @@ mod registry_summary;
 mod run_registry_tests;
 
 pub use registry_host::{EngineRunLauncher, LaunchedRun, RunControl, RunLaunchError, RunLauncher};
-pub(crate) use registry_state::LaunchPaths;
 pub use registry_state::RunSlot;
+pub(crate) use registry_state::{CheckedSetup, LaunchPaths};
 
 use registry_state::{
-    FollowExit, LiveRun, MAX_LIVE_RUNS, RegistryInner, RegistryOwner, install_control, lock,
-    stop_live_control,
+    FollowExit, MAX_LIVE_RUNS, RegistryInner, RegistryOwner, lock, stop_live_control,
 };
 
 /// A run record and the registry's live-run view of it.
@@ -55,6 +54,11 @@ pub enum RunRegistryError {
     MissingEnginePaths,
     #[error("the run slot was reserved by another registry")]
     ForeignSlot,
+    #[error(
+        "the engine setup changed after the mission was checked, so nothing was started: \
+         start the run again"
+    )]
+    SetupChanged,
     #[error("run is not live: {id}")]
     NotLive { id: String },
     #[error("could not launch run {id}: {source}")]
@@ -167,96 +171,6 @@ where
     pub fn start(&self, inspection: RunInspection) -> Result<String, RunRegistryError> {
         let slot = self.reserve()?;
         self.start_reserved(slot, inspection)
-    }
-
-    /// Starts a run using a caller-owned reservation. A slot from another
-    /// registry is refused. The slot is released on every error path.
-    pub fn start_reserved(
-        &self,
-        mut slot: RunSlot<L>,
-        inspection: RunInspection,
-    ) -> Result<String, RunRegistryError> {
-        let inner = self.inner();
-        if !slot.belongs_to(inner) {
-            return Err(RunRegistryError::ForeignSlot);
-        }
-        // Check the engine paths before any run folder is made.
-        let paths = inner.launch_paths();
-        let (Some(host_binary), Some(engine_dir)) = (paths.host_binary, paths.engine_dir) else {
-            return Err(RunRegistryError::MissingEnginePaths);
-        };
-        slot.consume();
-        inner.join_finished_threads();
-        // Only one finished host is kept: a new run closes the previous one.
-        let started = inner.begin_run();
-        let prepared = match inner.store.create_from_inspection(&inspection) {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                inner.release_slot();
-                return Err(error.into());
-            }
-        };
-        let id = prepared.record.id.clone();
-        let tracker = Arc::new(Mutex::new(RunTracker::new(
-            prepared.record.clone(),
-            prepared.facts.clone(),
-        )));
-        let live_run = Arc::new(LiveRun {
-            tracker: Arc::clone(&tracker),
-            control: Mutex::new(None),
-            stop_requested: Mutex::new(false),
-            started,
-        });
-        lock(&inner.live).insert(id.clone(), Arc::clone(&live_run));
-        let engine = (host_binary, engine_dir, paths.data_dir);
-        let (control, events) = self.launch_host(&id, &tracker, engine, prepared)?;
-        let stop_now = install_control(&live_run, Arc::clone(&control));
-        if stop_now && let Err(source) = control.stop() {
-            inner.record_follow_error(&id, source.to_string());
-        }
-        self.follow_in_thread(id.clone(), tracker, events)?;
-        Ok(id)
-    }
-
-    fn launch_host(
-        &self,
-        id: &str,
-        tracker: &Arc<Mutex<RunTracker>>,
-        paths: (PathBuf, PathBuf, Option<PathBuf>),
-        prepared: crate::run_store::PreparedRun,
-    ) -> Result<(Arc<dyn RunControl>, Receiver<RunEvent>), RunRegistryError> {
-        let (host_binary, engine_dir, data_dir) = paths;
-        let mut config = LaunchConfig::new(
-            host_binary,
-            engine_dir,
-            prepared.mission_path,
-            prepared.output_dir,
-            true,
-        )
-        .with_keep_alive_after_end(KEPT_HOST_IDLE);
-        // The host leaves out exactly the plugins the record names.
-        config.plugins_off = prepared.record.plugins_off.clone();
-        let config = with_data_dir(config, data_dir.as_deref());
-        let launched = match self.inner().launcher.launch(config) {
-            Ok(launched) => launched,
-            Err(source) => {
-                self.fail_launch(id, tracker, source.clone())?;
-                return Err(RunRegistryError::Launch {
-                    id: id.to_string(),
-                    source,
-                });
-            }
-        };
-        let control: Arc<dyn RunControl> = Arc::from(launched.control);
-        if let Err(source) = control.start() {
-            let _ = control.stop();
-            self.fail_launch(id, tracker, source.clone())?;
-            return Err(RunRegistryError::Launch {
-                id: id.to_string(),
-                source,
-            });
-        }
-        Ok((control, launched.events))
     }
 
     fn follow_in_thread(

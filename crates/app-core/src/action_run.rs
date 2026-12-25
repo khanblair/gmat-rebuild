@@ -19,7 +19,8 @@ use crate::run_check::{
     CHECK_TIME_LIMIT, CheckDir, CheckScope, CheckedStart, RunChecker, classify_checked,
 };
 use crate::run_registry::{
-    LaunchPaths, LaunchedRun, RunLaunchError, RunLauncher, RunRegistry, RunRegistryError, RunSlot,
+    CheckedSetup, LaunchPaths, LaunchedRun, RunLaunchError, RunLauncher, RunRegistry,
+    RunRegistryError, RunSlot,
 };
 use crate::run_store::RunInspection;
 
@@ -120,11 +121,7 @@ impl RunHandles {
             config.registry.clone()
         };
         // Outside the lock: closing a kept host can wait on its process.
-        registry.set_launch_paths(LaunchPaths {
-            host_binary,
-            engine_dir,
-            data_dir,
-        });
+        registry.set_launch_paths(LaunchPaths::new(host_binary, engine_dir, data_dir));
     }
 
     /// The registry as it is now. A call takes one snapshot and uses it throughout.
@@ -155,10 +152,20 @@ fn lock_config(config: &Mutex<RunConfig>) -> MutexGuard<'_, RunConfig> {
 
 /// What a run action does once the session lock is released.
 pub(crate) enum RunWork {
-    Start { inspection: RunInspection },
-    Stop { run_id: String },
-    Pause { run_id: String },
-    Resume { run_id: String },
+    Start {
+        inspection: RunInspection,
+        /// The setup of the pre-run check, when one ran.
+        setup: Option<CheckedSetup>,
+    },
+    Stop {
+        run_id: String,
+    },
+    Pause {
+        run_id: String,
+    },
+    Resume {
+        run_id: String,
+    },
 }
 
 impl RunLauncher for Arc<dyn RunLauncher> {
@@ -183,24 +190,27 @@ pub(crate) fn check_start(
     path: &str,
 ) -> Result<CheckedStart, ActionError> {
     let inspection = prepare_start(runs, path)?;
-    let Some((host_binary, engine_dir)) = runs.engine() else {
+    // One reading of the engine, the install and the plugins, used for the whole check.
+    let paths = runs.registry().launch_paths();
+    let plugins_off = engine_client::plugins_off();
+    let (Some(host_binary), Some(engine_dir)) = (paths.host_binary, paths.engine_dir) else {
         return Err(RunRegistryError::MissingEnginePaths.into());
     };
     let out = CheckDir::create().map_err(|source| ActionError::Io {
         path: std::env::temp_dir(),
         source,
     })?;
-    let engine = EngineFiles::new(&engine_dir);
-    let config = with_data_dir(
-        LaunchConfig::new(
-            host_binary,
-            engine_dir,
-            inspection.resolved_mission().to_path_buf(),
-            out.path().to_path_buf(),
-            true,
-        ),
-        data_dir_of(runs.install().as_deref()).as_deref(),
+    let mut engine = EngineFiles::new(&engine_dir);
+    engine.plugins_off.clone_from(&plugins_off);
+    let mut config = LaunchConfig::new(
+        host_binary,
+        engine_dir,
+        inspection.resolved_mission().to_path_buf(),
+        out.path().to_path_buf(),
+        true,
     );
+    config.plugins_off.clone_from(&plugins_off);
+    let config = with_data_dir(config, paths.data_dir.as_deref());
     let outcome = runs.checker().check(config, CHECK_TIME_LIMIT);
     let scope = CheckScope::new(workspace, out.path(), &inspection);
     let (risk, findings) = classify_checked(outcome, &scope, Some(&engine));
@@ -209,6 +219,10 @@ pub(crate) fn check_start(
         inspection,
         risk,
         findings,
+        setup: CheckedSetup {
+            number: paths.number,
+            plugins_off,
+        },
     })
 }
 
@@ -238,10 +252,11 @@ pub(crate) fn run_work(
     let audit = Arc::clone(&state.audit);
     let registry = runs.registry();
     match work {
-        RunWork::Start { inspection } => {
+        RunWork::Start { inspection, setup } => {
             let slot = reserve_start(&state, &registry, ctx)?;
             drop(state);
-            let run_id = start_reserved_run(&audit, &registry, ctx, slot, inspection)?;
+            let start = (inspection, setup);
+            let run_id = start_reserved_run(&audit, &registry, ctx, slot, start)?;
             runs.record_start(&run_id, ctx.actor);
             Ok(ActionOutput::RunStart { run_id })
         }
@@ -307,10 +322,10 @@ pub(crate) fn run_direct(
 ) -> Result<ActionOutput, ActionError> {
     match parsed {
         ParsedArgs::RunStart(a) => {
-            let inspection = match checked {
-                Some(checked) => checked.inspection,
+            let (inspection, setup) = match checked {
+                Some(checked) => (checked.inspection, Some(checked.setup)),
                 None => match prepare_start(runs, &a.path) {
-                    Ok(inspection) => inspection,
+                    Ok(inspection) => (inspection, None),
                     Err(err) => {
                         // A start refused by its checks is audited, as the ask path audits it.
                         state.record_audit(ctx, Decision::Allow, AuditResult::Failed)?;
@@ -318,7 +333,7 @@ pub(crate) fn run_direct(
                     }
                 },
             };
-            run_work(state, runs, ctx, RunWork::Start { inspection })
+            run_work(state, runs, ctx, RunWork::Start { inspection, setup })
         }
         ParsedArgs::RunStop(a) => run_work(state, runs, ctx, RunWork::Stop { run_id: a.run_id }),
         ParsedArgs::RunPause(a) => run_work(state, runs, ctx, RunWork::Pause { run_id: a.run_id }),
@@ -398,9 +413,9 @@ fn start_reserved_run(
     registry: &SessionRegistry,
     ctx: &AuditCtx<'_>,
     slot: RunSlot<Arc<dyn RunLauncher>>,
-    inspection: RunInspection,
+    (inspection, setup): (RunInspection, Option<CheckedSetup>),
 ) -> Result<String, ActionError> {
-    match registry.start_reserved(slot, inspection) {
+    match registry.start_checked(slot, inspection, setup.as_ref()) {
         Ok(run_id) => Ok(run_id),
         Err(err) => {
             record(audit, ctx, Decision::Allow, AuditResult::Failed)?;
