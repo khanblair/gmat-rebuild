@@ -20,6 +20,7 @@ use providers::{Message, Provider};
 use tokio::sync::{mpsc, oneshot};
 use ui::components::{
     AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest, ConversationItem,
+    ProviderKind,
 };
 
 #[path = "agent_tokens.rs"]
@@ -37,7 +38,7 @@ use crate::{
     agent_relay::{reject_in_session, relay_events},
     agent_run_gate::answer_apply_asks,
     agent_spawn::{spawn_run_follower, spawn_session_thread, turn_tools},
-    provider_settings_store::ProviderStorage,
+    provider_settings_store::{ProviderStorage, adopt_default_model},
     shell::MainWindow,
     view_wiring::{ViewLink, start_view_link},
 };
@@ -167,8 +168,11 @@ impl MainWindow {
         let injected = injected_provider(cx);
         self.agent_start_task = Some(background_then(
             cx,
-            move || resolve_provider(storage, injected),
-            move |this, resolved, cx| {
+            move || resolve_for_send(storage, injected),
+            move |this, (resolved, adopted), cx| {
+                if let Some((provider, model)) = adopted {
+                    this.agent_show_model(provider, model, cx);
+                }
                 let job = StartJob {
                     generation,
                     session,
@@ -178,6 +182,16 @@ impl MainWindow {
                 this.agent_begin_session(job, resolved, cx);
             },
         ));
+    }
+
+    /// Shows the model the app saved for a provider that had none.
+    fn agent_show_model(&mut self, provider: ProviderKind, model: String, cx: &mut Context<Self>) {
+        self.provider_settings.update(cx, |view, cx| {
+            if let Some(mut entry) = view.state().entry(provider).cloned() {
+                entry.model = model;
+                view.set_entry(entry, cx);
+            }
+        });
     }
 
     pub(crate) fn open_mission_session(&self) -> Option<Arc<ActionSession>> {
@@ -376,6 +390,28 @@ impl MainWindow {
         }
         self.agent_render(cx);
     }
+}
+
+/// The provider, and the model the app had to save for it, if any.
+type Resolved = (
+    Result<Arc<dyn Provider>, String>,
+    Option<(ProviderKind, String)>,
+);
+
+/// Gives the selected provider a model when it needs none from a list, then loads it.
+/// Blocking: call it off the interface thread.
+fn resolve_for_send(
+    storage: Option<ProviderStorage>,
+    injected: Option<Arc<dyn Provider>>,
+) -> Resolved {
+    let adopted = match storage.as_ref().filter(|_| injected.is_none()) {
+        Some(storage) => match adopt_default_model(storage) {
+            Ok(adopted) => adopted,
+            Err(message) => return (Err(message), None),
+        },
+        None => None,
+    };
+    (resolve_provider(storage, injected), adopted)
 }
 
 /// What a send needs once the provider has been resolved.
