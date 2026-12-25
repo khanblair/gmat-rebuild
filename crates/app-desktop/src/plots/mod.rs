@@ -1,41 +1,41 @@
 //! Plot workspace wiring for the desktop window.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use app_core::actions::ActionSession;
 
-use crate::actions::RunMission;
 use crate::script_pane::SessionHold;
-use app_core::run_plots::{PlotPoint, PlotSample, PlotSummary};
-use engine_protocol::{PlotEndFrame, PlotKind, PlotOpenFrame, PlotPointsFrame};
+use app_core::run_plots::{PlotPoint, PlotSummary};
+use engine_protocol::PlotKind;
 use gpui_kit::{
-    AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render, Subscription, Task,
-    Window, assets::IconName as LucideIcon, div,
+    AppContext as _, Context, Entity, EventEmitter, IntoElement, ParentElement as _, Render,
+    Styled as _, Subscription, Task, Window, component::v_flex, div,
 };
-use ui::components::{PlaceholderAction, panel_placeholder_with_actions};
 use viz::{
     AreaPanel, DynamicDataView, GroundTrackView, OrbitPlotView, ViewArea, ViewAreaEvent, XyPlotView,
 };
 
-/// Shown in the Plot tab while the run has no open plot.
-const EMPTY_TITLE: &str = "Plots and 3D view";
-const EMPTY_DESCRIPTION: &str =
-    "Orbit views, ground tracks, and XY plots with data tables will open here.";
 /// Failed reads in a row before the reader gives up and the plots are marked stale.
 const MAX_READ_RETRIES: u32 = 5;
 
 mod display;
+mod frames;
 mod ground;
+mod pane;
 mod reader;
+mod runs;
 mod snapshot;
 mod textures;
 mod wiring;
 
+use frames::{append_points, end_view, open_frame, open_view, points_frame};
 use reader::read_loop;
 
 pub(crate) use snapshot::{CoordStat, PlotStats, SeriesStat};
 
+#[cfg(test)]
+mod tab_tests;
 #[cfg(test)]
 mod tests;
 
@@ -60,12 +60,18 @@ struct PlotEntry {
     stats: PlotStats,
 }
 
-/// The plot area shown beside the script and in the Plot tab.
+/// The grid's close control took this plot away, so its tab closes too.
+pub(crate) struct PlotClosed(pub(crate) String);
+
+impl EventEmitter<PlotClosed> for PlotWorkspace {}
+
+/// The plots of the open run, shown one per tab or side by side.
 pub(crate) struct PlotWorkspace {
     area: Entity<ViewArea>,
     entries: Vec<PlotEntry>,
     cursors: HashMap<u64, u64>,
-    closed: HashSet<u64>,
+    /// Plots closed in the side by side view, by id, with their names.
+    closed: HashMap<u64, String>,
     generation: u64,
     read_task: Option<Task<()>>,
     /// Failed reads in a row. A good read resets it.
@@ -74,6 +80,15 @@ pub(crate) struct PlotWorkspace {
     gave_up: Option<String>,
     /// GMAT's texture folder for the views opened from now on. `None` keeps the fallbacks.
     texture_folder: Option<PathBuf>,
+    /// The run the plots are read from.
+    run_id: Option<String>,
+    /// "run 2", as the plot bars say it.
+    run_label: Option<String>,
+    /// An earlier run whose plots are shown in place of this one's.
+    past: Option<Entity<PlotWorkspace>>,
+    _past_sub: Option<(Subscription, Subscription)>,
+    /// What the plot tabs showed last, to draw them again only when that changes.
+    pane: runs::PaneState,
     _area_sub: Subscription,
 }
 
@@ -98,12 +113,17 @@ impl PlotWorkspace {
             area,
             entries: Vec::new(),
             cursors: HashMap::new(),
-            closed: HashSet::new(),
+            closed: HashMap::new(),
             generation: 0,
             read_task: None,
             read_errors: 0,
             gave_up: None,
             texture_folder: None,
+            run_id: None,
+            run_label: None,
+            past: None,
+            _past_sub: None,
+            pane: runs::PaneState::default(),
             _area_sub: area_sub,
         }
     }
@@ -125,6 +145,7 @@ impl PlotWorkspace {
         if self.read_task.is_some() {
             return;
         }
+        self.run_id = Some(run_id.clone());
         let generation = self.generation;
         self.read_task = Some(cx.spawn(async move |this, cx| {
             read_loop(this, cx, generation, session, run_id).await;
@@ -145,6 +166,10 @@ impl PlotWorkspace {
         self.cursors.clear();
         self.closed.clear();
         self.entries.clear();
+        self.run_id = None;
+        self.run_label = None;
+        self.past = None;
+        self._past_sub = None;
         let area = self.area.clone();
         area.update(cx, |area, cx| {
             let count = area.layout().count();
@@ -225,7 +250,7 @@ impl PlotWorkspace {
     }
 
     fn ensure_view(&mut self, summary: &PlotSummary, cx: &mut Context<Self>) -> Option<usize> {
-        if self.closed.contains(&summary.id) {
+        if self.closed.contains_key(&summary.id) {
             return None;
         }
         if let Some(index) = self.entries.iter().position(|entry| entry.id == summary.id) {
@@ -243,6 +268,7 @@ impl PlotWorkspace {
             summary.central_body.as_deref(),
             cx,
         );
+        runs::describe(&view, summary, self.run_label.clone(), cx);
         let title = summary.name.clone();
         let panel = match &view {
             PlotView::Xy(view) => {
@@ -282,11 +308,13 @@ impl PlotWorkspace {
         let Some(entry) = self.entries.get(index) else {
             return;
         };
-        self.closed.insert(entry.id);
-        let id = entry.id;
+        let (id, name) = (entry.id, entry.summary.name.clone());
+        self.closed.insert(id, name.clone());
         if self.area.update(cx, |area, cx| area.remove_view(index, cx)) {
             self.entries.remove(index);
             self.cursors.remove(&id);
+            cx.emit(PlotClosed(name));
+            cx.notify();
         }
     }
 }
@@ -298,11 +326,6 @@ impl PlotWorkspace {
             .iter()
             .map(|entry| (entry.summary.clone(), entry.stats.clone()))
             .collect()
-    }
-
-    /// True while at least one plot is open.
-    pub(crate) fn has_plots(&self) -> bool {
-        !self.entries.is_empty()
     }
 
     /// The names of the open plots, in window order.
@@ -347,150 +370,30 @@ impl PlotWorkspace {
     }
 }
 
+/// What a view says while its plots can no longer be read.
+fn stale_notice(reason: &str) -> String {
+    format!("The plots are stale: {reason}. Run the mission again to read them.")
+}
+
+/// The plots side by side.
 impl Render for PlotWorkspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(reason) = self.gave_up.clone() {
+        if let Some(past) = self.past.clone() {
+            return past.into_any_element();
+        }
+        if let Some(reason) = self.gave_up.as_deref() {
             // The plots below are the last ones read. Say that they are not current.
-            let notice =
-                format!("The plots are stale: {reason}. Run the mission again to read them.");
-            return div()
-                .child(notice)
-                .child(self.area.clone())
+            return v_flex()
+                .size_full()
+                .child(stale_notice(reason))
+                .child(div().flex_1().min_h_0().child(self.area.clone()))
                 .into_any_element();
         }
         if self.entries.is_empty() {
             // The run is the step that fills the plots, so the button runs the mission.
-            let action = PlaceholderAction::new("plot-run", "Run mission", |window, cx| {
-                window.dispatch_action(Box::new(RunMission), cx);
-            });
-            return panel_placeholder_with_actions(
-                LucideIcon::Globe,
-                EMPTY_TITLE,
-                EMPTY_DESCRIPTION,
-                vec![action],
-                cx,
-            )
-            .into_any_element();
+            let empty = pane::Empty::no_run("Run the mission to see its plots.");
+            return pane::empty_state("Plots", empty, cx);
         }
         self.area.clone().into_any_element()
-    }
-}
-
-fn open_frame(summary: &PlotSummary) -> PlotOpenFrame {
-    PlotOpenFrame {
-        name: summary.name.clone(),
-        kind: summary.kind,
-        curves: summary.curves.clone(),
-        objects: summary.objects.clone(),
-        x_axis: summary.x_axis.clone(),
-        y_axis: summary.y_axis.clone(),
-        satellites: summary.satellites,
-        max_rows: summary.max_rows,
-        max_cols: summary.max_cols,
-        central_body: summary.central_body.clone(),
-        view: summary.view,
-    }
-}
-
-fn points_frame(summary: &PlotSummary, points: &[PlotPoint]) -> PlotPointsFrame {
-    let name = summary.name.clone();
-    match summary.kind {
-        PlotKind::Xy => PlotPointsFrame::Xy {
-            name,
-            points: kept_samples(points, |sample| match sample {
-                PlotSample::Xy(value) => Some(value),
-                _ => None,
-            }),
-        },
-        PlotKind::OrbitView => PlotPointsFrame::OrbitView {
-            name,
-            points: kept_samples(points, |sample| match sample {
-                PlotSample::Orbit(value) => Some(value),
-                _ => None,
-            }),
-        },
-        PlotKind::GroundTrack => PlotPointsFrame::GroundTrack {
-            name,
-            points: kept_samples(points, |sample| match sample {
-                PlotSample::Ground(value) => Some(value),
-                _ => None,
-            }),
-        },
-        PlotKind::DataDisplay => PlotPointsFrame::DataDisplay {
-            name,
-            points: kept_samples(points, |sample| match sample {
-                PlotSample::Display(value) => Some(value),
-                _ => None,
-            }),
-        },
-    }
-}
-
-/// The samples of one kind, cloned from the points in arrival order.
-fn kept_samples<T: Clone>(
-    points: &[PlotPoint],
-    pick: impl Fn(&PlotSample) -> Option<&T>,
-) -> Vec<T> {
-    points
-        .iter()
-        .filter_map(|point| pick(&point.sample).cloned())
-        .collect()
-}
-
-fn append_points(
-    view: &PlotView,
-    frame: PlotPointsFrame,
-    summary: &PlotSummary,
-    cx: &mut Context<PlotWorkspace>,
-) {
-    match view {
-        PlotView::Xy(view) => {
-            if let PlotPointsFrame::Xy { .. } = frame {
-                view.update(cx, |view, cx| view.append(frame, cx));
-            }
-        }
-        PlotView::Orbit(view) => {
-            if let PlotPointsFrame::OrbitView { .. } = frame {
-                view.update(cx, |view, cx| view.append(frame, cx));
-            }
-        }
-        PlotView::Ground(view) => {
-            ground::append(view, frame, &summary.objects, summary.satellites, cx)
-        }
-        PlotView::Display(view) => display::append(view, frame, cx),
-    }
-}
-
-fn open_view(view: &PlotView, frame: PlotOpenFrame, cx: &mut Context<PlotWorkspace>) {
-    match view {
-        PlotView::Xy(view) => view.update(cx, |view, cx| view.open(frame, cx)),
-        PlotView::Orbit(view) => view.update(cx, |view, cx| view.open(frame, cx)),
-        PlotView::Ground(view) => ground::open(view, frame, cx),
-        PlotView::Display(view) => display::open(view, frame, cx),
-    }
-}
-
-fn end_view(view: &PlotView, summary: &PlotSummary, cx: &mut Context<PlotWorkspace>) {
-    if !summary.ended {
-        return;
-    }
-    // A ground track also shows the points it cut for its bounds. XY and orbit views show
-    // only the host's count, as before.
-    let dropped_points = match summary.kind {
-        PlotKind::GroundTrack => summary.host_dropped + summary.dropped,
-        _ => summary.host_dropped,
-    };
-    let frame = PlotEndFrame {
-        dropped_satellites: 0,
-        dropped_cells: 0,
-        name: summary.name.clone(),
-        kind: summary.kind,
-        dropped_points,
-    };
-    match view {
-        PlotView::Xy(view) => view.update(cx, |view, cx| view.end(frame, cx)),
-        PlotView::Orbit(view) => view.update(cx, |view, cx| view.end(frame, cx)),
-        PlotView::Ground(view) => ground::end(view, frame, cx),
-        PlotView::Display(view) => display::end(view, frame, cx),
     }
 }

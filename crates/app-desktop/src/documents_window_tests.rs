@@ -353,7 +353,7 @@ fn plot_and_report_are_one_tab_each_and_closable(cx: &mut TestAppContext) {
 
     cx.update(|window, cx| {
         shell.update(cx, |this, cx| {
-            this.close_doc(DocKind::Plot, "plot", window, cx)
+            this.close_doc(DocKind::Plot, PLOT_KEY, window, cx)
         });
     });
     settle(cx);
@@ -425,7 +425,7 @@ fn a_closed_plot_tab_stays_closed_until_the_plots_are_cleared(cx: &mut TestAppCo
     feed_a_plot(&shell, cx);
     cx.update(|window, cx| {
         shell.update(cx, |this, cx| {
-            this.close_doc(DocKind::Plot, PLOT_KEY, window, cx)
+            this.close_doc(DocKind::Plot, "Ramp", window, cx)
         });
     });
     feed_a_plot(&shell, cx);

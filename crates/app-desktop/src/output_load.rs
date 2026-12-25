@@ -6,8 +6,11 @@ use std::collections::BTreeMap;
 use crate::run_controller::read_progress_once;
 use app_core::actions::{ActionOutput, ActionSession};
 use app_core::runs::RunOutcome as CoreOutcome;
+use engine_protocol::PlotKind;
 use serde_json::json;
-use ui::components::{MAX_REPORT_BYTES, RunOutcome, RunOutputFile, RunOutputFileKind, RunRecord};
+use ui::components::{
+    MAX_REPORT_BYTES, RunOutcome, RunOutputFile, RunOutputFileKind, RunPlot, RunPlotKind, RunRecord,
+};
 
 use crate::run_config::map_outcome;
 
@@ -69,17 +72,50 @@ pub(crate) fn load_sparklines(
         .collect()
 }
 
-/// The runs of the listing, or why it failed, and the sparkline of each run that has one.
-type Listing = (Result<Vec<RunRecord>, String>, BTreeMap<String, Vec<f64>>);
+/// The plots of each run whose plot data the app still holds.
+fn load_plot_rows(session: &ActionSession, runs: &[RunRecord]) -> BTreeMap<String, Vec<RunPlot>> {
+    runs.iter()
+        .filter_map(|run| {
+            let plots: Vec<RunPlot> = session
+                .run_plots(&run.id)
+                .ok()?
+                .plots
+                .into_iter()
+                .map(|plot| RunPlot {
+                    name: plot.name,
+                    kind: match plot.kind {
+                        PlotKind::OrbitView => RunPlotKind::Orbit,
+                        PlotKind::Xy => RunPlotKind::Xy,
+                        PlotKind::GroundTrack => RunPlotKind::GroundTrack,
+                        PlotKind::DataDisplay => RunPlotKind::Display,
+                    },
+                })
+                .collect();
+            (!plots.is_empty()).then(|| (run.id.clone(), plots))
+        })
+        .collect()
+}
 
-/// Reads the run listing and then the solver data of its runs.
+/// The runs of the listing, or why it failed, the sparkline of each run that has one and the
+/// plots of each run that has them.
+type Listing = (
+    Result<Vec<RunRecord>, String>,
+    BTreeMap<String, Vec<f64>>,
+    BTreeMap<String, Vec<RunPlot>>,
+);
+
+/// Reads the run listing and then the solver data and plots of its runs.
 pub(crate) fn list_with_lines(session: &ActionSession) -> Listing {
     let result = load_run_listing(session);
     let lines = result
         .as_ref()
         .map(|runs| load_sparklines(session, runs))
         .unwrap_or_default();
-    (result, lines)
+    let plots = result
+        .as_ref()
+        .map(|runs| load_plot_rows(session, runs))
+        .unwrap_or_default();
+    (result, lines, plots)
 }
 
 /// Reads up to `MAX_REPORT_BYTES` of a run's report file, one page at a time.

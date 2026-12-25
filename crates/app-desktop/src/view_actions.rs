@@ -156,7 +156,14 @@ impl MainWindow {
                 return Err(unknown_error("plot", name, &names));
             }
         }
-        self.set_active_tab(WorkTab::Plot, cx);
+        // The open run was asked for, so its plots replace an earlier run's.
+        self.plot_workspace()
+            .clone()
+            .update(cx, |plots, cx| plots.show_current(cx));
+        match target.name {
+            Some(name) => self.show_plot_tab(name, cx),
+            None => self.set_active_tab(WorkTab::Plot, cx),
+        }
         Ok(())
     }
 

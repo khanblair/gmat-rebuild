@@ -1,5 +1,5 @@
-//! The outline fills the row of the document in front, and only that row. With the script, a
-//! plot or no tab in front, no row is filled.
+//! The outline fills the row of the document in front, and only that row. With the script, the
+//! side by side plots or no tab in front, no row is filled.
 
 use gpui_kit::Context;
 use ui::components::OutputSelection;
@@ -17,8 +17,9 @@ impl MainWindow {
             .map(|tab| (tab.kind, tab.key.clone()));
         let kind = front.as_ref().map(|(kind, _)| *kind);
         let resource = front
+            .as_ref()
             .filter(|(kind, _)| *kind == DocKind::Resource)
-            .map(|(_, name)| name);
+            .map(|(_, name)| name.clone());
         let command = (kind == Some(DocKind::Command))
             .then(|| self.mission_book.summary.selected.clone())
             .flatten();
@@ -34,6 +35,12 @@ impl MainWindow {
                 .clone()
                 .zip(self.output.report_file.clone())
                 .map(|(run_id, file_id)| OutputSelection::File { run_id, file_id }),
+            Some(DocKind::Plot) => front.map(|(_, name)| name).and_then(|name| {
+                let plots = self.plot_workspace.read(cx);
+                let shown = plots.past().map_or(plots, |past| past.read(cx));
+                let run_id = shown.run_id()?.to_owned();
+                Some(OutputSelection::Plot { run_id, name })
+            }),
             _ => None,
         };
         self.resource_book

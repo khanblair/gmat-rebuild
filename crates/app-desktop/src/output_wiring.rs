@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 use gpui_kit::{AppContext as _, Context, Entity, Subscription, Task, Window};
 use ui::components::{
-    OutputTree, OutputTreeEvent, OutputTreeState, ReportViewer, ReportViewerState, RunRecord,
+    OutputTree, OutputTreeEvent, OutputTreeState, ReportViewer, ReportViewerState, RunPlot,
+    RunRecord,
 };
 
 use crate::documents::DocKind;
@@ -60,6 +61,10 @@ impl OutputState {
                     let run_id = run_id.clone();
                     this.open_record(&run_id, window, cx);
                 }
+                OutputTreeEvent::OpenPlot { run_id, name } => {
+                    let (run_id, name) = (run_id.clone(), name.clone());
+                    this.open_run_plot(&run_id, &name, cx);
+                }
                 _ => {}
             },
         );
@@ -95,9 +100,10 @@ impl MainWindow {
             .update(cx, |tree, cx| tree.set_state(OutputTreeState::Loading, cx));
         let bg = cx.background_executor().clone();
         let task = cx.spawn(async move |this, cx| {
-            let (result, lines) = bg.spawn(async move { list_with_lines(&session) }).await;
+            let (result, lines, plots) = bg.spawn(async move { list_with_lines(&session) }).await;
             let _ = this.update(cx, |this, cx| {
                 this.apply_sparklines(epoch, seq, lines, cx);
+                this.apply_plot_rows(epoch, seq, plots, cx);
                 this.apply_output_listing(epoch, seq, result, cx);
             });
         });
@@ -123,6 +129,21 @@ impl MainWindow {
             tree.set_mission(mission, cx);
             tree.set_sparklines(lines, cx);
         });
+    }
+
+    /// Gives the tree the plot rows of a listing that is still current.
+    fn apply_plot_rows(
+        &mut self,
+        epoch: u64,
+        seq: u64,
+        plots: BTreeMap<String, Vec<RunPlot>>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.is_epoch_current(epoch) || self.output.list_seq != seq {
+            return;
+        }
+        self.output_tree
+            .update(cx, |tree, cx| tree.set_plots(plots, cx));
     }
 
     /// Clears the selected report and any pending read, then lists the new mission's runs.
@@ -153,6 +174,7 @@ impl MainWindow {
         };
         self.output_tree
             .update(cx, |tree, cx| tree.set_state(state, cx));
+        self.label_plot_runs(cx);
         cx.notify();
     }
 

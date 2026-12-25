@@ -2,6 +2,7 @@
 //! tabs below 1600 px, or one side of the split from 1600 px. Each tab shows an icon, its title,
 //! a mark while it holds unsaved text and a close control.
 
+use engine_protocol::PlotKind;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
@@ -17,13 +18,14 @@ use gpui_kit::{
 use ui::{
     components::{escape_visible_text, resource_group_glyph},
     icons::Glyph,
-    kit::dot,
+    kit::{dot, text_button},
     tokens::{RADIUS_CARD, RADIUS_CONTROL, TAB_HEIGHT, TAB_STRIP_HEIGHT},
 };
 
 use crate::documents::{DocKind, DocTab, Group};
 use crate::script_pane::ScriptPane;
 use crate::shell::MainWindow;
+use crate::shell_documents::PLOT_KEY;
 
 /// Draws the tab row of one group. `id` names the row. `width_px` is the window width, which
 /// decides whether the row shows only its own group's tabs.
@@ -54,39 +56,91 @@ pub(crate) fn render_tab_row(
         .bg(theme.tab_bar)
         .border_b_1()
         .border_color(theme.border)
+        .flex()
         .child(
             h_flex()
                 .id((id, 1_usize))
-                .size_full()
+                .flex_1()
+                .min_w_0()
+                .h_full()
                 .items_end()
                 .gap(px(2.0))
                 .px(px(8.0))
                 .overflow_x_scroll()
                 .children(tabs),
         )
+        .children(side_by_side(view, selected, cx))
         .into_any_element()
+}
+
+/// The control that shows every plot side by side, at the end of the row that shows one
+/// plot's tab while there is more than one plot.
+fn side_by_side(
+    view: &MainWindow,
+    selected: Option<usize>,
+    cx: &Context<MainWindow>,
+) -> Option<AnyElement> {
+    let doc = view.documents.tabs().get(selected?)?;
+    if doc.kind != DocKind::Plot || doc.key == PLOT_KEY {
+        return None;
+    }
+    let plots = view.plot_workspace().read(cx);
+    let shown = plots.past().map_or(plots, |past| past.read(cx));
+    if shown.plot_names().len() < 2 {
+        return None;
+    }
+    let button = text_button("plots-side-by-side", "Side by side".into(), 12.0, 22.0)
+        .ghost()
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.documents.open(DocKind::Plot, PLOT_KEY, "Plot");
+            cx.notify();
+        }));
+    // Level with the titles of the tabs, which sit at the bottom of the row.
+    let cell = h_flex()
+        .flex_none()
+        .h_full()
+        .items_end()
+        .px(px(8.0))
+        .pb(px(4.0))
+        .child(button);
+    Some(cell.into_any_element())
+}
+
+/// The icon of a plot tab: its kind, or what the mission creates under that name.
+fn plot_glyph(view: &MainWindow, key: &str, cx: &App) -> Glyph {
+    let plots = view.plot_workspace().read(cx);
+    let kind = plots
+        .past()
+        .and_then(|past| past.read(cx).kind_of(key))
+        .or_else(|| plots.kind_of(key));
+    let type_name = || {
+        let tree = view.resource_book.tree.read(cx);
+        let item = tree.resources().iter().find(|item| item.name == key)?;
+        Some(item.type_name.clone())
+    };
+    match (kind, type_name().as_deref()) {
+        (Some(PlotKind::Xy), _) | (None, Some("XYPlot")) => Glyph::Plot,
+        (Some(PlotKind::GroundTrack), _) | (None, Some("GroundTrackPlot")) => Glyph::Map,
+        (Some(PlotKind::DataDisplay), _) | (None, Some("DynamicDataDisplay")) => Glyph::List,
+        _ => Glyph::Orbit,
+    }
 }
 
 /// The icon of a tab: the file, the resource's group, the summary list, the view or the report.
 fn tab_glyph(view: &MainWindow, doc: &DocTab, cx: &App) -> Glyph {
-    let resource = |name: &str| {
+    let group = |name: &str| {
         let tree = view.resource_book.tree.read(cx);
         tree.resources()
             .iter()
             .find(|item| item.name == name)
-            .map(|item| (item.group, item.type_name.clone()))
+            .map(|item| item.group)
     };
     match doc.kind {
         DocKind::Script | DocKind::Report => Glyph::File,
         DocKind::Record => Glyph::Record,
-        DocKind::Resource => {
-            resource(&doc.key).map_or(Glyph::Sat, |(group, _)| resource_group_glyph(group))
-        }
+        DocKind::Resource => group(&doc.key).map_or(Glyph::Sat, resource_group_glyph),
         DocKind::Command => Glyph::List,
-        DocKind::Plot => match resource(&doc.key) {
-            Some((_, type_name)) if type_name == "XYPlot" => Glyph::Plot,
-            _ => Glyph::Orbit,
-        },
+        DocKind::Plot => plot_glyph(view, &doc.key, cx),
     }
 }
 

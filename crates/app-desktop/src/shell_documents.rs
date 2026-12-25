@@ -6,14 +6,15 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Window};
 
 use crate::documents::{DocKind, Documents};
 use crate::panels::work_area::WorkTab;
-use crate::plots::PlotWorkspace;
+use crate::plots::{PlotClosed, PlotWorkspace};
 use crate::resource_ops::WriteOp;
 use crate::shell::MainWindow;
 
 /// The key of the mission's script tab. A file's key is its absolute path, so the two never clash.
 pub(crate) const MISSION_KEY: &str = "mission";
-/// The key of the plot tab. There is one plot view.
-pub(crate) const PLOT_KEY: &str = "plot";
+/// The key of the tab with every plot side by side. A plot's own tab has the plot's name as
+/// its key, and a GMAT name has no spaces, so the two never clash.
+pub(crate) const PLOT_KEY: &str = "all plots";
 /// The key of the report tab. There is one report viewer.
 pub(crate) const REPORT_KEY: &str = "report";
 
@@ -25,14 +26,27 @@ pub(crate) fn startup_documents() -> Documents {
 }
 
 impl MainWindow {
-    /// The plot view. Its first plot adds the Plot tab.
+    /// The plots. Each new one adds a tab with its name.
     pub(crate) fn build_plot_workspace(cx: &mut Context<Self>) -> Entity<PlotWorkspace> {
         let plots = cx.new(PlotWorkspace::new);
         cx.observe(&plots, |this, plots, cx| {
-            let available = plots.read(cx).has_plots();
-            if this.documents.offer_plot(PLOT_KEY, available) {
+            let names = plots.read(cx).plot_names();
+            if names.is_empty() {
+                this.documents.forget_offered_plots();
+            }
+            let mut added = false;
+            for name in &names {
+                added |= this.documents.offer_plot(name, true);
+            }
+            this.label_plot_runs(cx);
+            if plots.update(cx, |plots, cx| plots.take_pane_change(cx)) || added {
                 cx.notify();
             }
+        })
+        .detach();
+        cx.subscribe(&plots, |this, _, event: &PlotClosed, cx| {
+            this.documents.remove(DocKind::Plot, &event.0);
+            cx.notify();
         })
         .detach();
         plots
@@ -76,11 +90,29 @@ impl MainWindow {
                     self.open_resource_preview(&name, cx);
                 }
             }
-            WorkTab::Plot => self.documents.open(DocKind::Plot, PLOT_KEY, "Plot"),
+            WorkTab::Plot => self.open_plot_tab(),
             WorkTab::Report => self.documents.open(DocKind::Report, REPORT_KEY, "Report"),
         }
         self.sync_shown_script();
         cx.notify();
+    }
+
+    /// Keeps the focused plot tab, else goes to the first one, else opens the tab with
+    /// every plot, which says itself when there is none.
+    fn open_plot_tab(&mut self) {
+        let is_plot = |tab: &&crate::documents::DocTab| tab.kind == DocKind::Plot;
+        let key = self
+            .documents
+            .focused()
+            .filter(is_plot)
+            .or_else(|| self.documents.tabs().iter().find(is_plot))
+            .map(|tab| tab.key.clone());
+        match key {
+            Some(key) => {
+                self.documents.focus(DocKind::Plot, &key);
+            }
+            None => self.documents.open(DocKind::Plot, PLOT_KEY, "Plot"),
+        }
     }
 
     /// Focuses an open tab, and shows its script when it is a script tab. Returns false if the

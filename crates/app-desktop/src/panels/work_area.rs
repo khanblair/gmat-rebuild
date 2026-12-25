@@ -16,6 +16,7 @@ use crate::documents::{DocKind, Documents, Group};
 use crate::panels::doc_tabs::render_tab_row;
 use crate::panels::summary_tab::render_summary_tab;
 use crate::shell::MainWindow;
+use crate::shell_documents::PLOT_KEY;
 
 /// The views the work area's tabs show. Each tab takes the one it needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,8 +129,8 @@ fn group_column(row: impl IntoElement, body: impl IntoElement) -> impl IntoEleme
         .child(body)
 }
 
-/// The plot view, which says itself when a run has no plots.
-fn plot_body(view: &MainWindow) -> AnyElement {
+/// A plot, or every plot side by side. Each says itself when there is nothing to plot.
+fn plot_body(view: &MainWindow, key: &str, cx: &Context<MainWindow>) -> AnyElement {
     div()
         .id("doc-body-plot")
         .test_support()
@@ -137,7 +138,7 @@ fn plot_body(view: &MainWindow) -> AnyElement {
         .min_h_0()
         .min_w_0()
         .track_focus(&view.part_focus.plot)
-        .child(view.plot_workspace().clone())
+        .child(view.plot_pane(key, cx))
         .into_any_element()
 }
 
@@ -155,7 +156,7 @@ fn render_doc_body(
             .script_pane_for_key(key)
             .map(|pane| pane.into_any_element()),
         Some((DocKind::Resource, _)) => Some(view.resource_book.panel.clone().into_any_element()),
-        Some((DocKind::Plot, _)) => Some(plot_body(view)),
+        Some((DocKind::Plot, key)) => Some(plot_body(view, key, cx)),
         Some((DocKind::Report, _)) => view
             .report_viewer()
             .map(|viewer| viewer.clone().into_any_element()),
@@ -165,7 +166,7 @@ fn render_doc_body(
             .view
             .as_ref()
             .map(|record| record.clone().into_any_element()),
-        None if empty == Some(DocKind::Plot) => Some(plot_body(view)),
+        None if empty == Some(DocKind::Plot) => Some(plot_body(view, PLOT_KEY, cx)),
         None => None,
     };
     let content = content.unwrap_or_else(|| empty_body(doc.map(|doc| doc.kind), cx));

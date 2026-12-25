@@ -81,8 +81,8 @@ pub struct Documents {
     tabs: Vec<DocTab>,
     focused: Option<usize>,
     group_focus: [Option<(DocKind, String)>; 2],
-    /// There are plots, and their tab has been offered.
-    plot_offered: bool,
+    /// The plots whose tabs have been offered.
+    plots_offered: Vec<String>,
     /// The tab that comes back when it is asked for after a close: the mission's script.
     home: Option<(DocKind, String, String)>,
     /// The home tab closes once the save in flight succeeds.
@@ -204,19 +204,32 @@ impl Documents {
         self.tabs.get(next).map(|tab| (tab.kind, tab.key.clone()))
     }
 
-    /// Adds the plot tab the first time there is a plot, without taking the focus. A tab the owner
-    /// closed stays closed until the plots are cleared. Returns true if a tab was added.
+    /// Adds the tab of a plot the first time the plot is there, without taking the focus. A tab
+    /// the owner closed stays closed until the plots are cleared. Returns true if a tab was
+    /// added.
     pub fn offer_plot(&mut self, key: &str, available: bool) -> bool {
-        let first = available && !self.plot_offered;
-        self.plot_offered = available;
-        if !first || self.position(DocKind::Plot, key).is_some() {
+        let offered = self.plots_offered.iter().position(|name| name == key);
+        match (available, offered) {
+            (false, Some(index)) => {
+                self.plots_offered.remove(index);
+                return false;
+            }
+            (true, None) => self.plots_offered.push(key.to_owned()),
+            _ => return false,
+        }
+        if self.position(DocKind::Plot, key).is_some() {
             return false;
         }
-        self.tabs.push(new_tab(DocKind::Plot, key, "Plot", false));
+        self.tabs.push(new_tab(DocKind::Plot, key, key, false));
         if self.focused.is_none() {
             self.set_focus(self.tabs.len() - 1);
         }
         true
+    }
+
+    /// Forgets which plots had their tab offered, when the plots are cleared.
+    pub fn forget_offered_plots(&mut self) {
+        self.plots_offered.clear();
     }
 
     /// Drops every tab of these kinds, whatever its state. Used when another mission opens.
