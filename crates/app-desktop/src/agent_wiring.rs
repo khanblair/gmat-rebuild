@@ -18,22 +18,23 @@ use app_core::actions::ActionSession;
 use gpui_kit::{Context, Task};
 use providers::{Message, Provider};
 use tokio::sync::{mpsc, oneshot};
-use ui::components::{AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest, TurnEnd};
+use ui::components::{AgentPanelEvent, AgentTurnState, ApprovalDecision, ApprovalRequest};
 
 #[path = "agent_tokens.rs"]
 mod agent_tokens;
+mod answer;
 pub(crate) mod permissions;
 mod plan;
 mod question;
+mod stop;
 mod thinking;
 
 use crate::{
     agent_chat::PendingApproval,
-    agent_jobs::{
-        WorkerJob, approval_request_for, approve_on_session, resolve_provider, stop_session_work,
-    },
+    agent_jobs::{WorkerJob, approval_request_for, resolve_provider},
     agent_relay::{reject_in_session, relay_events},
-    agent_spawn::{spawn_run_follower, spawn_session_thread, stop_wait, turn_tools},
+    agent_run_gate::answer_apply_asks,
+    agent_spawn::{spawn_run_follower, spawn_session_thread, turn_tools},
     provider_settings_store::ProviderStorage,
     shell::MainWindow,
     view_wiring::{ViewLink, start_view_link},
@@ -76,7 +77,13 @@ fn injected_provider(cx: &gpui_kit::App) -> Option<Arc<dyn Provider>> {
         .map(|slot| Arc::clone(&slot.0))
 }
 
-#[cfg(not(test))]
+/// A `driver` build only ever gets the scripted provider, so it opens no connection.
+#[cfg(all(not(test), feature = "driver"))]
+fn injected_provider(_: &gpui_kit::App) -> Option<Arc<dyn Provider>> {
+    Some(crate::driver_provider::scripted())
+}
+
+#[cfg(all(not(test), not(feature = "driver")))]
 fn injected_provider(_: &gpui_kit::App) -> Option<Arc<dyn Provider>> {
     None
 }
@@ -108,6 +115,8 @@ impl MainWindow {
             }
             AgentPanelEvent::ToggleToolCall { .. } => {}
             AgentPanelEvent::UndoEdit { .. } => self.agent_undo_edit(event, cx),
+            AgentPanelEvent::Retry => self.agent_retry(cx),
+            AgentPanelEvent::NewChat => self.agent_new_chat(cx),
         }
     }
 
@@ -189,25 +198,20 @@ impl MainWindow {
         let running = Arc::new(AtomicBool::new(true));
         let views = start_view_link(cx, job.generation, Arc::clone(&running));
         let tools = turn_tools(&job.session, &desk, &stop, &questions, &views.desk);
-        let (events_tx, events_rx) = mpsc::unbounded_channel::<SessionEvent>();
-        let (done_tx, done_rx) = oneshot::channel::<Result<SessionOutcome, String>>();
-        let link = SessionLink {
-            events: events_tx,
-            stop: stop.clone(),
-        };
+        let (apply_ask, apply_asks) = mpsc::unbounded_channel();
+        answer_apply_asks(cx, apply_asks);
         let worker = WorkerJob {
             session: Arc::clone(&job.session),
             provider,
             tools: Arc::clone(&tools),
             messages: job.messages,
             desired: Arc::clone(&self.desired_agent_mode),
+            apply_ask,
         };
-        // The session runs on its own thread. The interface thread only receives its events.
-        let spawned = spawn_session_thread(worker, link, done_tx, Arc::clone(&running));
-        if !spawned {
+        let Some((events_rx, done_rx)) = start_worker(worker, &stop, &running) else {
             self.agent_fail_turn("The agent could not start its session thread.", cx);
             return;
-        }
+        };
         self.agent.worker = Some(Arc::clone(&running));
 
         let generation = job.generation;
@@ -250,24 +254,25 @@ impl MainWindow {
         let mcp_owned = self.mcp.card.as_ref().map(|ask| PendingApproval {
             request_id: ask.id.clone(),
         });
-        if let SessionEvent::TextDelta(delta) = &event {
-            // Only the trailing text row grows. The rest of the conversation is not rebuilt.
-            let delta = delta.clone();
-            self.agent.apply(event);
-            if mcp_owned.is_some() {
-                self.agent.pending = mcp_owned;
-            }
-            self.agent_panel
-                .update(cx, |panel, cx| panel.append_agent_text(&delta, cx));
-            return;
-        }
+        let delta = match &event {
+            SessionEvent::TextDelta(delta) => Some(delta.clone()),
+            _ => None,
+        };
         let approval = match &event {
             SessionEvent::ApprovalNeeded { request_id, .. } => Some(request_id.clone()),
             _ => None,
         };
+        let thought = self.agent.is_thinking();
         self.agent.apply(event);
         if mcp_owned.is_some() {
             self.agent.pending = mcp_owned;
+        }
+        // Only the trailing text row grows. The rest of the conversation is not rebuilt,
+        // except once when the text ends the reasoning, so its row shows how long it took.
+        if let Some(delta) = delta.filter(|_| !thought) {
+            self.agent_panel
+                .update(cx, |panel, cx| panel.append_agent_text(&delta, cx));
+            return;
         }
         self.agent_render(cx);
         let Some(request_id) = approval else {
@@ -320,17 +325,6 @@ impl MainWindow {
         self.mcp_advance(cx);
     }
 
-    /// Shows the problems a stop found, so a run that may still be going is never silent.
-    fn report_stop_problems(&mut self, problems: &[String], cx: &mut Context<Self>) {
-        if problems.is_empty() {
-            return;
-        }
-        for problem in problems {
-            self.agent.notice(problem);
-        }
-        self.agent_render(cx);
-    }
-
     pub(crate) fn agent_finished(
         &mut self,
         generation: u64,
@@ -361,116 +355,6 @@ impl MainWindow {
         }
         self.agent_render(cx);
     }
-
-    fn agent_answer(&mut self, id: &str, decision: ApprovalDecision, cx: &mut Context<Self>) {
-        if self.mcp_card_is(id) {
-            self.mcp_answer(id, decision, cx);
-            self.agent_refresh_rows(cx);
-            return;
-        }
-        if !self.agent.answer(id, decision) {
-            return;
-        }
-        self.agent_answer_routed(id, decision, cx);
-        // Whatever the answer did, the slot is free now: show the next queued request.
-        self.mcp_advance(cx);
-    }
-
-    /// Sends the agent's answer to the live session, or does nothing when no session is live.
-    fn agent_answer_routed(
-        &mut self,
-        id: &str,
-        decision: ApprovalDecision,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(live) = self.agent_live.as_ref() else {
-            return;
-        };
-        let session = Arc::clone(&live.session);
-        let desk = live.desk.clone();
-        let request_id = id.to_owned();
-        match decision {
-            ApprovalDecision::Allow | ApprovalDecision::AllowEditsForSession => {
-                let grant = decision == ApprovalDecision::AllowEditsForSession;
-                // The approval runs on the session thread, never on the interface thread.
-                let reject_session = Arc::clone(&session);
-                let reject_id = request_id.clone();
-                let rows_session = Arc::clone(&session);
-                let (done_tx, done_rx) = futures::channel::oneshot::channel();
-                let accepted = desk.approve(
-                    id,
-                    Box::pin(async move {
-                        let outcome = approve_on_session(&session, &request_id, grant);
-                        // Tells the window that the approval ran, so it can read the lists again.
-                        let _ = done_tx.send(());
-                        outcome
-                    }),
-                );
-                if !accepted {
-                    // The desk no longer holds this request: the session must not wait for it.
-                    reject_in_session(cx, reject_session, reject_id);
-                }
-                self.agent_refresh_rows_after(done_rx, rows_session, cx);
-            }
-            ApprovalDecision::Refuse => {
-                desk.reject(id);
-                background_then(cx, move || session.reject(&request_id), |_, _, _| {}).detach();
-            }
-        }
-        self.agent_render(cx);
-    }
-
-    /// Ends the live session: stops it, rejects its pending requests and stops the runs it
-    /// started. Work runs off the interface thread.
-    pub(crate) fn agent_stop(&mut self, cx: &mut Context<Self>) {
-        self.agent_generation += 1;
-        self.agent_start_task = None;
-        self.agent_card_task = None;
-        self.mcp.deferred.clear();
-        // An MCP card on screen belongs to the socket, not to this session.
-        if self.mcp.card.is_none() {
-            self.agent.withdraw_pending();
-        }
-        if self.agent.is_busy() {
-            self.agent.turn = AgentTurnState::Ended(TurnEnd::Stopped);
-        }
-        self.agent.withdraw_question();
-        if let Some(live) = self.agent_live.take() {
-            live.stop.stop();
-            live.desk.cancel_all();
-            live.questions.cancel_all();
-            live.views.desk.cancel_all();
-            let session = live.session;
-            let tools = live.tools;
-            let running = live.running;
-            let wait = stop_wait(cx);
-            // Detached: the stop work must finish even if the window moves on. Problems are
-            // shown in the panel, so a run that may still be going is never silent.
-            background_then(
-                cx,
-                move || stop_session_work(&session, &tools, &running, wait),
-                |this, problems: Vec<String>, cx| this.report_stop_problems(&problems, cx),
-            )
-            .detach();
-        }
-        self.mcp_advance(cx);
-        self.agent_render(cx);
-    }
-
-    /// Called when a different mission is opened: stops the session and clears the chat.
-    pub(crate) fn agent_switch_mission(&mut self, cx: &mut Context<Self>) {
-        self.mcp_stop(cx);
-        self.agent_stop(cx);
-        self.agent.clear();
-        self.agent_render(cx);
-        self.agent_show_tokens(cx);
-    }
-
-    /// Called on app quit, so nothing keeps running unseen.
-    pub(crate) fn agent_on_quit(&mut self, cx: &mut Context<Self>) {
-        self.mcp_stop(cx);
-        self.agent_stop(cx);
-    }
 }
 
 /// What a send needs once the provider has been resolved.
@@ -478,6 +362,25 @@ struct StartJob {
     generation: u64,
     session: Arc<ActionSession>,
     messages: Vec<Message>,
+}
+
+type TurnEvents = mpsc::UnboundedReceiver<SessionEvent>;
+type TurnOutcome = oneshot::Receiver<Result<SessionOutcome, String>>;
+
+/// Runs the session on its own thread, so the interface thread only receives its events and
+/// its outcome. `None` when the thread could not start.
+fn start_worker(
+    worker: WorkerJob,
+    stop: &StopHandle,
+    running: &Arc<AtomicBool>,
+) -> Option<(TurnEvents, TurnOutcome)> {
+    let (events_tx, events_rx) = mpsc::unbounded_channel();
+    let (done_tx, done_rx) = oneshot::channel();
+    let link = SessionLink {
+        events: events_tx,
+        stop: stop.clone(),
+    };
+    spawn_session_thread(worker, link, done_tx, Arc::clone(running)).then_some((events_rx, done_rx))
 }
 
 pub(crate) fn background_then<T, R>(

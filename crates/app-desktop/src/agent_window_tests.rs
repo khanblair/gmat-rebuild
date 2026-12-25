@@ -137,7 +137,7 @@ fn reject_leaves_the_file_and_tells_the_agent(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         let this = shell.read(cx);
         let (state, _) = tool_row(this, "script_edit").expect("tool row");
-        assert_eq!(state, ToolCallState::Failed);
+        assert_eq!(state, ToolCallState::Refused);
         assert_eq!(session_pending(this), 0);
     });
 }

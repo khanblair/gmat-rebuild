@@ -5,22 +5,25 @@
 //! for an older session are dropped by the caller before they reach this type.
 
 use agent::{AskRequest, EndReason, PROPOSE_PLAN_TOOL, SessionEvent, SessionState};
-use app_core::actions::PendingRequest;
-use app_core::permissions::{PermissionMode as AppMode, RiskClass as AppRisk};
-use app_core::run_check::RunFinding;
+use providers::Message;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-
-use providers::Message;
+use std::time::Instant;
 use ui::components::{
     AgentConversationState, AgentTurnState, ApprovalDecision, ApprovalRequest, ApprovalState,
-    ConversationItem, DiffContent, PermissionMode, PlanRequest, PlanStatus, QuestionAnswer,
-    QuestionOption, QuestionRequest, QuestionStatus, RiskClass, ThinkingEffort, ToolCallItem,
-    ToolCallState, TurnEnd, push_thinking_text,
+    ConversationItem, PermissionMode, PlanRequest, PlanStatus, QuestionAnswer, QuestionOption,
+    QuestionRequest, QuestionStatus, ToolCallState, TurnEnd, push_thinking_text,
 };
 
-/// Lines shown from a pre-run check finding, so the card stays short.
-const MAX_FINDINGS_SHOWN: usize = 5;
+#[path = "agent_chat_map.rs"]
+mod map;
+#[cfg(test)]
+pub use map::finding_line;
+pub use map::{approval_card, core_mode, core_thinking, panel_risk, panel_thinking};
+use map::{running_tool, turn_end};
+
+/// Shown on a tool row that had no result when the user stopped the turn.
+pub const STOPPED_ROW_DETAIL: &str = "The turn was stopped before this action reported a result.";
 
 /// The approval the panel is waiting on. Only this request id may be answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +46,12 @@ pub struct AgentChat {
     /// Set while the session thread of the newest session is still running. It is cleared
     /// by that thread, even after the session was stopped, so a new send waits for it.
     pub worker: Option<Arc<AtomicBool>>,
+    /// Which tool call each approval request belongs to, as (request id, call id).
+    calls: Vec<(String, String)>,
+    /// Calls whose request the user denied. Their rows read Refused, not Failed.
+    refused_calls: Vec<String>,
+    /// When the reasoning on the newest thinking row began, while it still grows.
+    thinking_started: Option<Instant>,
     next_id: u64,
 }
 
@@ -51,9 +60,13 @@ impl AgentChat {
         Self::default()
     }
 
-    /// Ends the approval on screen as refused, because it can no longer be answered. Its
-    /// card then reads Refused instead of Pending, with no live buttons.
+    /// Ends the approval on screen as expired, because it can no longer be answered. Its
+    /// card then has no live buttons.
     pub fn withdraw_pending(&mut self) {
+        self.end_pending(ApprovalState::Expired);
+    }
+
+    fn end_pending(&mut self, state: ApprovalState) {
         let Some(pending) = self.pending.take() else {
             return;
         };
@@ -62,9 +75,37 @@ impl AgentChat {
                 && card.id == pending.request_id
                 && card.state == ApprovalState::Pending
             {
-                card.state = ApprovalState::Refused;
+                card.state = state;
             }
         }
+    }
+
+    /// The user stopped the turn. Rows that have no result are marked stopped, the open card
+    /// expires and a "stopped" line ends the turn. `keep_card` leaves the card on screen,
+    /// because it belongs to another client and not to this turn.
+    pub fn stop(&mut self, keep_card: bool) {
+        self.close_thinking();
+        if !keep_card {
+            self.end_pending(ApprovalState::ExpiredByStop);
+        }
+        self.withdraw_question();
+        if !self.is_busy() {
+            return;
+        }
+        self.expire_plans();
+        for item in &mut self.items {
+            if let ConversationItem::ToolCall(row) = item
+                && row.state == ToolCallState::Running
+            {
+                row.state = ToolCallState::Stopped;
+                row.detail = Some(STOPPED_ROW_DETAIL.to_owned());
+            }
+        }
+        self.items.push(ConversationItem::EndLine {
+            kind: TurnEnd::Stopped,
+            detail: None,
+        });
+        self.turn = AgentTurnState::Ended(TurnEnd::Stopped);
     }
 
     /// True while a session is live. A second send is refused.
@@ -79,6 +120,21 @@ impl AgentChat {
             .map(|pending| pending.request_id.as_str())
     }
 
+    /// The tool call of each approval request, as (request id, call id).
+    /// The action the card of request `id` asks about.
+    pub fn approval_action(&self, id: &str) -> Option<&str> {
+        self.items.iter().find_map(|item| match item {
+            ConversationItem::Approval(request) if request.id == id => {
+                Some(request.action.as_str())
+            }
+            _ => None,
+        })
+    }
+
+    pub fn approval_calls(&self) -> &[(String, String)] {
+        &self.calls
+    }
+
     /// Clears the conversation and history. The mode stays as the user set it.
     pub fn clear(&mut self) {
         self.turn = AgentTurnState::Idle;
@@ -86,10 +142,14 @@ impl AgentChat {
         self.history.clear();
         self.reported_tokens = 0;
         self.pending = None;
+        self.calls.clear();
+        self.refused_calls.clear();
+        self.thinking_started = None;
     }
 
     /// Adds a user message and starts a turn. The caller checks mission and provider first.
     pub fn begin_turn(&mut self, text: &str) {
+        self.close_thinking();
         let id = self.fresh_id("user");
         self.items.push(ConversationItem::UserMessage {
             id,
@@ -97,6 +157,22 @@ impl AgentChat {
         });
         self.expire_plans();
         self.turn = AgentTurnState::Streaming;
+    }
+
+    /// Prepares to send the last message again after a failed turn, and returns its text.
+    /// A history that already ends with that message loses it, so it is not sent twice.
+    pub fn take_retry_text(&mut self) -> Option<String> {
+        if self.turn != AgentTurnState::Ended(TurnEnd::Error) {
+            return None;
+        }
+        let text = self.items.iter().rev().find_map(|item| match item {
+            ConversationItem::UserMessage { text, .. } => Some(text.clone()),
+            _ => None,
+        })?;
+        if matches!(self.history.last(), Some(Message::User(last)) if *last == text) {
+            self.history.pop();
+        }
+        Some(text)
     }
 
     /// Shows the plan of a `propose_plan` call as a card. The card's id is the call's id, so a
@@ -160,20 +236,30 @@ impl AgentChat {
 
     /// Shows a line that is not part of the conversation history, such as "open a mission".
     pub fn notice(&mut self, text: &str) {
+        self.push_line(TurnEnd::Notice, text);
+    }
+
+    fn push_line(&mut self, kind: TurnEnd, text: &str) {
         self.items.push(ConversationItem::EndLine {
-            kind: TurnEnd::Error,
+            kind,
             detail: Some(text.to_owned()),
         });
     }
 
     /// Ends a turn that never started a session, such as a missing provider.
     pub fn fail_turn(&mut self, text: &str) {
-        self.notice(text);
+        self.push_line(TurnEnd::Error, text);
         self.turn = AgentTurnState::Ended(TurnEnd::Error);
     }
 
     /// Applies one session event to the items, turn and pending approval.
     pub fn apply(&mut self, event: SessionEvent) {
+        if !matches!(
+            event,
+            SessionEvent::StateChanged(_) | SessionEvent::ReasoningDelta(_)
+        ) {
+            self.close_thinking();
+        }
         match event {
             SessionEvent::StateChanged(state) => self.set_state(state),
             SessionEvent::TextDelta(delta) => self.push_text(&delta),
@@ -186,19 +272,15 @@ impl AgentChat {
                 if name == PROPOSE_PLAN_TOOL {
                     self.show_plan_card(&id, arguments.get("plan").and_then(|plan| plan.as_str()));
                 }
-                self.items.push(ConversationItem::ToolCall(ToolCallItem {
-                    id,
-                    action: name.clone(),
-                    target: String::new(),
-                    state: ToolCallState::Running,
-                    arguments: argument_pairs(&arguments),
-                    detail: None,
-                    diff: DiffContent::None,
-                    expanded: false,
-                    undo: None,
-                }));
+                self.items.push(ConversationItem::ToolCall(running_tool(
+                    id, name, &arguments,
+                )));
             }
-            SessionEvent::ApprovalNeeded { request_id, .. } => {
+            SessionEvent::ApprovalNeeded {
+                request_id,
+                call_id,
+            } => {
+                self.calls.push((request_id.clone(), call_id));
                 self.pending = Some(PendingApproval { request_id });
             }
             SessionEvent::QuestionAsked { call_id, request } => {
@@ -218,22 +300,23 @@ impl AgentChat {
     pub fn keep_history(&mut self, messages: Vec<Message>) {
         self.history = messages;
     }
+
     /// Records the answer to the pending approval. Returns `false` if `id` is not the request on screen.
     pub fn answer(&mut self, id: &str, decision: ApprovalDecision) -> bool {
-        let is_current = self
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.request_id == id);
-        if !is_current {
+        if self.pending_id() != Some(id) {
             return false;
         }
         self.pending = None;
         let state = match decision {
-            ApprovalDecision::Allow | ApprovalDecision::AllowEditsForSession => {
-                ApprovalState::Allowed
-            }
+            ApprovalDecision::Allow => ApprovalState::Allowed,
+            ApprovalDecision::AllowEditsForSession => ApprovalState::AllowedForSession,
             ApprovalDecision::Refuse => ApprovalState::Refused,
         };
+        if decision == ApprovalDecision::Refuse {
+            let denied = self.calls.iter().filter(|(request, _)| request == id);
+            self.refused_calls
+                .extend(denied.map(|(_, call)| call.clone()));
+        }
         for item in &mut self.items {
             if let ConversationItem::Approval(request) = item
                 && request.id == id
@@ -345,15 +428,42 @@ impl AgentChat {
         let id = self.fresh_id("thinking");
         let mut text = String::new();
         push_thinking_text(&mut text, delta);
-        self.items.push(ConversationItem::Thinking { id, text });
+        self.thinking_started = Some(Instant::now());
+        self.items.push(ConversationItem::Thinking {
+            id,
+            text,
+            seconds: None,
+        });
+    }
+
+    /// True while a thinking row is still being timed.
+    pub fn is_thinking(&self) -> bool {
+        self.thinking_started.is_some()
+    }
+
+    /// Writes the time taken on the thinking row, once the model has moved on.
+    fn close_thinking(&mut self) {
+        let Some(started) = self.thinking_started.take() else {
+            return;
+        };
+        let spent = started.elapsed().as_secs();
+        let row = self.items.iter_mut().rev().find_map(|item| match item {
+            ConversationItem::Thinking { seconds, .. } => Some(seconds),
+            _ => None,
+        });
+        if let Some(seconds) = row {
+            *seconds = Some(spent);
+        }
     }
 
     fn finish_tool(&mut self, id: &str, is_error: bool, content: String) {
         self.offer_undo(id, is_error, &content);
-        let state = if is_error {
-            ToolCallState::Failed
-        } else {
+        let state = if !is_error {
             ToolCallState::Done
+        } else if self.refused_calls.iter().any(|call| call == id) {
+            ToolCallState::Refused
+        } else {
+            ToolCallState::Failed
         };
         for item in &mut self.items {
             if let ConversationItem::ToolCall(row) = item
@@ -386,114 +496,5 @@ impl AgentChat {
         if detail.is_some() || kind != TurnEnd::Done {
             self.items.push(ConversationItem::EndLine { kind, detail });
         }
-    }
-}
-
-fn turn_end(reason: &EndReason) -> TurnEnd {
-    match reason {
-        EndReason::Done => TurnEnd::Done,
-        EndReason::Stopped => TurnEnd::Stopped,
-        EndReason::Limit(_) | EndReason::Error(_) => TurnEnd::Error,
-    }
-}
-
-/// Turns the arguments object into name and value pairs. Values are shown as JSON text.
-fn argument_pairs(arguments: &serde_json::Value) -> Vec<(String, String)> {
-    match arguments.as_object() {
-        Some(map) => map
-            .iter()
-            .map(|(name, value)| (name.clone(), value.to_string()))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// Maps the app-core risk class to the panel's risk class.
-pub fn panel_risk(risk: AppRisk) -> RiskClass {
-    match risk {
-        AppRisk::Read => RiskClass::Read,
-        AppRisk::Edit => RiskClass::Edit,
-        AppRisk::External => RiskClass::External,
-        AppRisk::Forbidden => RiskClass::Forbidden,
-    }
-}
-
-/// Maps the panel's thinking choice to the provider's choice.
-pub fn core_thinking(effort: ThinkingEffort) -> providers::ThinkingEffort {
-    match effort {
-        ThinkingEffort::Default => providers::ThinkingEffort::Default,
-        ThinkingEffort::Low => providers::ThinkingEffort::Low,
-        ThinkingEffort::Medium => providers::ThinkingEffort::Medium,
-        ThinkingEffort::High => providers::ThinkingEffort::High,
-    }
-}
-
-/// Maps the provider's thinking choice to the panel's choice.
-pub fn panel_thinking(effort: providers::ThinkingEffort) -> ThinkingEffort {
-    match effort {
-        providers::ThinkingEffort::Default => ThinkingEffort::Default,
-        providers::ThinkingEffort::Low => ThinkingEffort::Low,
-        providers::ThinkingEffort::Medium => ThinkingEffort::Medium,
-        providers::ThinkingEffort::High => ThinkingEffort::High,
-    }
-}
-
-/// Maps the panel's mode to the app-core permission mode.
-pub fn core_mode(mode: PermissionMode) -> AppMode {
-    match mode {
-        PermissionMode::ReadOnly => AppMode::ReadOnly,
-        PermissionMode::Ask => AppMode::Ask,
-        PermissionMode::Auto => AppMode::Auto,
-        PermissionMode::Plan => AppMode::Plan,
-        PermissionMode::Bypass => AppMode::Bypass,
-    }
-}
-
-/// One readable line for a pre-run check finding: its kind, what it is, and where.
-pub fn finding_line(finding: &RunFinding) -> String {
-    let mut line = format!("{}: {}", finding.kind, finding.name);
-    if !finding.location.trim().is_empty() {
-        line.push_str(&format!(" (at {})", finding.location));
-    }
-    line
-}
-
-/// Builds the approval card for a pending request. Pre-run check findings go into the
-/// argument list, so the user sees them before deciding.
-pub fn approval_card(request: &PendingRequest, risk: RiskClass) -> ApprovalRequest {
-    let mut arguments = Vec::new();
-    for finding in request.findings.iter().take(MAX_FINDINGS_SHOWN) {
-        arguments.push(("Pre-run check".to_owned(), finding_line(finding)));
-    }
-    if request.findings.len() > MAX_FINDINGS_SHOWN {
-        arguments.push((
-            "Pre-run check".to_owned(),
-            format!(
-                "{} more findings",
-                request.findings.len() - MAX_FINDINGS_SHOWN
-            ),
-        ));
-    }
-    if let Some(note) = &request.note {
-        arguments.push(("Note".to_owned(), note.clone()));
-    }
-    let diff = if request.changes_files {
-        DiffContent::Text {
-            before: request.before.clone(),
-            after: request.after.clone(),
-        }
-    } else {
-        DiffContent::None
-    };
-    ApprovalRequest {
-        id: request.id.clone(),
-        action: request.action.clone(),
-        changes_files: request.changes_files,
-        files: request.files.clone(),
-        arguments,
-        diff,
-        risk,
-        state: ApprovalState::Pending,
-        incomplete_reason: None,
     }
 }

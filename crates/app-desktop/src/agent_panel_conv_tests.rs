@@ -176,7 +176,8 @@ fn assert_wrapped_and_escaped(window: &mut gpui_kit::Window) {
 
 #[gpui_kit::test]
 fn long_text_and_escaped_text_wrap_within_minimum_window_width(cx: &mut TestAppContext) {
-    let (shell, cx) = open_window(cx, 960.0, 640.0);
+    // Tall enough for every row at once: the list draws only the rows in view.
+    let (shell, cx) = open_window(cx, 960.0, 1000.0);
     cx.update(|window, cx| {
         shell.update(cx, |this, cx| this.toggle_agent_panel(window, cx));
     });

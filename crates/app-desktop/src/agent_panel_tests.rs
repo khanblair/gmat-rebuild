@@ -115,11 +115,18 @@ fn empty_state_describes_agent_and_every_turn_state_shows_as_text(cx: &mut TestA
 
         cx.update(|window, _| {
             assert_eq!(window.try_find("agent-stop").is_some(), state.is_running());
-            // While a turn runs, a "Working" spinner line is drawn; it is gone once the turn ends.
+            // While a turn runs, the header says what the agent is doing; the words are gone
+            // once the turn ends.
+            let expected = match state {
+                AgentTurnState::AwaitingApproval | AgentTurnState::AwaitingAnswer => {
+                    "Waiting for you"
+                }
+                _ => "Working",
+            };
             match window.try_find("agent-working") {
                 Some(line) => {
                     assert!(state.is_running(), "working line shown for {state:?}");
-                    assert_eq!(line.label(), Some("Working"));
+                    assert_eq!(line.label(), Some(expected));
                 }
                 None => assert!(!state.is_running(), "no working line for {state:?}"),
             }
@@ -243,10 +250,11 @@ fn mode_menu_changes_mode_and_cancels_by_keyboard(cx: &mut TestAppContext) {
     press_key(cx, "enter");
     assert_mode_options_open(&shell, cx);
 
+    // The menu lists Plan first, so one step up from Ask is Read-only, the second row.
     press_key(cx, "up");
     cx.update(|_, cx| {
         let menu = shell.read(cx).agent_panel().read(cx).mode_menu().read(cx);
-        assert_eq!(menu.active_index(), 0);
+        assert_eq!(menu.active_index(), 1);
     });
     press_key(cx, "enter");
     assert_mode_closed_with(&shell, PermissionMode::ReadOnly, cx);

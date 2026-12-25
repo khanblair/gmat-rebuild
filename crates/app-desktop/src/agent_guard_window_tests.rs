@@ -75,7 +75,7 @@ fn mode_change_withdraws_the_approval_card(cx: &mut TestAppContext) {
         assert_eq!(card.id, id);
         assert_eq!(
             card.state,
-            ApprovalState::Refused,
+            ApprovalState::Expired,
             "the card no longer reads Pending"
         );
     });
@@ -84,7 +84,7 @@ fn mode_change_withdraws_the_approval_card(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         assert_eq!(
             approval_card(shell.read(cx)).unwrap().state,
-            ApprovalState::Refused
+            ApprovalState::Expired
         );
     });
     stop(&shell, cx);
@@ -107,7 +107,11 @@ fn stop_withdraws_the_approval_card(cx: &mut TestAppContext) {
     });
     cx.update(|_, cx| {
         let card = approval_card(shell.read(cx)).expect("card kept in the chat");
-        assert_eq!(card.state, ApprovalState::Refused, "stop refuses the card");
+        assert_eq!(
+            card.state,
+            ApprovalState::ExpiredByStop,
+            "stop expires the card"
+        );
     });
 }
 

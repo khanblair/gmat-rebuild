@@ -14,7 +14,9 @@ impl MainWindow {
     pub(crate) fn agent_render(&mut self, cx: &mut Context<Self>) {
         let state = self.agent.to_state();
         let rows = self.agent.permissions.rows.clone();
+        let calls = self.agent.approval_calls().to_vec();
         self.agent_panel.update(cx, |panel, cx| {
+            panel.set_approval_calls(calls);
             panel.set_conversation_state(state, cx);
             panel.set_allowances(rows.allowances, cx);
             panel.set_rules_problem(rows.problem, cx);

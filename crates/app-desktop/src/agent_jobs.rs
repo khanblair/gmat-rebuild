@@ -14,6 +14,7 @@ use ui::components::{ApprovalRequest, PermissionMode};
 use crate::agent_chat::AgentChat;
 use crate::{
     agent_chat::{approval_card, panel_risk},
+    agent_run_gate::{ApplyAsk, RunGate},
     agent_wiring::permissions::apply_desired_mode,
     provider_settings_store::ProviderStorage,
     run_controller::stop_wait::run_stop_blocking,
@@ -34,6 +35,8 @@ pub(crate) struct WorkerJob {
     pub(crate) tools: Arc<ActionTools>,
     pub(crate) messages: Vec<Message>,
     pub(crate) desired: Arc<Mutex<PermissionMode>>,
+    /// Asks the window to say when no Apply is in progress, before a run starts.
+    pub(crate) apply_ask: ApplyAsk,
 }
 
 /// Loads the saved provider. Blocking: call it off the interface thread.
@@ -85,9 +88,14 @@ pub(crate) fn run_worker(job: &WorkerJob, link: &SessionLink) -> Result<SessionO
         .build()
         .map_err(|err| format!("The agent runtime could not start: {err}."))?;
     let config = SessionConfig::default();
+    let tools = RunGate::new(
+        Arc::clone(&job.tools),
+        link.stop.clone(),
+        job.apply_ask.clone(),
+    );
     Ok(runtime.block_on(run_session(
         job.provider.as_ref(),
-        job.tools.as_ref(),
+        &tools,
         job.messages.clone(),
         &config,
         link,
