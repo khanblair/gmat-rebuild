@@ -6,23 +6,25 @@
 
 use gpui_kit::{
     AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Render, SharedString, Styled, Subscription, Window,
-    base::input::{Diagnostic, DiagnosticSeverity as BaseSeverity},
+    KeyDownEvent, ParentElement, Render, SharedString, Subscription, Task, Window,
+    base::input::{Diagnostic, DiagnosticSeverity as BaseSeverity, TextDecorationCollection},
     component::input::{
-        Editor, EditorState, Indent, InputEvent, InputState, Outdent, Position, Replace, Search,
+        EditorState, Indent, InputEvent, InputState, Outdent, Position, Replace, Search,
     },
-    div, px,
 };
 
 use crate::{
     components::script_editor_model::{
         CompletionSource, DiagnosticList, DiagnosticSeverity, ScriptDiagnostic, ScriptSyncState,
     },
-    tokens::SPACE_2,
+    components::script_syntax,
+    kit::display_prefs,
 };
 
 #[path = "script_editor_ops.rs"]
 mod ops;
+#[path = "script_editor_paint.rs"]
+mod paint;
 #[path = "script_editor_rows.rs"]
 mod rows;
 
@@ -88,7 +90,6 @@ pub struct ScriptEditor {
     goto_input: Entity<InputState>,
     sync: ScriptSyncState,
     diagnostics: DiagnosticList,
-    diagnostic_focus: Vec<FocusHandle>,
     completion_source: CompletionSource,
     completions: Vec<String>,
     completion_focus: Vec<FocusHandle>,
@@ -97,6 +98,10 @@ pub struct ScriptEditor {
     status: SharedString,
     /// The status line below the text. Escape moves focus here, out of the text.
     status_focus: FocusHandle,
+    /// The syntax colors, the error line tint and a pending recoloring of a long text.
+    syntax: Option<TextDecorationCollection>,
+    error_marks: script_syntax::ErrorMarks,
+    highlight_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -104,14 +109,20 @@ impl EventEmitter<ScriptEditorEvent> for ScriptEditor {}
 
 impl ScriptEditor {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let editor = cx.new(|cx| EditorState::new(window, cx).line_number(true));
+        let numbers = display_prefs(cx).line_numbers;
+        let editor = cx.new(|cx| {
+            EditorState::new(window, cx)
+                .line_number(numbers)
+                .folding(false)
+        });
         let find_input = cx.new(|cx| InputState::new(window, cx).placeholder("Find"));
         let replace_input = cx.new(|cx| InputState::new(window, cx).placeholder("Replace with"));
         let goto_input = cx.new(|cx| InputState::new(window, cx).placeholder("Line number"));
 
-        let subs = vec![
-            cx.subscribe(&editor, |_, _, event: &InputEvent, cx| {
+        let mut subs = vec![
+            cx.subscribe(&editor, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
+                    this.highlight_after_edit(cx);
                     cx.emit(ScriptEditorEvent::TextChanged);
                 }
             }),
@@ -126,6 +137,8 @@ impl ScriptEditor {
                 }
             }),
         ];
+
+        subs.extend(Self::watch_looks(window, cx));
 
         let bar_focus = [
             ScriptBarControl::FindNext,
@@ -146,7 +159,6 @@ impl ScriptEditor {
             goto_input,
             sync: ScriptSyncState::Synchronized,
             diagnostics: DiagnosticList::default(),
-            diagnostic_focus: Vec::new(),
             completion_source: CompletionSource::default(),
             completions: Vec::new(),
             completion_focus: Vec::new(),
@@ -154,6 +166,9 @@ impl ScriptEditor {
             case_sensitive: false,
             status: SharedString::default(),
             status_focus: cx.focus_handle().tab_stop(true),
+            syntax: None,
+            error_marks: script_syntax::ErrorMarks::default(),
+            highlight_task: None,
             _subs: subs,
         }
     }
@@ -163,6 +178,7 @@ impl ScriptEditor {
         self.editor.update(cx, |state, cx| {
             state.set_value(text.to_owned(), window, cx);
         });
+        self.highlight(cx);
     }
 
     /// Current script text. Copies the whole script, so call it on a command, not per key.
@@ -191,12 +207,6 @@ impl ScriptEditor {
     /// Sets the problems for the script. They are sorted by line.
     pub fn set_diagnostics(&mut self, items: Vec<ScriptDiagnostic>, cx: &mut Context<Self>) {
         self.diagnostics = DiagnosticList::new(items);
-        self.diagnostic_focus = self
-            .diagnostics
-            .items()
-            .iter()
-            .map(|_| cx.focus_handle().tab_stop(true))
-            .collect();
         // Replace the marks in the text widget: one underline per problem line.
         let marks = self.diagnostics.items().to_vec();
         self.editor.update(cx, |state, _| {
@@ -205,6 +215,7 @@ impl ScriptEditor {
                 marks.iter().for_each(|item| set.push(line_mark(item)));
             }
         });
+        self.tint_error_lines(cx);
         cx.notify();
     }
 
@@ -278,11 +289,6 @@ impl ScriptEditor {
     /// Whether the find bar is open.
     pub fn find_bar_open(&self) -> bool {
         self.open_bar == Some(OpenBar::Find)
-    }
-
-    /// Focus handle for the problem at `index` in the problem list.
-    pub fn diagnostic_focus(&self, index: usize) -> Option<&FocusHandle> {
-        self.diagnostic_focus.get(index)
     }
 
     /// Focus handle for the name at `index` in the completion list.
@@ -361,25 +367,7 @@ impl Render for ScriptEditor {
         if !self.completions.is_empty() {
             column = column.child(rows::render_completions(self, cx));
         }
-        if !self.diagnostics.is_empty() {
-            column = column.child(rows::render_diagnostics(self, cx));
-        }
-        column = column.child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                // The Editor element resets the text widget's read-only flag to its own
-                // builder value on every render, so the flag must be passed here.
-                .child(
-                    Editor::new(&self.editor)
-                        .readonly(read_only)
-                        .context_menu(move |menu, _, _| {
-                            crate::components::script_editor_menu::context_menu(menu, read_only)
-                        })
-                        .size_full(),
-                ),
-        );
-        column.child(rows::render_status(self, cx)).px(px(SPACE_2))
+        column = column.child(self.render_text_area(read_only, cx));
+        column.child(rows::render_status(self, cx))
     }
 }

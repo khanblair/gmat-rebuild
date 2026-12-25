@@ -309,7 +309,7 @@ impl ScriptEditor {
         self.go_to_diagnostic(index, cx);
     }
 
-    /// Moves to a problem from the list and states it in words.
+    /// Moves to a problem and states it in words.
     pub(super) fn go_to_diagnostic(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(item) = self.diagnostics.items().get(index).cloned() else {
             return;

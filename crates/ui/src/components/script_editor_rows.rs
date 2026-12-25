@@ -3,16 +3,14 @@
 
 use gpui_kit::{
     Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement, Styled,
-    assets::IconName as LucideIcon,
     component::{ActiveTheme as _, Sizable as _, button::Button, h_flex, input::Input, v_flex},
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
 
 use super::{OpenBar, ScriptBarControl, ScriptEditor};
-use crate::{
-    components::script_editor_model::DiagnosticSeverity,
-    tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE},
-};
+use crate::tokens::{SPACE_1, SPACE_2, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE};
 
 pub(super) fn column_root(_cx: &mut Context<ScriptEditor>) -> gpui_kit::Div {
     v_flex().size_full().min_h_0().gap(px(SPACE_1))
@@ -25,6 +23,8 @@ pub(super) fn render_bar(
 ) -> impl IntoElement {
     match bar {
         OpenBar::Find => h_flex()
+            .px(px(SPACE_2))
+            .pt(px(SPACE_1))
             .w_full()
             .min_w_0()
             .gap(px(SPACE_2))
@@ -62,6 +62,8 @@ pub(super) fn render_bar(
             ))
             .child(close_button(this, cx)),
         OpenBar::GoTo => h_flex()
+            .px(px(SPACE_2))
+            .pt(px(SPACE_1))
             .w_full()
             .min_w_0()
             .gap(px(SPACE_2))
@@ -104,7 +106,7 @@ pub(super) fn render_completions(
     cx: &mut Context<ScriptEditor>,
 ) -> impl IntoElement {
     let theme = cx.theme().clone();
-    let mut list = v_flex().w_full().gap(px(SPACE_1)).child(
+    let mut list = v_flex().w_full().gap(px(SPACE_1)).px(px(SPACE_2)).child(
         div()
             .text_size(px(TYPE_LABEL_SIZE))
             .font_weight(FontWeight::MEDIUM)
@@ -128,55 +130,19 @@ pub(super) fn render_completions(
     list
 }
 
-pub(super) fn render_diagnostics(
-    this: &ScriptEditor,
-    cx: &mut Context<ScriptEditor>,
-) -> impl IntoElement {
-    let theme = cx.theme().clone();
-    let mut list = v_flex().w_full().gap(px(SPACE_1)).child(
-        div()
-            .text_size(px(TYPE_LABEL_SIZE))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme.muted_foreground)
-            .child("Problems"),
-    );
-    for (index, item) in this.diagnostics.items().iter().enumerate() {
-        let icon = match item.severity {
-            DiagnosticSeverity::Error => LucideIcon::CircleX,
-            DiagnosticSeverity::Warning => LucideIcon::TriangleAlert,
-            DiagnosticSeverity::Info => LucideIcon::Info,
-        };
-        let text = format!(
-            "{}: line {}: {}",
-            item.severity.label(),
-            item.line,
-            item.message
-        );
-        let mut row = Button::new(("script-editor-problem", index))
-            .xsmall()
-            .outline()
-            .icon(icon)
-            .label(text)
-            .tab_stop(true)
-            .on_click(cx.listener(move |this, _, _, cx| this.go_to_diagnostic(index, cx)));
-        if let Some(handle) = this.diagnostic_focus.get(index) {
-            row = row.track_focus(handle);
-        }
-        list = list.child(row);
-    }
-    list
-}
-
 /// The status line below the text. It can take focus: Escape moves focus here.
 pub(super) fn render_status(
     this: &ScriptEditor,
     cx: &mut Context<ScriptEditor>,
 ) -> impl IntoElement {
     let theme = cx.theme().clone();
+    let empty = this.status().is_empty();
     div()
         .w_full()
         .min_w_0()
-        .py(px(SPACE_2))
+        .px(px(SPACE_2))
+        .when(!empty, |line| line.py(px(SPACE_2)))
+        .when(empty, |line| line.h(px(SPACE_1)))
         .track_focus(this.status_focus())
         .tab_stop(true)
         .text_size(px(TYPE_DENSE_SIZE))

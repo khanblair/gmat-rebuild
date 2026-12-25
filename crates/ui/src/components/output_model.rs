@@ -4,12 +4,10 @@ use std::collections::BTreeSet;
 
 use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
-use crate::tokens::ROW_HEIGHT;
+use crate::{icons::Glyph, tokens::ROW_HEIGHT};
 
 pub(crate) const RUN_ROW_HEIGHT: f32 = ROW_HEIGHT;
 pub(crate) const RUN_ROW_WITH_REASON_HEIGHT: f32 = 40.0;
-/// The second line of a run with a reason: what is left of its height after the first line.
-pub(crate) const RUN_REASON_LINE_HEIGHT: f32 = RUN_ROW_WITH_REASON_HEIGHT - RUN_ROW_HEIGHT;
 
 /// Outcome of a mission run. Only [`RunOutcome::Completed`] represents success.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +33,7 @@ impl RunOutcome {
     /// Plain-English outcome label shown next to the icon.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Completed => "Completed",
+            Self::Completed => "Succeeded",
             Self::Unverified => "Unverified",
             Self::NotConverged => "Not converged",
             Self::LoadError => "Load error",
@@ -52,6 +50,17 @@ impl RunOutcome {
             Self::NotConverged => LucideIcon::TriangleAlert,
             Self::LoadError | Self::RunError => LucideIcon::CircleX,
             Self::Stopped => LucideIcon::Square,
+        }
+    }
+
+    /// The interface icon paired with the label so meaning never relies on color alone.
+    pub fn glyph(self) -> Glyph {
+        match self {
+            Self::Completed => Glyph::Ok,
+            Self::Unverified => Glyph::Info,
+            Self::NotConverged => Glyph::Warn,
+            Self::LoadError | Self::RunError => Glyph::Err,
+            Self::Stopped => Glyph::Stop,
         }
     }
 
@@ -125,6 +134,7 @@ pub enum OutputSelection {
     Run { run_id: String },
     Logs { run_id: String },
     File { run_id: String, file_id: String },
+    Record { run_id: String },
 }
 
 /// Data state displayed by `OutputTree`.
@@ -140,8 +150,17 @@ pub enum OutputTreeState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OutputTreeEvent {
     Select(OutputSelection),
-    OpenFile { run_id: String, file_id: String },
-    ToggleRun { run_id: String },
+    OpenFile {
+        run_id: String,
+        file_id: String,
+    },
+    ToggleRun {
+        run_id: String,
+    },
+    /// The record of a run is wanted.
+    OpenRecord {
+        run_id: String,
+    },
 }
 
 /// Flattened row rendered inside `OutputTree`.
@@ -168,6 +187,8 @@ pub enum OutputTreeRow {
         name: String,
         kind: RunOutputFileKind,
     },
+    /// The row that opens a run's record.
+    Record { run_id: String },
 }
 
 impl OutputTreeRow {
@@ -177,7 +198,7 @@ impl OutputTreeRow {
                 reason: Some(_), ..
             } => RUN_ROW_WITH_REASON_HEIGHT,
             Self::Run { reason: None, .. } => RUN_ROW_HEIGHT,
-            Self::Logs { .. } | Self::File { .. } => ROW_HEIGHT,
+            Self::Logs { .. } | Self::File { .. } | Self::Record { .. } => ROW_HEIGHT,
         }
     }
 
@@ -194,6 +215,9 @@ impl OutputTreeRow {
             } => OutputSelection::File {
                 run_id: run_id.clone(),
                 file_id: file_id.clone(),
+            },
+            Self::Record { run_id } => OutputSelection::Record {
+                run_id: run_id.clone(),
             },
         }
     }
@@ -220,6 +244,7 @@ impl OutputTreeRow {
                 format!("Logs, {count} files, {state}")
             }
             Self::File { name, kind, .. } => format!("{}: {name}", kind.label()),
+            Self::Record { .. } => "Run record".to_owned(),
         }
     }
 }
@@ -267,7 +292,7 @@ fn file_row(run_id: &str, file: &RunOutputFile) -> OutputTreeRow {
     }
 }
 
-/// Adds the files of one run: reports, plots and other files as they are, then one Logs row for
+/// Adds the files of one run: reports and plots, then other files, then one Logs row for
 /// the log files, with those files under it when `logs_open`. No Logs row is added without logs.
 fn push_run_files(
     rows: &mut Vec<OutputTreeRow>,
@@ -275,10 +300,12 @@ fn push_run_files(
     files: &[&RunOutputFile],
     logs_open: bool,
 ) {
-    let (logs, others): (Vec<&RunOutputFile>, Vec<&RunOutputFile>) = files
+    let (logs, mut others): (Vec<&RunOutputFile>, Vec<&RunOutputFile>) = files
         .iter()
         .copied()
         .partition(|file| file.kind == RunOutputFileKind::Log);
+    // A stable sort, so each group keeps the order the run lists.
+    others.sort_by_key(|file| file.kind == RunOutputFileKind::Other);
     rows.extend(others.into_iter().map(|file| file_row(run_id, file)));
     if logs.is_empty() {
         return;

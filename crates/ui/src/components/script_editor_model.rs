@@ -38,9 +38,9 @@ impl ScriptSyncState {
     /// Short label shown beside the editor. Always shown with the state's icon.
     pub fn label(self) -> &'static str {
         match self {
-            ScriptSyncState::Synchronized => "In sync",
+            ScriptSyncState::Synchronized => "Synchronized",
             ScriptSyncState::GuiModified => "Changed in GUI",
-            ScriptSyncState::ScriptModified => "Changed in script",
+            ScriptSyncState::ScriptModified => "Script modified",
             ScriptSyncState::Unsynchronized => "Not in sync",
             ScriptSyncState::ReadOnly => "Read only",
         }

@@ -210,14 +210,14 @@ fn run_without_log_files_has_no_logs_row() {
 }
 
 #[test]
-fn run_row_without_reason_is_24_px_high() {
+fn run_row_without_reason_is_one_row_high() {
     let runs = sample_runs();
     let rows = flatten_output_rows(&runs, &BTreeSet::new());
     assert!(matches!(
         &rows[1],
         OutputTreeRow::Run { run_id, reason: None, .. } if run_id == "run-1"
     ));
-    assert_eq!(rows[1].height_px(), 24.0);
+    assert_eq!(rows[1].height_px(), 26.0);
     assert!(matches!(
         &rows[0],
         OutputTreeRow::Run {
@@ -225,7 +225,7 @@ fn run_row_without_reason_is_24_px_high() {
             ..
         }
     ));
-    assert_eq!(rows[0].height_px(), 40.0, "a reason adds one 16 px line");
+    assert_eq!(rows[0].height_px(), 40.0, "a reason adds a second line");
 }
 
 #[test]

@@ -3,14 +3,13 @@
 use std::ops::Range;
 
 use gpui_kit::{
-    AppContext as _, Context, Entity, Hsla, InteractiveElement, IntoElement, ParentElement, Render,
+    App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     SharedString, StatefulInteractiveElement as _, Styled, TestSupportExt as _,
     UniformListScrollHandle, Window,
     assets::IconName as LucideIcon,
+    canvas,
     component::{
-        ActiveTheme as _, Icon, Sizable as _, Theme, h_flex,
-        skeleton::Skeleton,
-        spinner::Spinner,
+        ActiveTheme as _, Sizable as _, Theme,
         table::{DataTable, TableState},
         v_flex,
     },
@@ -21,21 +20,14 @@ use crate::{
     components::{
         panel_placeholder,
         report_parser::{ParsedReport, format_too_large_message},
+        report_parts::{StatusNotice, render_loading, render_meta_bar, render_status_notice},
         report_table::{ReportTableDelegate, ReportViewerState},
     },
-    tokens::{
-        CONTROL_HEIGHT, ICON_SMALL, ROW_HEIGHT, SPACE_2, SPACE_3, SPACE_4, TYPE_DENSE_SIZE,
-        TYPE_LABEL_SIZE,
-    },
+    tokens::{RADIUS_CARD, ROW_HEIGHT, SPACE_2, SPACE_3, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE},
 };
 
-struct StatusNotice<'a> {
-    id: &'static str,
-    icon: LucideIcon,
-    title: &'a str,
-    detail: String,
-    icon_color: Hsla,
-}
+/// Height of a table row and of its header.
+const TABLE_ROW_PX: f32 = 29.0;
 
 /// View showing a GMAT report as a virtualized monospace table or plain lines.
 pub struct ReportViewer {
@@ -44,6 +36,9 @@ pub struct ReportViewer {
     plain_lines: Vec<SharedString>,
     plain_scroll: UniformListScrollHandle,
     cut_notice: Option<String>,
+    origin: Option<String>,
+    /// The width the table's columns were last fitted to.
+    fitted_width: f32,
 }
 
 impl ReportViewer {
@@ -55,6 +50,8 @@ impl ReportViewer {
             plain_lines: Vec::new(),
             plain_scroll: UniformListScrollHandle::new(),
             cut_notice: None,
+            origin: None,
+            fitted_width: 0.0,
         };
         viewer.set_state(state, window, cx);
         viewer
@@ -75,6 +72,24 @@ impl ReportViewer {
         cx.notify();
     }
 
+    /// Where the file is from, such as "run 1", shown after its name.
+    pub fn origin(&self) -> Option<&str> {
+        self.origin.as_deref()
+    }
+
+    pub fn set_origin(&mut self, origin: Option<String>, cx: &mut Context<Self>) {
+        self.origin = origin;
+        cx.notify();
+    }
+
+    /// The counts after the file name, with the file's origin first when it is known.
+    fn about(&self, counts: String) -> String {
+        match &self.origin {
+            Some(origin) => format!("{origin}, {counts}"),
+            None => counts,
+        }
+    }
+
     /// Replaces the displayed report state and rebuilds the virtualized table if needed.
     pub fn set_state(
         &mut self,
@@ -83,6 +98,7 @@ impl ReportViewer {
         cx: &mut Context<Self>,
     ) {
         self.table_state = None;
+        self.fitted_width = 0.0;
         self.plain_lines.clear();
 
         if let ReportViewerState::Filled { report, .. } = &state {
@@ -130,15 +146,55 @@ impl ReportViewer {
         self.set_state(state, window, cx);
     }
 
-    fn render_table(&self, title: &str, detail: &str, theme: &Theme) -> impl IntoElement {
+    /// Fits the table's columns to the width it has on screen.
+    fn fit_table(&mut self, width: f32, cx: &mut Context<Self>) {
+        self.fitted_width = width;
+        if let Some(table) = &self.table_state {
+            table.update(cx, |table, cx| refit(table, width, cx));
+        }
+    }
+
+    /// An unseen layer that reads the table's width and asks for a new fit when it changed.
+    fn width_probe(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let viewer = cx.entity();
+        let fitted = self.fitted_width;
+        canvas(
+            move |bounds, window, cx| {
+                let width = f32::from(bounds.size.width);
+                if (width - fitted).abs() >= 1.0 {
+                    fit_after_draw(&viewer, width, window, cx);
+                }
+            },
+            |_, (), _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    fn render_table(
+        &self,
+        title: &str,
+        detail: &str,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
         let body = self.table_state.as_ref().map(|state| {
             DataTable::new(state)
-                .with_size(px(ROW_HEIGHT))
-                .header_row_height(px(ROW_HEIGHT))
-                .stripe(true)
-                .bordered(true)
+                .with_size(px(TABLE_ROW_PX))
+                .header_row_height(px(TABLE_ROW_PX))
+                .stripe(false)
+                .bordered(false)
                 .accessibility_label("Report data table")
         });
+        let card = div()
+            .size_full()
+            .overflow_hidden()
+            .rounded(px(RADIUS_CARD))
+            .border_1()
+            .border_color(theme.border)
+            .relative()
+            .children(body)
+            .child(self.width_probe(cx));
         v_flex()
             .id("report-viewer-table")
             .test_support()
@@ -148,7 +204,14 @@ impl ReportViewer {
             .min_w_0()
             .bg(theme.background)
             .child(render_meta_bar(title, detail, theme))
-            .child(div().flex_1().min_h_0().min_w_0().children(body))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .p(px(SPACE_3))
+                    .child(card),
+            )
     }
 
     fn render_plain_lines(&self, theme: &Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -229,11 +292,16 @@ impl ReportViewer {
             )
             .into_any_element(),
             ParsedReport::Table(table) => {
-                let detail = format!("{} rows, {} columns", table.rows.len(), table.headers.len());
-                self.render_table(&title, &detail, theme).into_any_element()
+                let detail = self.about(format!(
+                    "{} rows, {} columns",
+                    table.rows.len(),
+                    table.headers.len()
+                ));
+                self.render_table(&title, &detail, theme, cx)
+                    .into_any_element()
             }
             ParsedReport::PlainLines(lines) => {
-                let detail = format!("{} lines (plain text)", lines.len());
+                let detail = self.about(format!("{} lines (plain text)", lines.len()));
                 v_flex()
                     .size_full()
                     .min_h_0()
@@ -247,96 +315,22 @@ impl ReportViewer {
     }
 }
 
-fn render_loading(name: Option<&str>, theme: &Theme) -> impl IntoElement {
-    let label = match name {
-        Some(name) => format!("Loading {name}"),
-        None => "Loading report".to_owned(),
-    };
-    v_flex()
-        .id("report-viewer-loading")
-        .test_support()
-        .aria_label(label.clone())
-        .size_full()
-        .p(px(SPACE_4))
-        .gap(px(SPACE_3))
-        .bg(theme.background)
-        .child(
-            h_flex()
-                .items_center()
-                .gap(px(SPACE_2))
-                .child(Spinner::new().xsmall().color(theme.muted_foreground))
-                .child(
-                    div()
-                        .text_size(px(TYPE_DENSE_SIZE))
-                        .text_color(theme.muted_foreground)
-                        .child(label),
-                ),
-        )
-        .child(Skeleton::new().h(px(ROW_HEIGHT)))
-        .child(Skeleton::new().secondary().h(px(ROW_HEIGHT)))
-        .child(Skeleton::new().h(px(ROW_HEIGHT)))
+fn refit(
+    table: &mut TableState<ReportTableDelegate>,
+    width: f32,
+    cx: &mut Context<TableState<ReportTableDelegate>>,
+) {
+    if table.delegate_mut().fill(width) {
+        table.refresh(cx);
+    }
 }
 
-fn render_meta_bar(title: &str, detail: &str, theme: &Theme) -> impl IntoElement {
-    h_flex()
-        .w_full()
-        .h(px(CONTROL_HEIGHT))
-        .flex_shrink_0()
-        .items_center()
-        .justify_between()
-        .gap(px(SPACE_3))
-        .px(px(SPACE_3))
-        .bg(theme.muted)
-        .border_b_1()
-        .border_color(theme.border)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.foreground)
-                .child(title.to_owned()),
-        )
-        .child(
-            div()
-                .flex_shrink_0()
-                .text_size(px(TYPE_LABEL_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(detail.to_owned()),
-        )
-}
-
-fn render_status_notice(notice: StatusNotice<'_>, theme: &Theme) -> impl IntoElement {
-    v_flex()
-        .id(notice.id)
-        .test_support()
-        .aria_label(notice.title.to_owned())
-        .size_full()
-        .p(px(SPACE_4))
-        .gap(px(SPACE_2))
-        .bg(theme.background)
-        .child(
-            h_flex()
-                .items_center()
-                .gap(px(SPACE_2))
-                .child(
-                    Icon::new(notice.icon)
-                        .with_size(px(ICON_SMALL))
-                        .text_color(notice.icon_color),
-                )
-                .child(
-                    div()
-                        .text_size(px(TYPE_DENSE_SIZE))
-                        .text_color(theme.foreground)
-                        .child(notice.title.to_owned()),
-                ),
-        )
-        .child(
-            div()
-                .text_size(px(TYPE_DENSE_SIZE))
-                .text_color(theme.muted_foreground)
-                .child(notice.detail),
-        )
+/// The table cannot change while it is drawn, so the new fit waits for the frame to end.
+fn fit_after_draw(viewer: &Entity<ReportViewer>, width: f32, window: &Window, cx: &mut App) {
+    let viewer = viewer.clone();
+    window.defer(cx, move |_, cx| {
+        viewer.update(cx, |viewer, cx| viewer.fit_table(width, cx));
+    });
 }
 
 impl Render for ReportViewer {
