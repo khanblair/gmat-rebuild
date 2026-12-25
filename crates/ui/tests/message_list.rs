@@ -21,6 +21,7 @@ fn msg(level: MessageLevel, text: &str) -> EngineMessage {
         level,
         text: text.to_owned(),
         line: None,
+        time: None,
     }
 }
 
@@ -90,19 +91,19 @@ fn counts_match_the_rows_for_every_filter() {
 }
 
 #[test]
-fn one_line_row_is_20_px_and_each_extra_line_adds_16() {
+fn one_line_row_is_24_px_and_each_extra_line_adds_16() {
     let flat = flatten_message_rows(&sample_runs(), MessageFilter::All, MESSAGE_WRAP_COLS);
     let rows = message_rows(&flat.rows);
     let one_line = rows
         .iter()
         .find(|row| !has_line_break(row))
         .expect("one-line message present");
-    assert_eq!(one_line.height_px(), 20.0);
+    assert_eq!(one_line.height_px(), 24.0);
     let two_lines = rows
         .iter()
         .find(|row| has_line_break(row))
         .expect("two-line message present");
-    assert_eq!(two_lines.height_px(), 36.0);
+    assert_eq!(two_lines.height_px(), 40.0);
 }
 
 fn open_list(cx: &mut TestAppContext) -> &mut VisualTestContext {
@@ -117,13 +118,13 @@ fn open_list(cx: &mut TestAppContext) -> &mut VisualTestContext {
 }
 
 #[gpui_kit::test]
-fn one_line_row_is_20_px_on_screen(cx: &mut TestAppContext) {
+fn one_line_row_is_24_px_on_screen(cx: &mut TestAppContext) {
     let cx = open_list(cx);
     cx.update(|window, _| {
         // Newest run first: row 0 is its header, row 1 its two-line error,
         // row 2 its one-line warning.
         let row = window.find("message-row-2").bounds();
-        assert_eq!(row.size.height, px(20.0));
+        assert_eq!(row.size.height, px(24.0));
     });
 }
 

@@ -23,11 +23,13 @@ fn open_message_list(cx: &mut TestAppContext) -> (Entity<MessageList>, &mut Visu
                 level: MessageLevel::Error,
                 text: "boom".to_owned(),
                 line: None,
+                time: None,
             },
             EngineMessage {
                 level: MessageLevel::Info,
                 text: "ok".to_owned(),
                 line: None,
+                time: None,
             },
         ],
     };

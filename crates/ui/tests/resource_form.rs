@@ -66,7 +66,7 @@ fn each_field_gets_a_control_and_unknown_kinds_get_text() {
             Control::ReadOnly,
             Control::Text,
             Control::Text,
-            Control::Switch,
+            Control::Choice,
         ]
     );
 }
@@ -100,6 +100,20 @@ fn revert_restores_script_values() {
     form.revert();
     assert_eq!(form.modified_count(), 0);
     assert_eq!(form.field(0).map(|f| f.value()), Some("7000"));
+}
+
+#[test]
+fn revert_drops_the_message_about_a_typed_value_and_keeps_the_others() {
+    let mut form = sample();
+    form.set_value(0, "7000x");
+    assert!(form.set_error("SMA", Some("7000x is not a number.".to_owned())));
+    form.revert();
+    assert_eq!(form.status(), FormStatus::Clean);
+
+    // A message about the script's own value stays, because revert does not change it.
+    assert!(form.set_error("SMA", Some("SMA is out of range".to_owned())));
+    form.revert();
+    assert_eq!(form.status(), FormStatus::Invalid);
 }
 
 #[test]

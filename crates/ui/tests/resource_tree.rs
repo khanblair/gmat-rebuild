@@ -124,14 +124,10 @@ fn tree_is_reached_by_tab_from_the_search_box(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn empty_tree_lists_every_gmat_group_and_no_resource(cx: &mut TestAppContext) {
+fn an_empty_tree_has_no_group_and_no_resource(cx: &mut TestAppContext) {
     let (tree, _events, cx) = open(cx, Vec::new());
     read(cx, &tree, |tree| {
-        assert_eq!(
-            tree.rows().len(),
-            14,
-            "all group headings, none empty-hidden"
-        );
+        assert!(tree.rows().is_empty(), "a group without items has no row");
         assert!(item_names(tree).is_empty());
         assert_eq!(tree.selected(), None);
     });
@@ -183,6 +179,9 @@ fn arrows_home_and_end_move_and_select(cx: &mut TestAppContext) {
             },
             ResourceTreeEvent::Select {
                 name: "Sat".to_owned()
+            },
+            ResourceTreeEvent::Select {
+                name: "Prop".to_owned()
             },
         ],
         "moving onto a resource selects it and tells the caller; group rows select nothing"
@@ -450,7 +449,7 @@ fn a_thousand_resources_build_only_the_visible_rows(cx: &mut TestAppContext) {
     let (tree, _events, cx) = open(cx, big);
     settle(cx);
     read(cx, &tree, |tree| {
-        assert_eq!(tree.rows().len(), 1014, "every row exists in the model");
+        assert_eq!(tree.rows().len(), 1001, "every row exists in the model");
         let built = tree.rendered_row_count();
         assert!(built > 0, "some rows are built");
         assert!(built < 60, "only rows in the view are built, built {built}");

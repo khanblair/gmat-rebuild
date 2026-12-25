@@ -205,6 +205,7 @@ fn message_list_state() -> MessageListState {
             level: MessageLevel::Error,
             text: "boom".to_owned(),
             line: Some(3),
+            time: None,
         }],
     }])
 }

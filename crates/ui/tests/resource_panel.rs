@@ -14,6 +14,9 @@ use ui::components::{
     FIELD_ROW_PX, FieldKind, FieldSpec, FormStatus, ResourceForm, ResourcePanel, ResourcePanelEvent,
 };
 
+/// The extra height the list gives a row that carries the off-list note.
+const OFF_LIST_NOTE_PX: f32 = 22.0;
+
 fn spec(name: &str, kind: FieldKind, value: &str) -> FieldSpec {
     FieldSpec {
         name: name.to_owned(),
@@ -144,27 +147,29 @@ fn cut_value_is_read_only_and_apply_has_no_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn choice_buttons_are_tab_stops_and_enter_picks_a_value(cx: &mut TestAppContext) {
+fn a_choice_button_is_a_tab_stop_and_the_keyboard_picks_a_value(cx: &mut TestAppContext) {
     let (panel, cx) = open_panel(cx, sample_form());
-    let second = focus_of(cx, &panel, |p, _| p.option_focus(1, Some(1)).cloned());
-    assert!(tab_reaches(cx, &second), "Tab reaches the second choice");
-    press(cx, "enter");
+    let button = focus_of(cx, &panel, |p, _| p.option_focus(1, Some(0)).cloned());
+    assert!(tab_reaches(cx, &button), "Tab reaches the choice button");
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    cx.simulate_keystrokes("down down enter");
+    settle(cx);
     let value = with_panel(cx, &panel, |p, _| {
         p.form().field(1).map(|f| f.value().to_owned())
     });
-    assert_eq!(
-        value.as_deref(),
-        Some("TAIModJulian"),
-        "Enter picks the focused value"
-    );
+    assert_eq!(value.as_deref(), Some("TAIModJulian"), "Enter picks");
 }
 
 #[gpui_kit::test]
 fn picking_a_choice_makes_one_change(cx: &mut TestAppContext) {
     let (panel, cx) = open_panel(cx, sample_form());
-    let second = focus_of(cx, &panel, |p, _| p.option_focus(1, Some(1)).cloned());
-    assert!(tab_reaches(cx, &second), "Tab reaches the second choice");
-    press(cx, "enter");
+    let button = focus_of(cx, &panel, |p, _| p.option_focus(1, Some(0)).cloned());
+    assert!(tab_reaches(cx, &button), "Tab reaches the choice button");
+    cx.simulate_keystrokes("enter");
+    settle(cx);
+    cx.simulate_keystrokes("down down enter");
+    settle(cx);
     let changes = with_panel(cx, &panel, |p, _| p.form().changes());
     assert_eq!(
         changes.len(),
@@ -254,17 +259,22 @@ fn loading_page_builds_no_rows(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn selected_choice_is_named_as_selected(cx: &mut TestAppContext) {
-    // DateFormat holds UTCGregorian, so that choice is named as selected for screen readers.
+fn a_choice_button_names_the_selected_value(cx: &mut TestAppContext) {
+    // DateFormat holds UTCGregorian, so screen readers hear it in the button's name.
     let (_panel, cx) = open_panel(cx, sample_form());
-    let (selected, other) = cx.update(|window, _| {
+    let (named, other) = cx.update(|window, _| {
         (
-            window.try_find_by_label("UTCGregorian, selected").is_some(),
+            window
+                .try_find_by_label("Time format (DateFormat): UTCGregorian")
+                .is_some(),
             window.try_find_by_label("TAIModJulian").is_some(),
         )
     });
-    assert!(selected, "the selected choice is named as selected");
-    assert!(other, "the other choice keeps its plain name");
+    assert!(named, "the button names the selected value");
+    assert!(
+        !other,
+        "the other values are listed only when the menu opens"
+    );
 }
 
 #[gpui_kit::test]
@@ -363,53 +373,19 @@ fn choice_with_more_than_three_values_is_one_popup_button(cx: &mut TestAppContex
 }
 
 #[gpui_kit::test]
-fn choice_with_two_values_still_shows_two_buttons(cx: &mut TestAppContext) {
-    let (_panel, cx) = open_panel(cx, time_system_form(&["UTC", "TAI"]));
-    let (both, pop_up) = cx.update(|window, _| {
-        (
-            window.try_find_by_label("TAI").is_some()
-                && window.try_find_by_label("UTC, selected").is_some(),
-            window
-                .try_find_by_label("Time system (TimeSystem): UTC")
-                .is_some(),
-        )
+fn choice_with_two_values_is_a_popup_button_too(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, time_system_form(&["UTC", "TAI"]));
+    click_labeled(cx, "Time system (TimeSystem): UTC");
+    click_labeled(cx, "TAI");
+    let value = with_panel(cx, &panel, |p, _| {
+        p.form().field(0).map(|f| f.value().to_owned())
     });
-    assert!(both, "both values are drawn as buttons");
-    assert!(!pop_up, "two values do not use a pop-up button");
+    assert_eq!(value.as_deref(), Some("TAI"), "the pick sets the field");
 }
 
 #[gpui_kit::test]
-fn clean_form_draws_no_apply_or_revert(cx: &mut TestAppContext) {
+fn a_clean_form_draws_apply_and_revert_that_do_nothing(cx: &mut TestAppContext) {
     let (panel, cx) = open_panel(cx, sample_form());
-    let (apply, revert) = cx.update(|window, _| {
-        (
-            window.try_find_by_label("Apply changes to Sat").is_some(),
-            window.try_find_by_label("Revert changes to Sat").is_some(),
-        )
-    });
-    assert!(!apply && !revert, "a clean page has no footer");
-
-    cx.update(|_, app| panel.update(app, |p, cx| p.set_field_text(0, "7100", cx)));
-    settle(cx);
-    let (apply, revert) = cx.update(|window, _| {
-        (
-            window.try_find_by_label("Apply changes to Sat").is_some(),
-            window.try_find_by_label("Revert changes to Sat").is_some(),
-        )
-    });
-    assert!(apply && revert, "a change shows Apply and Revert");
-}
-
-#[gpui_kit::test]
-fn show_script_is_reached_through_the_header_menu(cx: &mut TestAppContext) {
-    let (panel, cx) = open_panel(cx, sample_form());
-    let shown_inline = cx.update(|window, _| {
-        window
-            .try_find_by_label("Show the script for Sat")
-            .is_some()
-    });
-    assert!(!shown_inline, "Show script is not a footer button");
-
     let events = Rc::new(RefCell::new(Vec::new()));
     let sink = Rc::clone(&events);
     let _subscription = cx.update(|_, app| {
@@ -417,14 +393,41 @@ fn show_script_is_reached_through_the_header_menu(cx: &mut TestAppContext) {
             sink.borrow_mut().push(event.clone());
         })
     });
-    click_labeled(cx, "More actions for Sat");
-    click_labeled(cx, "Show script");
+    click_labeled(cx, "Apply changes to Sat");
+    click_labeled(cx, "Revert changes to Sat");
+    assert!(
+        events.borrow().is_empty(),
+        "a clean page has nothing to apply"
+    );
+
+    cx.update(|_, app| panel.update(app, |p, cx| p.set_field_text(0, "7100", cx)));
+    settle(cx);
+    click_labeled(cx, "Apply changes to Sat");
+    assert!(
+        matches!(
+            events.borrow().as_slice(),
+            [ResourcePanelEvent::Apply { .. }]
+        ),
+        "a change makes Apply work"
+    );
+}
+
+#[gpui_kit::test]
+fn show_script_is_a_header_button(cx: &mut TestAppContext) {
+    let (panel, cx) = open_panel(cx, sample_form());
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&events);
+    let _subscription = cx.update(|_, app| {
+        app.subscribe(&panel, move |_, event: &ResourcePanelEvent, _| {
+            sink.borrow_mut().push(event.clone());
+        })
+    });
+    click_labeled(cx, "Show the script for Sat");
     assert_eq!(
         events.borrow().as_slice(),
         &[ResourcePanelEvent::ShowScript {
             resource: "Sat".to_owned()
         }],
-        "the menu item sends the same event as the old button"
     );
 }
 
@@ -446,7 +449,7 @@ fn a_row_holds_its_off_list_note_in_a_narrow_page(cx: &mut TestAppContext) {
             )
         });
         assert!(
-            row.size.height <= gpui_kit::px(FIELD_ROW_PX),
+            row.size.height <= gpui_kit::px(FIELD_ROW_PX + OFF_LIST_NOTE_PX),
             "at {width} px the row is taller than its slot: {row:?}"
         );
         assert!(

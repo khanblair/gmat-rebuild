@@ -29,7 +29,8 @@ fn titles(layout: &[SectionSpec]) -> Vec<&'static str> {
 fn assert_names_in_source(type_name: &str, source: &[&str]) {
     let layout = layout_for(type_name).expect("type has a layout");
     for section in layout {
-        for name in section.fields {
+        // A mark such as "*elements" stands for names chosen by another field's value.
+        for name in section.fields.iter().filter(|name| !name.starts_with('*')) {
             assert!(
                 source.contains(name),
                 "{type_name} layout names {name}, which the GMAT source does not list"
@@ -157,8 +158,12 @@ const REPORT_FILE_SOURCE: &[&str] = &[
     "AppendToExistingFile",
 ];
 
-// third_party/gmat/src/base/subscriber/OrbitView.cpp (PARAMETER_TEXT)
+// third_party/gmat/src/base/subscriber/OrbitView.cpp (PARAMETER_TEXT), with Add, CoordinateSystem
+// and ShowPlot from its base classes OrbitPlot.cpp and Subscriber.cpp.
 const ORBIT_VIEW_SOURCE: &[&str] = &[
+    "Add",
+    "CoordinateSystem",
+    "ShowPlot",
     "ShowLabels",
     "ViewPointRef",
     "ViewPointReference",
@@ -186,12 +191,12 @@ fn spacecraft_layout_sections_and_names() {
     assert_eq!(
         titles(layout),
         [
-            "Orbit",
+            "Epoch",
+            "Orbit state",
+            "Mass",
+            "Ballistic",
             "Attitude",
-            "Ballistic and mass",
-            "Tanks",
-            "Power system",
-            "Actuators"
+            "Hardware"
         ]
     );
     assert_names_in_source("Spacecraft", SPACECRAFT_SOURCE);
@@ -200,24 +205,24 @@ fn spacecraft_layout_sections_and_names() {
 #[test]
 fn force_model_layout_sections_and_names() {
     let layout = layout_for("ForceModel").expect("layout");
-    assert_eq!(titles(layout), ["Bodies", "Forces", "Error control"]);
+    assert_eq!(titles(layout), ["Forces", "More forces"]);
     assert_names_in_source("ForceModel", FORCE_MODEL_SOURCE);
 }
 
 #[test]
 fn propagator_layout_sections_and_names() {
     let layout = layout_for("Propagator").expect("layout");
-    assert_eq!(
-        titles(layout),
-        ["Force model", "Integrator", "Error control"]
-    );
+    assert_eq!(titles(layout), ["Integrator", "Error control"]);
     assert_names_in_source("Propagator", PROPAGATOR_SOURCE);
 }
 
 #[test]
 fn impulsive_burn_layout_sections_and_names() {
     let layout = layout_for("ImpulsiveBurn").expect("layout");
-    assert_eq!(titles(layout), ["Frame", "Delta-V", "Mass", "Spacecraft"]);
+    assert_eq!(
+        titles(layout),
+        ["Frame", "Delta-v", "Mass", "Tank", "Spacecraft"]
+    );
     assert_names_in_source("ImpulsiveBurn", BURN_SOURCE);
 }
 
@@ -231,22 +236,51 @@ fn finite_burn_layout_sections_and_names() {
 #[test]
 fn differential_corrector_layout_sections_and_names() {
     let layout = layout_for("DifferentialCorrector").expect("layout");
-    assert_eq!(titles(layout), ["Goals", "Solver", "Reporting"]);
+    assert_eq!(
+        titles(layout),
+        ["Solver", "Reporting", "Report file and goals"]
+    );
     assert_names_in_source("DifferentialCorrector", DIFFERENTIAL_CORRECTOR_SOURCE);
 }
 
 #[test]
 fn report_file_layout_sections_and_names() {
     let layout = layout_for("ReportFile").expect("layout");
-    assert_eq!(titles(layout), ["File", "Data", "Format"]);
+    assert_eq!(titles(layout), ["File", "Format", "Output"]);
     assert_names_in_source("ReportFile", REPORT_FILE_SOURCE);
 }
 
 #[test]
 fn orbit_view_layout_sections_and_names() {
     let layout = layout_for("OrbitView").expect("layout");
-    assert_eq!(titles(layout), ["View point", "View direction", "View"]);
+    assert_eq!(
+        titles(layout),
+        ["View", "View point", "View direction", "Drawing"]
+    );
     assert_names_in_source("OrbitView", ORBIT_VIEW_SOURCE);
+}
+
+// third_party/gmat/src/base/hardware/ChemicalTank.cpp and FuelTank.cpp (PARAMETER_TEXT)
+const CHEMICAL_TANK_SOURCE: &[&str] = &[
+    "FuelMass",
+    "FuelDensity",
+    "Volume",
+    "Pressure",
+    "Temperature",
+    "PressureModel",
+];
+
+// third_party/gmat/src/base/subscriber/XyPlot.cpp (PARAMETER_TEXT)
+const XY_PLOT_SOURCE: &[&str] = &["XVariable", "YVariables", "ShowGrid"];
+
+#[test]
+fn chemical_tank_and_xy_plot_layout_sections_and_names() {
+    let layout = layout_for("ChemicalTank").expect("layout");
+    assert_eq!(titles(layout), ["Fuel", "Pressure"]);
+    assert_names_in_source("ChemicalTank", CHEMICAL_TANK_SOURCE);
+    let layout = layout_for("XYPlot").expect("layout");
+    assert_eq!(titles(layout), ["Axes"]);
+    assert_names_in_source("XYPlot", XY_PLOT_SOURCE);
 }
 
 #[test]
@@ -319,7 +353,7 @@ fn fields_are_listed_in_layout_order_not_caller_order() {
 #[test]
 fn unnamed_field_goes_to_last_other_section_and_is_kept() {
     let form = ResourceForm::ready("Sat", "Spacecraft", vec![real("Mystery"), real("Epoch")]);
-    assert_eq!(form.section_title(0).as_deref(), Some("Orbit"));
+    assert_eq!(form.section_title(0).as_deref(), Some("Epoch"));
     assert_eq!(form.section_title(1).as_deref(), Some("Other"));
     assert_eq!(form.section_title(2), None);
     assert_eq!(
@@ -337,7 +371,7 @@ fn unnamed_field_goes_to_last_other_section_and_is_kept() {
 fn layout_name_the_caller_does_not_give_is_skipped_and_empty_section_not_drawn() {
     let form = ResourceForm::ready("Sat", "Spacecraft", vec![real("Cd")]);
     assert_eq!(form.sections().len(), 1);
-    assert_eq!(form.section_title(0).as_deref(), Some("Ballistic and mass"));
+    assert_eq!(form.section_title(0).as_deref(), Some("Ballistic"));
     assert_eq!(form.rows(), vec![FormRow::Section(0), FormRow::Field(0)]);
 }
 
@@ -366,8 +400,8 @@ fn search_hides_sections_with_no_match() {
         vec![real("Epoch"), real("Cd"), real("Tanks")],
     );
     form.set_query("cd");
-    // Sections are Orbit (0), Ballistic and mass (1) and Tanks (2). Only Ballistic matches.
-    assert_eq!(form.rows(), vec![FormRow::Section(1), FormRow::Field(1)]);
+    // Sections are Epoch (0), Mass (1) and Ballistic (2). Only Ballistic matches.
+    assert_eq!(form.rows(), vec![FormRow::Section(2), FormRow::Field(1)]);
     form.set_query("nothing here");
     assert!(form.rows().is_empty());
 }
@@ -397,11 +431,11 @@ fn search_shows_fields_of_collapsed_sections() {
 
 #[test]
 fn error_in_collapsed_section_is_counted_on_its_heading() {
-    let mut form = ResourceForm::ready("Sat", "Spacecraft", vec![real("Epoch"), real("Element1")]);
-    assert!(form.set_error("Element1", Some("Element1 out of range".to_owned())));
-    form.toggle_section(0);
-    assert_eq!(form.section_error_count(0), 1);
-    assert_eq!(form.section_error_count(1), 0);
+    let mut form = ResourceForm::ready("Sat", "Spacecraft", vec![real("Epoch"), real("SMA")]);
+    assert!(form.set_error("SMA", Some("SMA out of range".to_owned())));
+    form.toggle_section(1);
+    assert_eq!(form.section_error_count(1), 1);
+    assert_eq!(form.section_error_count(0), 0);
     assert_eq!(form.status(), FormStatus::Invalid);
 }
 

@@ -5,7 +5,7 @@ use std::{cell::RefCell, rc::Rc, time::Instant};
 
 use gpui_kit::{
     AppContext as _, Context, Entity, IntoElement, Render, Subscription, TestAppContext,
-    VisualTestContext, Window, base::Root, px, size,
+    VisualTestContext, Window, base::Root, px, size, test::TestWindowExt as _,
 };
 use ui::components::{
     CompletionSource, DiagnosticSeverity, ScriptCommand, ScriptDiagnostic, ScriptEditor,
@@ -286,25 +286,31 @@ fn next_problem_moves_to_the_line_and_states_the_message(cx: &mut TestAppContext
     assert_eq!(status_of(cx, &editor), "Error on line 2: Unknown field");
 }
 
+/// The editor draws no list of problems: the Messages rows and the bar above the text lead to
+/// them. F8 walks every one from the keyboard and states it in words.
 #[gpui_kit::test]
-fn each_problem_in_the_list_is_a_tab_stop(cx: &mut TestAppContext) {
+fn f8_reaches_every_problem(cx: &mut TestAppContext) {
     let (editor, _, cx) = open_editor(cx);
-    set_text(cx, &editor, "a\nb");
+    set_text(cx, &editor, "a\nb\nc");
     cx.update(|_, app| {
         editor.update(app, |e, cx| {
-            e.set_diagnostics(
-                vec![ScriptDiagnostic {
-                    line: 1,
-                    severity: DiagnosticSeverity::Warning,
-                    message: "Check this".to_owned(),
-                }],
-                cx,
-            )
+            let problem = |line, message: &str| ScriptDiagnostic {
+                line,
+                severity: DiagnosticSeverity::Warning,
+                message: message.to_owned(),
+            };
+            e.set_diagnostics(vec![problem(2, "Check this"), problem(3, "And this")], cx)
         })
     });
     settle(cx);
-    let handle = cx.update(|_, app| editor.read(app).diagnostic_focus(0).expect("row").clone());
-    assert!(tab_reaches(cx, &handle), "Tab reaches the problem row");
+    focus_editor(cx, &editor);
+    cx.simulate_keystrokes("cmd-up f8");
+    settle(cx);
+    assert_eq!(status_of(cx, &editor), "Warning on line 2: Check this");
+    cx.simulate_keystrokes("f8");
+    settle(cx);
+    assert_eq!(status_of(cx, &editor), "Warning on line 3: And this");
+    cx.update(|window, _| assert!(window.try_find("script-editor-problem-0").is_none()));
 }
 
 #[gpui_kit::test]

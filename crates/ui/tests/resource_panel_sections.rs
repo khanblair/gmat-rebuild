@@ -22,16 +22,16 @@ fn spec(name: &str, kind: FieldKind) -> FieldSpec {
     }
 }
 
-/// Sections: Orbit (0) holds Epoch (field 0); Ballistic and mass (1) holds Cd (1) and
-/// DragArea (2); Tanks (2) holds Tanks (3).
+/// Sections: Epoch (0) holds Epoch (field 0); Orbit state (1) holds CoordinateSystem (1) and
+/// DisplayStateType (2); Mass (2) holds Tanks (3).
 fn sections_form() -> ResourceForm {
     ResourceForm::ready(
         "Sat",
         "Spacecraft",
         vec![
             spec("Epoch", FieldKind::Text),
-            spec("Cd", FieldKind::Real),
-            spec("DragArea", FieldKind::Real),
+            spec("CoordinateSystem", FieldKind::Text),
+            spec("DisplayStateType", FieldKind::Text),
             spec("Tanks", FieldKind::Text),
         ],
     )
@@ -192,7 +192,7 @@ fn tab_skips_the_fields_of_a_collapsed_section(cx: &mut TestAppContext) {
         field(cx, &panel, 3),
     ];
     focus_on(cx, &expected[0]);
-    // Four Tabs: Orbit field, collapsed heading, Tanks heading, Tanks field.
+    // Four Tabs: Epoch field, collapsed heading, Mass heading, Tanks field.
     assert_eq!(
         tab_order(cx, &expected, 4),
         vec![1, 2, 5, 6],
