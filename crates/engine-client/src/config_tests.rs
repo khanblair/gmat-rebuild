@@ -202,3 +202,38 @@ fn sandbox_profile_lets_the_host_read_data_and_never_write_it() {
     );
     assert!(SANDBOX_PROFILE.contains("(deny file-write*)"));
 }
+
+fn plugins_variable(command: &Command) -> Option<String> {
+    command
+        .get_envs()
+        .find(|(name, _)| *name == "GMAT_PLUGINS_OFF")
+        .and_then(|(_, value)| value)
+        .map(|value| value.to_string_lossy().into_owned())
+}
+
+#[test]
+fn turned_off_plugins_reach_the_host_in_one_variable() {
+    let fx = fixture("plugins-off");
+    let mut launch = config(&fx, true);
+    launch.plugins_off = vec![
+        "libGmatEstimation".to_owned(),
+        String::new(),
+        "bad,name".to_owned(),
+        "bad\nname".to_owned(),
+        "libEKF".to_owned(),
+    ];
+    let command = build_command(&launch).expect("command");
+    assert_eq!(
+        plugins_variable(&command).as_deref(),
+        Some("libGmatEstimation,libEKF")
+    );
+}
+
+#[test]
+fn with_no_plugin_turned_off_the_variable_is_not_set() {
+    let fx = fixture("plugins-none");
+    let mut launch = config(&fx, true);
+    launch.plugins_off = Vec::new();
+    let command = build_command(&launch).expect("command");
+    assert_eq!(plugins_variable(&command), None);
+}

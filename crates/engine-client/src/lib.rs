@@ -30,7 +30,8 @@ mod summary_tests;
 pub use check::{CheckError, pre_run_check};
 pub use config::{
     DEFAULT_EVENT_CAPACITY, DEFAULT_EXIT_GRACE_PERIOD, DEFAULT_STOP_TIMEOUT, DEFAULT_WRITE_TIMEOUT,
-    LaunchConfig, SANDBOX_EXEC_PATH, SANDBOX_PROFILE, build_command,
+    LaunchConfig, PLUGINS_OFF_ENV, SANDBOX_EXEC_PATH, SANDBOX_PROFILE, build_command, plugins_off,
+    set_plugins_off,
 };
 pub use describe::{DescribeError, DescribeReport, describe};
 pub use error::ClientError;

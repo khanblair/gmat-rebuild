@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
 use crate::error::ClientError;
@@ -45,6 +46,33 @@ pub const SANDBOX_PROFILE: &str = "\
 (allow file-read-data (subpath (param \"DATA\")))
 (allow file-read-data (subpath (param \"SAMPLES\")))";
 
+/// The variable that names the engine plugins a host leaves out of its startup file.
+pub const PLUGINS_OFF_ENV: &str = "GMAT_PLUGINS_OFF";
+
+/// The plugins the user turned off. Every [`LaunchConfig::new`] starts from this list, so run,
+/// pre-run check, describe and sequence hosts all follow the same choice.
+static PLUGINS_OFF: RwLock<Vec<String>> = RwLock::new(Vec::new());
+
+/// Sets the engine plugins that later launches leave out. Names are the last part of the path on
+/// a `PLUGIN` line. Empty names and names with a comma or a control character are dropped.
+pub fn set_plugins_off(names: &[String]) {
+    let kept = names.iter().filter(|name| valid_plugin_name(name)).cloned();
+    *PLUGINS_OFF.write().unwrap_or_else(PoisonError::into_inner) = kept.collect();
+}
+
+/// The engine plugins that launches leave out.
+#[must_use]
+pub fn plugins_off() -> Vec<String> {
+    PLUGINS_OFF
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+fn valid_plugin_name(name: &str) -> bool {
+    !name.is_empty() && !name.chars().any(|c| c == ',' || c.is_control())
+}
+
 /// Settings required to launch a run host process.
 #[derive(Debug, Clone)]
 pub struct LaunchConfig {
@@ -63,6 +91,9 @@ pub struct LaunchConfig {
     /// The GMAT data folder of the user's install (`<gmat>/data`). The sandbox lets the host
     /// read it and never write it. None keeps the engine folder's own data (development).
     pub data_dir: Option<PathBuf>,
+    /// Engine plugins the host leaves out, passed in [`PLUGINS_OFF_ENV`]. Empty leaves the
+    /// variable unset, and the host's startup file is as it is without the choice.
+    pub plugins_off: Vec<String>,
 }
 
 impl LaunchConfig {
@@ -87,6 +118,7 @@ impl LaunchConfig {
             event_capacity: DEFAULT_EVENT_CAPACITY,
             keep_alive_after_end: None,
             data_dir: None,
+            plugins_off: plugins_off(),
         }
     }
 
@@ -143,6 +175,7 @@ pub(crate) struct ResolvedPaths {
     pub(crate) run_dir: PathBuf,
     pub(crate) data_dir: Option<PathBuf>,
     pub(crate) samples_dir: Option<PathBuf>,
+    pub(crate) plugins_off: Vec<String>,
 }
 
 /// Builds the host command line without spawning it or touching output logs.
@@ -193,6 +226,7 @@ pub(crate) fn resolve_paths(config: &LaunchConfig) -> Result<ResolvedPaths, Clie
         run_dir,
         data_dir,
         samples_dir,
+        plugins_off: config.plugins_off.clone(),
     })
 }
 
@@ -218,6 +252,15 @@ pub(crate) fn command_for_paths(paths: &ResolvedPaths, sandbox: bool) -> Command
         .current_dir(&paths.mission_dir)
         .env_clear()
         .env("TMPDIR", &paths.run_dir);
+    let off: Vec<&str> = paths
+        .plugins_off
+        .iter()
+        .map(String::as_str)
+        .filter(|name| valid_plugin_name(name))
+        .collect();
+    if !off.is_empty() {
+        command.env(PLUGINS_OFF_ENV, off.join(","));
+    }
     command
 }
 
