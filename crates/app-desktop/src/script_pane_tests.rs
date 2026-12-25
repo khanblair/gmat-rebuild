@@ -173,6 +173,8 @@ fn sync_and_run_does_not_start_a_run_when_the_save_fails(cx: &mut TestAppContext
         &shell,
         ScriptPaneEvent::SaveRequested(SaveIntent::SyncAndRun),
     );
+    settle(cx);
+    crate::script_gate_tests::answer_save_and_run(cx);
 
     wait_until(cx, |cx| pane_state(cx, &shell) == PaneState::Unsynchronized);
     assert_eq!(launcher.launches(), 0, "a failed save must not start a run");
@@ -193,6 +195,8 @@ fn sync_and_run_saves_first_then_starts_one_run(cx: &mut TestAppContext) {
         &shell,
         ScriptPaneEvent::SaveRequested(SaveIntent::SyncAndRun),
     );
+    settle(cx);
+    crate::script_gate_tests::answer_save_and_run(cx);
 
     wait_until(cx, |_| launcher.launches() == 1);
     assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EDITED);

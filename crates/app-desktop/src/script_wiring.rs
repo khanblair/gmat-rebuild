@@ -47,7 +47,10 @@ impl MainWindow {
         match event {
             ScriptPaneEvent::SaveRequested(intent) => self.save_script(pane, intent, window, cx),
             ScriptPaneEvent::SavedForRun => self.start_run(cx),
-            ScriptPaneEvent::SaveFinished(ok) => self.on_script_save_finished(pane, ok, window, cx),
+            ScriptPaneEvent::SaveFinished(ok) => {
+                self.finish_mission_close(pane, ok, cx);
+                self.on_script_save_finished(pane, ok, window, cx);
+            }
             ScriptPaneEvent::RecoveryResolved => self.offer_next_recovery(window, cx),
         }
     }
@@ -59,10 +62,10 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A run from a file tab runs the mission. It saves only the mission's script, and never
-        // the file in the tab.
-        if intent == SaveIntent::SyncAndRun && pane.entity_id() != self.mission_pane.entity_id() {
-            self.run_from_window(window, cx);
+        // Every run asks before it saves the mission's script. A run from a file tab runs the
+        // mission and never saves the file in the tab.
+        if intent == SaveIntent::SyncAndRun {
+            self.request_run(window, cx);
             return;
         }
         pane.update(cx, |pane, cx| pane.save(intent, window, cx));

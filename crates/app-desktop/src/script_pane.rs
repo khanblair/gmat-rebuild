@@ -17,6 +17,7 @@ use gpui_kit::{
 use ui::components::{CompletionSource, ScriptEditor, ScriptEditorEvent, ScriptSyncState};
 
 mod actions;
+mod bar;
 mod diff;
 mod feed;
 mod io;
@@ -479,6 +480,9 @@ impl Render for ScriptPane {
             (None, PaneState::Failed(message)) => message.clone(),
         };
         let mut column = v_flex().size_full().min_h_0().min_w_0();
+        if self.state != PaneState::Empty {
+            column = column.child(self.render_bar(cx));
+        }
         if let Some(line) = self.render_message_line(message, cx) {
             column = column.child(line);
         }

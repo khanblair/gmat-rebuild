@@ -14,6 +14,9 @@ use crate::run_test_support::{
 use crate::script_pane::{PaneState, SaveIntent, ScriptPaneEvent};
 use crate::shell::MainWindow;
 
+mod run_prompt;
+pub(crate) use run_prompt::answer_save_and_run;
+
 const ORIGINAL: &str = "Create Spacecraft Sat;\nBeginMissionSequence;\n";
 const EDITED: &str = "Create Spacecraft Sat;\nSat.SMA = 7000;\nBeginMissionSequence;\n";
 const EXTERNAL: &str = "Create Spacecraft Other;\nBeginMissionSequence;\n";
@@ -130,6 +133,7 @@ fn cmd_r_with_unsaved_text_saves_first_then_starts_one_run(cx: &mut TestAppConte
     set_editor_text(cx, &shell, EDITED);
     focus_editor(cx, &shell);
     press_key(cx, "cmd-r");
+    answer_save_and_run(cx);
 
     wait_until(cx, |_| launcher.launches() == 1);
     assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EDITED);
@@ -149,6 +153,7 @@ fn cmd_r_from_the_window_with_unsaved_text_saves_then_runs(cx: &mut TestAppConte
         focus.focus(window, cx);
     });
     press_key(cx, "cmd-r");
+    answer_save_and_run(cx);
 
     wait_until(cx, |_| launcher.launches() == 1);
     assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EDITED);
@@ -162,6 +167,7 @@ fn run_button_with_unsaved_text_saves_then_runs_once(cx: &mut TestAppContext) {
 
     set_editor_text(cx, &shell, EDITED);
     click(cx, "tb-run");
+    answer_save_and_run(cx);
 
     wait_until(cx, |_| launcher.launches() == 1);
     assert_eq!(fs::read_to_string(&env.mission_a).expect("read"), EDITED);
@@ -178,6 +184,7 @@ fn run_button_with_unsaved_text_that_cannot_save_does_not_run(cx: &mut TestAppCo
     fs::remove_file(&env.mission_a).expect("remove mission");
     set_editor_text(cx, &shell, EDITED);
     click(cx, "tb-run");
+    answer_save_and_run(cx);
 
     wait_until(cx, |cx| save_error(cx, &shell).is_some());
     settle(cx);

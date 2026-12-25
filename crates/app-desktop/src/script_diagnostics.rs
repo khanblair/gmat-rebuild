@@ -35,7 +35,7 @@ fn mark(line: usize, message: &str) -> ScriptDiagnostic {
     ScriptDiagnostic {
         line,
         severity: DiagnosticSeverity::Error,
-        message: message.to_owned(),
+        message: crate::load_rows::without_banner(message).trim().to_owned(),
     }
 }
 

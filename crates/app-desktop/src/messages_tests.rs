@@ -77,6 +77,7 @@ fn sample_runs() -> Vec<MessageRun> {
                 level: MessageLevel::Info,
                 text: "Mission completed".to_owned(),
                 line: None,
+                time: None,
             }],
         },
         MessageRun {
@@ -88,21 +89,25 @@ fn sample_runs() -> Vec<MessageRun> {
                     level: MessageLevel::Info,
                     text: "Loaded spacecraft".to_owned(),
                     line: Some(3),
+                    time: None,
                 },
                 EngineMessage {
                     level: MessageLevel::Warning,
                     text: "Targeter off by 120 km".to_owned(),
                     line: Some(40),
+                    time: None,
                 },
                 EngineMessage {
                     level: MessageLevel::Error,
                     text: "Cannot find Sat".to_owned(),
                     line: Some(12),
+                    time: None,
                 },
                 EngineMessage {
                     level: MessageLevel::Error,
                     text: "General error without line".to_owned(),
                     line: None,
+                    time: None,
                 },
             ],
         },
@@ -116,7 +121,10 @@ fn messages_panel_shows_no_messages_yet_initially(cx: &mut TestAppContext) {
         assert!(window.try_find("messages-empty").is_some());
         let empty = window.find_by_label("No messages yet");
         assert!(empty.bounds().size.width > px(0.0));
-        assert!(window.try_find("messages-filter-bar").is_none());
+        assert_eq!(
+            window.find("messages-filter-all").label(),
+            Some("Filter All, 0")
+        );
     });
 }
 
@@ -187,6 +195,13 @@ fn messages_group_newest_first_errors_first_and_emit_line_on_keyboard(cx: &mut T
     );
 }
 
+/// Clicks the middle of the element with `id` and waits for the window to settle.
+fn click_center(cx: &mut VisualTestContext, id: &'static str) {
+    let center = cx.update(|window, _| window.find(id).bounds().center());
+    cx.simulate_click(center, Modifiers::default());
+    settle(cx);
+}
+
 #[gpui_kit::test]
 fn messages_filter_buttons_and_empty_filter_reset_work(cx: &mut TestAppContext) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
@@ -198,6 +213,7 @@ fn messages_filter_buttons_and_empty_filter_reset_work(cx: &mut TestAppContext) 
             level: MessageLevel::Info,
             text: "Ready".to_owned(),
             line: None,
+            time: None,
         }],
     }];
     cx.update(|_, cx| {
@@ -212,9 +228,7 @@ fn messages_filter_buttons_and_empty_filter_reset_work(cx: &mut TestAppContext) 
         assert!(window.try_find("message-row-1").is_some());
     });
 
-    let err_btn = cx.update(|window, _| window.find("messages-filter-error").bounds().center());
-    cx.simulate_click(err_btn, Modifiers::default());
-    settle(cx);
+    click_center(cx, "messages-filter-error");
 
     cx.update(|window, cx| {
         assert_eq!(
@@ -222,12 +236,14 @@ fn messages_filter_buttons_and_empty_filter_reset_work(cx: &mut TestAppContext) 
             MessageFilter::Error
         );
         assert!(window.try_find("messages-filtered-empty").is_some());
-        assert!(window.try_find_by_label("No error messages").is_some());
+        assert!(
+            window
+                .try_find_by_label("No errors in these runs.")
+                .is_some()
+        );
     });
 
-    let show_all = cx.update(|window, _| window.find("messages-show-all").bounds().center());
-    cx.simulate_click(show_all, Modifiers::default());
-    settle(cx);
+    click_center(cx, "messages-show-all");
 
     cx.update(|window, cx| {
         assert_eq!(
@@ -237,16 +253,16 @@ fn messages_filter_buttons_and_empty_filter_reset_work(cx: &mut TestAppContext) 
         assert!(window.try_find("message-row-1").is_some());
     });
 
-    let warn_btn = cx.update(|window, _| window.find("messages-filter-warning").bounds().center());
-    cx.simulate_click(warn_btn, Modifiers::default());
-    settle(cx);
+    click_center(cx, "messages-filter-warning");
     cx.update(|window, _| {
-        assert!(window.try_find_by_label("No warning messages").is_some());
+        assert!(
+            window
+                .try_find_by_label("No warnings in these runs.")
+                .is_some()
+        );
     });
 
-    let info_btn = cx.update(|window, _| window.find("messages-filter-info").bounds().center());
-    cx.simulate_click(info_btn, Modifiers::default());
-    settle(cx);
+    click_center(cx, "messages-filter-info");
     cx.update(|window, _| {
         assert!(window.try_find("message-row-1").is_some());
     });
@@ -263,6 +279,7 @@ fn messages_escape_control_and_direction_characters(cx: &mut TestAppContext) {
             level: MessageLevel::Error,
             text: "Bad\u{202E}\u{200F}\n\t\x1b[31mtext".to_owned(),
             line: Some(5),
+            time: None,
         }],
     }];
     cx.update(|_, cx| {
@@ -299,6 +316,7 @@ fn message_ending_in_line_feed_shows_no_escape_notice(cx: &mut TestAppContext) {
             level: MessageLevel::Info,
             text: "Mission completed\n".to_owned(),
             line: None,
+            time: None,
         }],
     }];
     cx.update(|_, cx| {
@@ -312,7 +330,7 @@ fn message_ending_in_line_feed_shows_no_escape_notice(cx: &mut TestAppContext) {
         assert!(window.try_find("messages-escaped-notice").is_none());
         let row_el = window.find("message-row-1");
         let row = row_el.label().expect("row label");
-        assert_eq!(row, "Info: Mission completed\n");
+        assert_eq!(row, "Info: Mission completed");
     });
 }
 
@@ -328,6 +346,7 @@ fn long_message_wraps_cleanly_at_minimum_window_width(cx: &mut TestAppContext) {
             level: MessageLevel::Warning,
             text: long_text,
             line: Some(99),
+            time: None,
         }],
     }];
     cx.update(|_, cx| {
@@ -362,22 +381,39 @@ fn long_message_wraps_cleanly_at_minimum_window_width(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn messages_header_shows_run_and_counts_and_keeps_close_inside_panel(cx: &mut TestAppContext) {
+fn messages_header_shows_counts_and_the_chevron_folds_the_panel(cx: &mut TestAppContext) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
-    cx.update(|_, cx| {
+    cx.update(|window, cx| {
         shell.update(cx, |this, cx| {
             this.set_messages_state(MessageListState::Filled(sample_runs()), cx);
+            let handle = this.message_list().read(cx).focus_handle().clone();
+            handle.focus(window, cx);
         });
     });
     settle(cx);
-    cx.update(|window, _| {
-        assert!(window.try_find("messages-run-count").is_some());
-        assert!(window.try_find("messages-error-count").is_some());
-        assert!(window.try_find("messages-warning-count").is_some());
+    let chevron = cx.update(|window, _| {
+        assert_eq!(
+            window.find("messages-filter-error").label(),
+            Some("Filter Error, 2")
+        );
+        assert_eq!(
+            window.find("messages-filter-warning").label(),
+            Some("Filter Warning, 1")
+        );
         let panel = window.find("messages-panel").bounds();
-        let close = window.find("messages-close").bounds().center();
-        assert!(close.x <= panel.right() && close.x >= panel.origin.x);
-        assert!(close.y >= panel.top() && close.y <= panel.bottom());
+        let chevron = window.find("messages-collapse").bounds().center();
+        assert!(chevron.x <= panel.right() && chevron.x >= panel.origin.x);
+        assert!(chevron.y >= panel.top() && chevron.y <= panel.bottom());
+        chevron
+    });
+    cx.simulate_click(chevron, gpui_kit::Modifiers::default());
+    settle(cx);
+    cx.update(|window, cx| {
+        assert!(shell.read(cx).messages_collapsed());
+        // The list is gone, so the panel keeps the keyboard's place.
+        assert!(shell.read(cx).messages_focus().is_focused(window));
+        assert!(window.try_find("message-row-0").is_none());
+        assert!(window.try_find("messages-filter-all").is_some());
     });
 }
 
@@ -393,6 +429,7 @@ fn build_large_run(count: usize) -> Vec<MessageRun> {
             },
             text: format!("Engine step message {i}"),
             line: Some(i + 1),
+            time: None,
         })
         .collect();
     vec![MessageRun {
