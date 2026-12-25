@@ -44,7 +44,7 @@ Panels can be resized, hidden and moved. The layout is saved per workspace. Narr
 | Script editor | Run | New mission template | Underline the line, list in Messages |
 | Resource panel | Apply | Not used | Message under the field, engine's wording |
 | Plots | Open data table | "Run the mission to see this plot" | Say which data is missing |
-| Messages | Jump to line | "No messages yet" | Errors first, grouped by run |
+| Messages | Jump to line | "No messages yet" | In time order, grouped by run; a filter shows errors alone |
 | Output | Open report | "No runs yet" | Show the outcome and reason |
 | Agent panel | Send | Three example requests for this mission | Provider error with cause and retry |
 | Settings, providers | Add key | List of supported providers | Test call result in plain words |

@@ -72,7 +72,7 @@ Session allows, saved rules and plan mode (decided by the owner on 2026-12-23). 
 
 - v1: outbound HTTPS only, to the provider the user picked and to GitHub releases for the update check (P7-10), or `http` to a loopback address for a local model. A custom base URL shows a warning with the host name.
 - The provider client follows no redirects, and uses no proxy for a loopback address, so a key stays on the intended host.
-- No inbound connections and no telemetry. The update check runs at start unless the user turns it off, and installs only a download signed with our key. Feedback leaves the Mac only as an email the user sends. Space weather and Earth orientation data are updated by the user.
+- No inbound connections and no telemetry. The update check runs at start unless the user turns it off, and trusts only a release signed with our key. The app installs nothing: it shows the newer version and opens the releases page. A build without a key makes no network call for it. Feedback leaves the Mac only as an email the user sends. Space weather and Earth orientation data are updated by the user.
 - v2: the listener is off by default, encrypted, limited to the local network, and never exposed to the internet by the app.
 
 ## Webhook verification
@@ -91,6 +91,10 @@ Not applicable: the app receives no webhooks.
 | GMAT plugins | Native code | Only shipped plugins load by default; adding one is `external` with a warning |
 | MCP servers | Untrusted tools | The app is not an MCP client in v1 (proposed) |
 | MCP clients | Misuse of actions | Same permission modes as the agent |
+
+**Form edit check:** before a resource form edit is written, the engine loads a copy of the mission with the edit in it. The copy lives in a private folder under `$TMPDIR` and holds the mission and the files it and the new values name, from inside the workspace only (32 MiB a file, 128 MiB in all). Hidden files are never read and a link that leads out is not followed. The check runs in the sandbox, and the copy is removed when it ends or the app quits. A value the engine refuses is not written.
+
+**Turned-off plugins:** only the user changes them, in Settings. The host is given their names in `GMAT_PLUGINS_OFF` and leaves those `PLUGIN` lines out of its startup file. The choice can only remove plugins, never add one. A switch keeps the open session, so the permission mode, rules and allowances stay for the agent and MCP alike, and it is refused while a run, an agent turn or an approval is open. A run record names the plugins that were off.
 
 **Pre-run check:** before a run, the session host lists Python and MATLAB calls, every output path, included files and needed plugins. A path outside the workspace or any external call makes the run `external`. Paths are resolved through symbolic links first. A value the engine will not report counts as unknown when a scanned script names that field. A failed or cut-off check, an unknown value, an input other than the mission and its includes, or an output outside the workspace, under `.gmat-rebuild` or ending in `.py` also makes the run `external`, and the approval carries the findings.
 
@@ -173,7 +177,8 @@ Not covered: CPU, memory and disk use, and reads outside `/Users` and `/Volumes`
 - Anthropic requires 30-day data retention for `claude-opus-5-6`. Organizations with zero data retention use `claude-opus-5-5`.
 - Nothing else leaves the Mac.
 - When macOS quits the app while the script editor holds unsaved text, that text is kept in a `recovery/` folder beside the audit log (folder mode 0700, file mode 0600, links refused on both). It is offered when the mission opens again and removed after the next save, Discard or "Use file". A recovery file that cannot be read never stops the mission from opening.
-- Sessions and runs stay on disk until the user deletes them. Settings has "delete all sessions and runs".
+- Sessions and runs stay on disk until the user deletes them. Settings has "Delete this workspace's sessions and runs": it removes the run folders of the open workspace after a confirmation, only while no run is live, and keeps the audit log. A link at `.gmat-rebuild`, `runs` or a run folder refuses the whole delete, and a link inside a run folder is removed without following it. It is not an action, so no agent or MCP client can call it. The audit log gets a line before the delete, one after it, and one when it is refused.
+- A settings file that cannot be read is kept aside as `ui-settings.broken*.json`, the page says so, and the cautious values apply: no update check, and "Ask" for new chats.
 
 ## Audit log
 
