@@ -12,6 +12,9 @@ use ui::tokens::{
 
 use crate::{actions, panels::work_area::WorkTab, shell::MainWindow};
 
+/// The two 1 px border lines of a rounded panel.
+const PANEL_BORDERS: f32 = 2.0;
+
 struct LayoutMetrics {
     left_width: Pixels,
     work_width: Pixels,
@@ -165,20 +168,21 @@ fn hiding_and_showing_left_and_messages_panels_restores_sizes(cx: &mut TestAppCo
     let (shell, cx) = open_main_window(cx, 1280.0, 800.0);
     let before = measure_layout(cx);
 
+    // Each of these is the content inside a rounded panel, so its 1 px borders come off.
     assert_close(
         "initial left width",
         before.left_width,
-        px(LEFT_PANEL_DEFAULT_WIDTH),
+        px(LEFT_PANEL_DEFAULT_WIDTH - PANEL_BORDERS),
     );
     assert_close(
         "initial agent width",
         before.agent_width,
-        px(AGENT_PANEL_DEFAULT_WIDTH),
+        px(AGENT_PANEL_DEFAULT_WIDTH - PANEL_BORDERS),
     );
     assert_close(
         "initial messages height",
         before.messages_height,
-        px(MESSAGES_PANEL_DEFAULT_HEIGHT),
+        px(MESSAGES_PANEL_DEFAULT_HEIGHT - PANEL_BORDERS),
     );
 
     check_left_panel_toggle(&shell, &before, cx);
@@ -201,7 +205,7 @@ fn compact_agent_overlay_blocks_clicks_to_controls_underneath(cx: &mut TestAppCo
 
     let (plot_tab_center, messages_close_center) = cx.update(|window, _| {
         let plot_center = window.find_by_label("Plot").bounds().center();
-        let close_center = window.find("messages-close").bounds().center();
+        let close_center = window.find("messages-collapse").bounds().center();
         (plot_center, close_center)
     });
 
@@ -224,8 +228,8 @@ fn compact_agent_overlay_blocks_clicks_to_controls_underneath(cx: &mut TestAppCo
         );
     });
 
-    // Clicking the agent panel over messages-close must keep the overlay open
-    // without hiding messages underneath.
+    // Clicking the agent panel over the messages chevron must keep the overlay open
+    // without folding messages underneath.
     cx.update(|window, cx| {
         shell.update(cx, |this, cx| this.toggle_agent_panel(window, cx));
     });
@@ -240,8 +244,8 @@ fn compact_agent_overlay_blocks_clicks_to_controls_underneath(cx: &mut TestAppCo
             "click inside agent overlay panel should keep overlay open"
         );
         assert!(
-            view.messages_visible(),
-            "click on agent overlay panel must not reach messages-close underneath"
+            !view.messages_collapsed(),
+            "click on agent overlay panel must not reach the chevron underneath"
         );
     });
 }

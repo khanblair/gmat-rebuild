@@ -79,8 +79,9 @@ impl MainWindow {
         });
         push_model_choice(agent_panel, provider_settings, cx);
         let panel = agent_panel.clone();
-        cx.observe(provider_settings, move |_this, settings, cx| {
-            push_model_choice(&panel, &settings, cx);
+        cx.observe(provider_settings, move |this, settings, cx| {
+            this.panel_state.model_name = push_model_choice(&panel, &settings, cx);
+            cx.notify();
         })
     }
 
@@ -116,12 +117,12 @@ impl MainWindow {
 }
 
 /// Sends the providers that have a key, the provider in use and its model to the model menu.
-/// A provider without a key is not offered as the current one.
+/// A provider without a key is not offered as the current one. Returns that model.
 fn push_model_choice<V: 'static>(
     agent_panel: &Entity<AgentPanel>,
     provider_settings: &Entity<ProviderSettings>,
     cx: &mut Context<V>,
-) {
+) -> Option<String> {
     let state = provider_settings.read(cx).state().clone();
     let providers: Vec<ProviderKind> = ProviderKind::ALL
         .iter()
@@ -134,7 +135,9 @@ fn push_model_choice<V: 'static>(
         .filter(|entry| entry.has_key);
     let selected_kind = selected.map(|entry| entry.provider);
     let model = selected.map(|entry| entry.model.clone());
+    let shown = model.clone();
     agent_panel.update(cx, |panel, cx| {
         panel.set_model_choice(providers, selected_kind, model, cx);
     });
+    shown
 }

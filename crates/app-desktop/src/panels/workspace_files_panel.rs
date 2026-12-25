@@ -12,7 +12,12 @@ use gpui_kit::{
     },
     div,
 };
-use ui::components::escape_visible_text;
+use ui::{
+    components::{
+        RowParts, escape_visible_text, outline_empty_line, outline_row_content, outline_row_frame,
+    },
+    icons::Glyph,
+};
 
 use crate::shell::MainWindow;
 use crate::workspace_files::is_python_name;
@@ -22,7 +27,7 @@ use crate::workspace_files::is_python_name;
 pub(crate) fn open_folder_button(view: &MainWindow, cx: &Context<MainWindow>) -> Button {
     let blocked = view.run_actions_blocked();
     Button::new("files-open-folder")
-        .small()
+        .xsmall()
         .ghost()
         .icon(LucideIcon::FolderOpen)
         .label("Folder")
@@ -35,26 +40,28 @@ pub(crate) fn open_folder_button(view: &MainWindow, cx: &Context<MainWindow>) ->
 /// One row for a listed file. Choosing the name opens it (a `.script` or `.gmf` file becomes the
 /// mission; a `.py` file gets a tab). Edit opens a `.script` or `.gmf` file in a tab, and the
 /// mission stays as it is.
-fn file_row(rel: &str, ix: usize, cx: &Context<MainWindow>) -> impl IntoElement + use<> {
+fn file_row(
+    rel: &str,
+    ix: usize,
+    query: &str,
+    cx: &Context<MainWindow>,
+) -> impl IntoElement + use<> {
     let target = rel.to_owned();
     let edit_target = rel.to_owned();
-    let label = escape_visible_text(rel).text;
-    let name = div()
+    let mut parts = RowParts::new(10.0, escape_visible_text(rel).text);
+    parts.glyph = Some((Glyph::File, None));
+    parts.query = query.to_owned();
+    let name = outline_row_frame(div(), false, false, cx)
         .id(("workspace-file", ix))
         .flex_1()
         .min_w_0()
-        .px_2()
-        .py_1()
-        .text_sm()
-        .truncate()
-        .cursor_pointer()
-        .child(label)
+        .child(outline_row_content(parts, cx))
         .on_click(cx.listener(move |this, _, window: &mut Window, cx| {
             this.open_listed_file(target.clone(), window, cx);
         }));
     let edit = (!is_python_name(rel)).then(|| {
         Button::new(("workspace-file-edit", ix))
-            .small()
+            .xsmall()
             .ghost()
             .label("Edit")
             .on_click(cx.listener(move |this, _, window: &mut Window, cx| {
@@ -62,7 +69,12 @@ fn file_row(rel: &str, ix: usize, cx: &Context<MainWindow>) -> impl IntoElement 
             }))
             .into_any_element()
     });
-    h_flex().w_full().min_w_0().child(name).children(edit)
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .child(name)
+        .children(edit)
 }
 
 /// Why the list is empty or short: no folder, a refused folder, a failed listing, a full list,
@@ -73,12 +85,8 @@ fn status_lines(view: &MainWindow, cx: &Context<MainWindow>) -> Vec<gpui_kit::An
     let mut lines = Vec::new();
     let mut push = |text: String, color| {
         lines.push(
-            div()
-                .px_2()
-                .py_1()
-                .text_sm()
+            outline_empty_line(text, cx)
                 .text_color(color)
-                .child(text)
                 .into_any_element(),
         );
     };
@@ -144,18 +152,16 @@ pub(crate) fn render_files_body(
                 .iter()
                 .enumerate()
                 .filter(|(_, rel)| file_matches(rel, query))
-                .map(|(ix, rel)| file_row(rel, ix, cx).into_any_element())
+                .map(|(ix, rel)| file_row(rel, ix, query, cx).into_any_element())
                 .collect()
         })
         .unwrap_or_default();
     let status = status_lines(view, cx);
-    v_flex().size_full().min_h_0().children(status).child(
+    v_flex().w_full().children(status).child(
         div()
             .id("workspace-files-list")
             .test_support()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
+            .w_full()
             .children(rows),
     )
 }

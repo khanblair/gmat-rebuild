@@ -38,7 +38,7 @@ impl MainWindow {
                     "agent: the message box has the keyboard, and hiding the panel would hide it. Move focus out of the message box first.".to_owned(),
                 );
             } else {
-                self.arrange_agent(show, &mut notes);
+                self.arrange_agent(show);
             }
         }
         cx.notify();
@@ -53,60 +53,24 @@ impl MainWindow {
         }))
     }
 
-    /// Shows or hides the left panel. In the compact tier only one side panel is open, so
-    /// showing it closes the agent panel. That is refused while the agent panel shows a
-    /// question, or while its message box has the keyboard (`typing`).
+    /// Shows or hides the left panel. It is docked at every width, so this never closes the
+    /// agent panel and is never refused.
     pub(crate) fn arrange_left(
         &mut self,
         show: bool,
-        typing: bool,
-        notes: &mut Vec<String>,
+        _typing: bool,
+        _notes: &mut Vec<String>,
     ) -> Result<(), String> {
-        if !self.is_compact() {
-            self.left_visible = show;
-            return Ok(());
-        }
-        if !show {
-            if self.compact_side == CompactSide::Left {
-                self.compact_side = CompactSide::None;
-            }
-            return Ok(());
-        }
-        if self.compact_side == CompactSide::Agent {
-            if self.agent_needs_user() {
-                return Err(
-                    "the agent panel shows an approval or a question, so it stays open".to_owned(),
-                );
-            }
-            if typing {
-                return Err(
-                    "the message box has the keyboard, and closing the agent panel would hide it"
-                        .to_owned(),
-                );
-            }
-            notes.push(
-                "The agent panel closed. A narrow window shows one side panel at a time."
-                    .to_owned(),
-            );
-        }
-        self.compact_side = CompactSide::Left;
+        self.left_visible = show;
         Ok(())
     }
 
     /// Shows or hides the agent panel. The caller refuses hiding while it shows an
     /// approval, a question, or has the keyboard.
-    fn arrange_agent(&mut self, show: bool, notes: &mut Vec<String>) {
+    fn arrange_agent(&mut self, show: bool) {
         if !self.is_compact() {
             self.agent_visible = show;
-            return;
-        }
-        if show {
-            if self.compact_side == CompactSide::Left {
-                notes.push(
-                    "The left panel closed. A narrow window shows one side panel at a time."
-                        .to_owned(),
-                );
-            }
+        } else if show {
             self.compact_side = CompactSide::Agent;
         } else if self.compact_side == CompactSide::Agent {
             self.compact_side = CompactSide::None;

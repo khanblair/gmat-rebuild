@@ -20,7 +20,7 @@ pub(crate) const REPORT_KEY: &str = "report";
 /// The tabs at startup: the mission's script, focused.
 pub(crate) fn startup_documents() -> Documents {
     let mut documents = Documents::new();
-    documents.open(DocKind::Script, MISSION_KEY, "Mission script");
+    documents.set_home(DocKind::Script, MISSION_KEY, "Mission script");
     documents
 }
 
@@ -44,7 +44,7 @@ impl MainWindow {
         match self.documents.focused().map(|tab| tab.kind) {
             Some(DocKind::Resource) => WorkTab::Resource,
             Some(DocKind::Plot) => WorkTab::Plot,
-            Some(DocKind::Report) => WorkTab::Report,
+            Some(DocKind::Report | DocKind::Record) => WorkTab::Report,
             Some(DocKind::Script | DocKind::Command) | None => WorkTab::Script,
         }
     }
@@ -146,8 +146,7 @@ impl MainWindow {
         }
     }
 
-    /// Closes a tab. A script tab asks first when it holds unsaved text. The mission's script has
-    /// no close. A resource tab with unapplied values stays open, and the window says why.
+    /// Closes a tab. A script tab asks first when it holds unsaved text. A resource tab with unapplied values stays open, and the window says why.
     pub(crate) fn close_doc(
         &mut self,
         kind: DocKind,
@@ -158,14 +157,14 @@ impl MainWindow {
         match kind {
             DocKind::Script => {
                 if key == MISSION_KEY {
+                    self.close_mission_tab(window, cx);
                     return;
                 }
                 self.focus_doc(kind, key, cx);
                 self.close_script_file(window, cx);
             }
             DocKind::Resource => {
-                if self.resource_has_unapplied(key, cx) {
-                    self.set_notice(format!("Apply or discard the changes to {key} first."), cx);
+                if self.hold_tab_close(key, cx) {
                     return;
                 }
                 self.documents.remove(kind, key);
@@ -186,12 +185,24 @@ impl MainWindow {
                 self.summary_close();
                 cx.notify();
             }
-            DocKind::Plot | DocKind::Report => {
+            DocKind::Plot | DocKind::Report | DocKind::Record => {
                 self.documents.remove(kind, key);
                 self.sync_shown_script();
                 cx.notify();
             }
         }
+    }
+
+    /// True, with a notice, when a resource tab must stay open: its values are not applied, or
+    /// they are being applied.
+    fn hold_tab_close(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        if !self.resource_has_unapplied(key, cx) {
+            return false;
+        }
+        if !self.apply_holds("Close the tab when it ends", cx) {
+            self.set_notice(format!("Apply or discard the changes to {key} first."), cx);
+        }
+        true
     }
 
     /// True when the form shows this resource with typed values that are not applied.
@@ -200,11 +211,16 @@ impl MainWindow {
         form.resource() == key && !form.is_loading() && form.modified_count() > 0
     }
 
-    /// Drops the resource, plot and report tabs when another mission opens. The focused script
-    /// tab stays shown.
+    /// Drops the resource, plot, report and record tabs when another mission opens. The focused script
+    /// tab stays shown, and a closed mission script comes back.
     pub(crate) fn drop_mission_tabs(&mut self) {
-        self.documents
-            .drop_kinds(&[DocKind::Resource, DocKind::Plot, DocKind::Report]);
+        self.documents.drop_kinds(&[
+            DocKind::Resource,
+            DocKind::Plot,
+            DocKind::Report,
+            DocKind::Record,
+        ]);
+        self.documents.restore_home();
         self.sync_shown_script();
     }
 

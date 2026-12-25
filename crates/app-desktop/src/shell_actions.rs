@@ -34,7 +34,7 @@ pub(crate) fn bind(root: Stateful<Div>, cx: &mut Context<MainWindow>) -> Statefu
         .on_action(cx.listener(|this, action: &OpenRecent, w, cx| {
             this.request_open_mission(PathBuf::from(&action.path), w, cx)
         }))
-        .on_action(cx.listener(|this, _: &RunMission, w, cx| this.run_from_window(w, cx)))
+        .on_action(cx.listener(|this, _: &RunMission, w, cx| this.request_run(w, cx)))
         .on_action(cx.listener(|this, _: &PauseRun, _, cx| this.pause_action(cx)))
         .on_action(cx.listener(|this, _: &StopRun, _, cx| this.stop_run(cx)))
         .on_action(cx.listener(|this, _: &OpenHelp, w, cx| this.open_context_help(w, cx)))

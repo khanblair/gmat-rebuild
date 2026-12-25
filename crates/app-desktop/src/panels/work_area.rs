@@ -3,18 +3,19 @@
 //! reports on the right. Each group has its own row.
 
 use gpui_kit::{
-    AnyElement, Context, InteractiveElement, IntoElement, ParentElement, Styled,
+    AnyElement, App, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Styled,
     TestSupportExt as _, Window,
     assets::IconName as LucideIcon,
     component::{ActiveTheme as _, h_resizable, resizable_panel, v_flex},
-    div,
+    div, px,
 };
 use ui::components::{PlaceholderAction, panel_placeholder, panel_placeholder_with_actions};
+use ui::tokens::RADIUS_CARD;
 
 use crate::documents::{DocKind, Documents, Group};
 use crate::panels::doc_tabs::render_tab_row;
+use crate::panels::summary_tab::render_summary_tab;
 use crate::shell::MainWindow;
-use crate::summary_book::render_summary_panel;
 
 /// The views the work area's tabs show. Each tab takes the one it needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,9 +79,12 @@ pub fn render_work_area(
         .min_w_0()
         .min_h_0()
         .bg(theme.background)
+        .rounded(px(RADIUS_CARD - 1.0))
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
         .track_focus(&focus_handle)
         .tab_stop(true)
-        .focus_visible(|style| style.border_2().border_color(theme.ring))
+        .focus_visible(|style| style.border_color(theme.ring))
         .child(body)
 }
 
@@ -155,7 +159,12 @@ fn render_doc_body(
         Some((DocKind::Report, _)) => view
             .report_viewer()
             .map(|viewer| viewer.clone().into_any_element()),
-        Some((DocKind::Command, _)) => Some(render_summary_panel(&view.mission_book.summary)),
+        Some((DocKind::Command, _)) => Some(render_summary_tab(view, cx)),
+        Some((DocKind::Record, _)) => view
+            .record
+            .view
+            .as_ref()
+            .map(|record| record.clone().into_any_element()),
         None if empty == Some(DocKind::Plot) => Some(plot_body(view)),
         None => None,
     };
@@ -177,7 +186,7 @@ fn empty_body(kind: Option<DocKind>, cx: &Context<MainWindow>) -> AnyElement {
             let (title, description) = WorkTab::Report.placeholder();
             let weak = cx.entity().downgrade();
             let run = PlaceholderAction::new("work-area-run", "Run mission", move |window, cx| {
-                let _ = weak.update(cx, |this, cx| this.run_from_window(window, cx));
+                let _ = weak.update(cx, |this, cx| this.request_run(window, cx));
             });
             let icon = WorkTab::Report.icon();
             panel_placeholder_with_actions(icon, title, description, vec![run], cx)
@@ -187,12 +196,33 @@ fn empty_body(kind: Option<DocKind>, cx: &Context<MainWindow>) -> AnyElement {
             let (title, description) = WorkTab::Resource.placeholder();
             panel_placeholder(WorkTab::Resource.icon(), title, description, cx).into_any_element()
         }
-        _ => panel_placeholder(
-            LucideIcon::FileText,
-            "Nothing open",
-            "Open a script or select a resource to start.",
-            cx,
-        )
-        .into_any_element(),
+        _ => no_open_tabs(cx),
     }
+}
+
+/// What a group with no tab says.
+fn no_open_tabs(cx: &App) -> AnyElement {
+    v_flex()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .p(px(20.0))
+        .child(
+            v_flex()
+                .max_w(px(360.0))
+                .items_center()
+                .gap(px(6.0))
+                .text_center()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("No open tabs"),
+                )
+                .child(
+                    div().text_color(cx.theme().muted_foreground).child(
+                        "Pick a resource, a command or a run in the outline to open it here.",
+                    ),
+                ),
+        )
+        .into_any_element()
 }

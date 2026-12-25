@@ -7,8 +7,8 @@ use gpui_kit::{
 };
 use ui::{
     components::{
-        AgentPanel, AgentPanelEvent, MessageList, MessageListState, OutputTree, OutputTreeState,
-        ProviderSettings, ReportViewer, RunStatus, RunToolbarFocus,
+        AgentPanel, AgentPanelEvent, MessageList, OutputTree, OutputTreeState, ProviderSettings,
+        ReportViewer, RunStatus, RunToolbarFocus,
     },
     tokens::WindowTier,
 };
@@ -17,6 +17,7 @@ use crate::documents::Documents;
 use crate::mission_book::MissionBook;
 use crate::panels::outline::OutlineState;
 use crate::provider_settings_store::ProviderStorage;
+use crate::record_wiring::RecordBook;
 use crate::resource_book::ResourceBook;
 use crate::script_gate::AfterConfirm;
 use crate::script_pane::ScriptPane;
@@ -45,7 +46,6 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompactSide {
     None,
-    Left,
     Agent,
 }
 
@@ -76,23 +76,25 @@ pub struct MainWindow {
     pub(crate) left_visible: bool,
     pub(crate) agent_visible: bool,
     pub(crate) messages_visible: bool,
+    pub(crate) panel_state: PanelState,
     pub(crate) compact_side: CompactSide,
     /// The open document tabs, in order, and which one has focus.
     pub(crate) documents: Documents,
     notice: Option<String>,
-    last_tier: WindowTier,
-    left_focus: FocusHandle,
-    work_focus: FocusHandle,
-    agent_focus: FocusHandle,
-    messages_focus: FocusHandle,
+    pub(crate) last_tier: WindowTier,
+    pub(crate) left_focus: FocusHandle,
+    pub(crate) work_focus: FocusHandle,
+    pub(crate) agent_focus: FocusHandle,
+    pub(crate) messages_focus: FocusHandle,
     pub(crate) output_tree: Entity<OutputTree>,
     pub(crate) part_focus: PartFocus,
     pub(crate) output: OutputState,
+    pub(crate) record: RecordBook,
     pub(crate) message_list: Entity<MessageList>,
     pub(crate) report_viewer: Option<Entity<ReportViewer>>,
     /// The pane shown in the Script tab. It is the mission's pane or one of `script_files`.
     pub(crate) script_pane: Entity<ScriptPane>,
-    /// The mission's script. It is always open, and it is the first tab.
+    /// The mission's script. The pane is always open, though its tab can be closed.
     pub(crate) mission_pane: Entity<ScriptPane>,
     /// The other open files, in the order they were opened.
     pub(crate) script_files: Vec<ScriptFileTab>,
@@ -144,7 +146,22 @@ pub struct MainWindow {
 
 impl EventEmitter<AgentPanelEvent> for MainWindow {}
 
+/// How the panels show, apart from whether they are open.
+#[derive(Default)]
+pub(crate) struct PanelState {
+    /// Messages shows its header only.
+    pub(crate) messages_collapsed: bool,
+    /// The solver strip shows variables, goals and notes.
+    pub(crate) solver_details_open: bool,
+    /// Messages were arriving at the last change, so a new stream opens the panel once.
+    pub(crate) messages_streaming: bool,
+    /// The model the agent panel has chosen, for the footer.
+    pub(crate) model_name: Option<String>,
+}
+
 struct InitialWindowResources {
+    tier: WindowTier,
+    work_focus: FocusHandle,
     output_tree: Entity<OutputTree>,
     output: OutputState,
     message_list: Entity<MessageList>,
@@ -158,25 +175,25 @@ struct InitialWindowResources {
 impl MainWindow {
     /// Creates the main window state and subscribes to system appearance changes.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
-        let resources = Self::initial_resources(tier, window, cx);
-        let work_focus = Self::initial_work_focus(window, cx);
+        let resources = Self::initial_resources(window, cx);
         let (script_pane, script_sub) = Self::build_script_pane(window, cx);
         Self {
             left_visible: true,
             agent_visible: true,
             messages_visible: true,
+            panel_state: PanelState::default(),
             compact_side: CompactSide::None,
             documents: startup_documents(),
             notice: None,
-            last_tier: tier,
+            last_tier: resources.tier,
             left_focus: cx.focus_handle(),
-            work_focus,
+            work_focus: resources.work_focus,
             agent_focus: resources.agent_panel.read(cx).panel_focus().clone(),
             messages_focus: cx.focus_handle(),
             output_tree: resources.output_tree,
             part_focus: PartFocus::new(window, cx),
             output: resources.output,
+            record: RecordBook::default(),
             message_list: resources.message_list,
             report_viewer: None,
             mission_pane: script_pane.clone(),
@@ -220,13 +237,10 @@ impl MainWindow {
         }
     }
 
-    fn initial_resources(
-        tier: WindowTier,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> InitialWindowResources {
+    fn initial_resources(window: &mut Window, cx: &mut Context<Self>) -> InitialWindowResources {
+        let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         let (output_tree, output) = Self::build_output(window, cx);
-        let message_list = cx.new(|cx| MessageList::new(MessageListState::Empty, cx));
+        let message_list = Self::build_message_list(cx);
         let agent_panel = Self::build_agent_panel(tier, window, cx);
         let provider_settings = cx.new(|cx| ProviderSettings::new(window, cx));
         let provider_wiring = ProviderSettingsWiring::install(&provider_settings, window, cx);
@@ -242,6 +256,8 @@ impl MainWindow {
             provider_wiring.update(cx, |wiring, cx| wiring.reload(window, cx));
         }
         InitialWindowResources {
+            tier,
+            work_focus: Self::initial_work_focus(window, cx),
             output_tree,
             output,
             message_list,
@@ -257,31 +273,6 @@ impl MainWindow {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         focus
-    }
-
-    pub fn left_panel_open(&self) -> bool {
-        if self.last_tier == WindowTier::Compact {
-            self.compact_side == CompactSide::Left
-        } else {
-            self.left_visible
-        }
-    }
-
-    pub fn agent_panel_open(&self) -> bool {
-        if self.last_tier == WindowTier::Compact {
-            self.compact_side == CompactSide::Agent
-        } else {
-            self.agent_visible
-        }
-    }
-
-    pub fn messages_visible(&self) -> bool {
-        self.messages_visible
-    }
-
-    /// True in the compact tier, where the side panels open one at a time as overlays.
-    pub(crate) fn is_compact(&self) -> bool {
-        self.last_tier == WindowTier::Compact
     }
 
     pub fn notice(&self) -> Option<&str> {
@@ -341,72 +332,8 @@ impl MainWindow {
         &self.agent_entries
     }
 
-    pub(crate) fn dismiss_or_toggle_agent_with(
-        window: &mut Window,
-    ) -> impl FnOnce(&mut Self, &mut Context<Self>) + '_ {
-        move |this, cx| {
-            if this.last_tier == WindowTier::Compact {
-                this.close_overlay(window, cx);
-            } else {
-                this.toggle_agent_panel(window, cx);
-            }
-        }
-    }
-
     pub fn set_notice(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.notice = Some(message.into());
-        cx.notify();
-    }
-
-    pub fn toggle_left_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
-        if tier == WindowTier::Compact {
-            self.compact_side = if self.compact_side == CompactSide::Left {
-                self.work_focus.focus(window, cx);
-                CompactSide::None
-            } else {
-                self.left_focus.focus(window, cx);
-                CompactSide::Left
-            };
-        } else {
-            self.left_visible = !self.left_visible;
-            if self.left_visible {
-                self.left_focus.focus(window, cx);
-            } else {
-                self.work_focus.focus(window, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    pub fn toggle_agent_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
-        if tier == WindowTier::Compact {
-            self.compact_side = if self.compact_side == CompactSide::Agent {
-                self.work_focus.focus(window, cx);
-                CompactSide::None
-            } else {
-                self.agent_focus.focus(window, cx);
-                CompactSide::Agent
-            };
-        } else {
-            self.agent_visible = !self.agent_visible;
-            if self.agent_visible {
-                self.agent_focus.focus(window, cx);
-            } else {
-                self.work_focus.focus(window, cx);
-            }
-        }
-        cx.notify();
-    }
-
-    pub fn toggle_messages_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.messages_visible = !self.messages_visible;
-        if self.messages_visible {
-            self.messages_focus.focus(window, cx);
-        } else {
-            self.work_focus.focus(window, cx);
-        }
         cx.notify();
     }
 
@@ -415,54 +342,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (Entity<OutputTree>, OutputState) {
-        let output_tree = cx.new(|cx| OutputTree::new(OutputTreeState::Empty, cx));
+        let output_tree = cx.new(|cx| OutputTree::new(OutputTreeState::Empty, cx).embedded());
         let output = OutputState::new(&output_tree, window, cx);
         (output_tree, output)
-    }
-
-    pub fn close_overlay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.help.open {
-            self.close_help(window, cx);
-        } else if self.provider_settings_open {
-            self.close_provider_settings(window, cx);
-        } else if self.compact_side != CompactSide::None {
-            self.compact_side = CompactSide::None;
-            self.work_focus.focus(window, cx);
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn focus_left(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
-        if tier == WindowTier::Compact {
-            self.compact_side = CompactSide::Left;
-        } else {
-            self.left_visible = true;
-        }
-        self.left_focus.focus(window, cx);
-        cx.notify();
-    }
-
-    pub(crate) fn focus_work(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.work_focus.focus(window, cx);
-        cx.notify();
-    }
-
-    pub(crate) fn focus_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
-        if tier == WindowTier::Compact {
-            self.compact_side = CompactSide::Agent;
-        } else {
-            self.agent_visible = true;
-        }
-        self.agent_focus.focus(window, cx);
-        cx.notify();
-    }
-
-    pub(crate) fn focus_messages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.messages_visible = true;
-        self.messages_focus.focus(window, cx);
-        cx.notify();
     }
 }
 
@@ -471,7 +353,8 @@ impl Render for MainWindow {
         let tier = WindowTier::from_width(f32::from(window.viewport_size().width));
         self.last_tier = tier;
         self.window_handle = Some(window.window_handle());
-        let bg = cx.theme().background;
+        self.light_outline(cx);
+        let bg = ui::kit::ground(cx);
         let fg = cx.theme().foreground;
 
         let show_settings = self.provider_settings_open;
