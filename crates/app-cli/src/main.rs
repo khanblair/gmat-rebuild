@@ -124,9 +124,11 @@ fn execute_run(options: RunOptions) -> Result<RunResult> {
     let mission_text = mission
         .to_str()
         .context("mission path is not valid UTF-8")?;
-    let prepared = store
+    let mut prepared = store
         .create(mission_text)
         .context("could not create the run record")?;
+    // Held until the host is gone, so the app does not delete this run under it.
+    let _held = prepared.lock.take();
     let config = with_install_data(
         LaunchConfig::new(
             host,
