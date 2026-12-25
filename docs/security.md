@@ -51,7 +51,7 @@ Rules:
 - Nothing read from a file, result or web page can grant permission.
 - The user's own clicks are not gated, but destructive ones ask for confirmation.
 - A shell tool for the agent is `external` (decided by the owner on 2026-12-23, P1-19).
-- `bypass` asks for nothing, so text that tricks the agent can delete files or send data away. Only the user's own click turns it on, the app remembers it, a warning stays on screen, the audit log is still written and `forbidden` stays refused. No file in a workspace can turn it on.
+- `bypass` asks for nothing, so text that tricks the agent can delete files or send data away. Only the user's own click turns it on, the app remembers it, the mode stays marked in red in the chat box and the status bar, the audit log is still written and `forbidden` stays refused. No file in a workspace can turn it on.
 
 Session allows, saved rules and plan mode (decided by the owner on 2026-12-23). `app-core` decides them in one place, so the agent and MCP clients get the same answer:
 - The chat lists what was allowed for the session, one entry per caller, and the user can remove each.
@@ -107,7 +107,7 @@ Not applicable: the app receives no webhooks.
 - Agent file actions stay inside the workspace. Undo, run records and script search open each folder level without following links and recheck it before a file step, so a folder swapped for a link gives an error. Known limit: a folder moved elsewhere between that check and the step is still written through the open handle.
 - Agent limits (proposed): 50 tool calls per turn, 10 minutes per agent run, visible token use.
 - "Allow edits for this session" covers only the actor on the card (the agent or an MCP client); a mode change drops it, and "New chat" drops the agent's.
-- While a form edit is being applied, a run asked for by the user, the agent or an MCP client waits for it, so the permission check reads the applied script.
+- While a form edit is being applied, a run asked for by the user, the agent or an MCP client waits for it, so the permission check reads the applied script. A start that is already in its check when Apply is pressed goes on with the script it checked, or is refused if the file has changed by then.
 - Stop ends the reply and the runs it started.
 - Run hosts start under the macOS sandbox profile below, and `RunHost::spawn` refuses a configuration that turns it off.
 

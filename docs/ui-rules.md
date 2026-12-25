@@ -57,7 +57,7 @@ Loading: show a progress state within 100 ms of any wait, with a way to cancel r
 
 **Agent tool row:** action in words ("Edit Hohmann.script"), target, state, expand for arguments and diff.
 
-**Approval card:** what will happen, exact files or commands, diff, risk class in words, "Allow", "Refuse", and "Allow edits for this session" only for `edit`. No default key allows an `external` action.
+**Approval card:** what will happen, exact files or commands, diff, risk class in words, "Allow", "Deny", and "Allow edits for this session" only for `edit`. No default key allows an `external` action.
 
 **Resource field:** label, value, unit, engine error, script name on hover.
 

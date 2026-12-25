@@ -85,7 +85,7 @@ Use these as they are, themed by tokens. Their props are in the [GPUI Kit docs](
 | `ToolCallRow` | One action the agent took | action, target, result | running, done, failed, refused | P1 | building |
 | `ApprovalCard` | Ask for permission | action, files, diff, risk | pending, allowed, refused | P1 | building |
 | `approval_view`, `diff_fold`, `diff_row` | The card's drawing, and a diff folded to the changed lines with "Show whole file" | diff | folded, whole file, long | UI | building |
-| `agent_panel_header`, `agent_panel_empty`, `agent_panel_notes` | Header with the Bypass banner, empty and connect states, error and stopped notes | panel state | working, waiting, no key, error, stopped | UI | building |
+| `agent_panel_header`, `agent_panel_empty`, `agent_panel_notes` | Header, empty and connect states, error and stopped notes | panel state | working, waiting, no key, error, stopped | UI | building |
 | `QuestionCard` | A question from the agent with choices and a typed answer | question, options | open, answered, expired | P1 | building |
 | `RunOutcomeBadge` | Outcome with icon and word | outcome, detail | one per outcome | P1 | building |
 | `ModeMenu` | Choose permission mode, and open the saved rules in Settings | mode | read-only, ask, auto, plan, bypass | P1 | building |

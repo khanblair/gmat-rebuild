@@ -100,7 +100,7 @@ This is a desktop app, so window tiers replace phone breakpoints.
 
 | Tier | Window width | Layout |
 | --- | --- | --- |
-| compact | under 1100 | One side panel at a time; agent opens over the editor |
+| compact | under 1100 | Outline stays; agent opens over the editor |
 | regular | 1100 to 1599 | Left trees, center work, agent panel |
 | wide | 1600 and up | Regular plus script and plot side by side |
 
