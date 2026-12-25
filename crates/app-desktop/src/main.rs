@@ -178,6 +178,7 @@ mod script_tabs;
 #[cfg(test)]
 mod script_tabs_tests;
 mod script_wiring;
+mod settings_apply;
 #[cfg(test)]
 mod settings_dialog_tests;
 mod shell;
@@ -202,6 +203,7 @@ mod summary_tests;
 mod summary_window_tests;
 mod summary_wiring;
 mod ui_settings;
+mod update_check;
 mod view_actions;
 mod view_arrange;
 mod view_facts;
@@ -261,7 +263,11 @@ fn main() {
 
             let run_config = RunAppConfig::from_env();
             gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| MainWindow::new_with_config(run_config, window, cx))
+                cx.new(|cx| {
+                    let mut main = MainWindow::new_with_config(run_config, window, cx);
+                    main.check_updates_at_start(cx);
+                    main
+                })
             })
             .detach_and_log_err(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();

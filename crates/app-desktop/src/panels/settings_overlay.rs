@@ -1,71 +1,102 @@
-//! The Settings screen: one full-window frame with a title row, a close button and the toolkit's
-//! settings view. The view has a sidebar with a search field, and the page in use on the right.
-//! The pages themselves are in `settings_pages.rs`.
+//! The Settings screen: a dialog over a scrim, with the list of sections on the left and the
+//! section in use on the right. The sections are drawn by `settings_pages.rs` and the modules it
+//! calls.
+
+use std::path::Path;
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Role, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
-    assets::IconName as LucideIcon,
+    AnyElement, Context, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Role, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Sizable as _,
-        button::{Button, ButtonVariants as _},
+        ActiveTheme as _, Sizable as _, Size,
+        button::{Button, ButtonCustomVariant, ButtonVariant, ButtonVariants as _},
         h_flex,
-        setting::{Settings, SettingsState},
+        scroll::ScrollableElement as _,
+        v_flex,
     },
-    div, px,
+    div,
+    prelude::FluentBuilder as _,
+    px,
 };
-use ui::tokens::{SPACE_3, SPACE_4, TYPE_TITLE_SIZE};
+use ui::icons::Glyph;
+use ui::kit::icon_button;
+use ui::tokens::{RADIUS_CONTROL, RADIUS_DIALOG, TYPE_BODY_SIZE, TYPE_TITLE_SIZE};
 
-use super::settings_pages::settings_pages;
+use super::settings_data::DataView;
+use super::settings_pages::section_body;
+use crate::settings_apply::SaveOrder;
 use crate::shell::MainWindow;
+use crate::ui_settings::{self, UiSettings};
+use crate::update_check::UpdateStatus;
 
-/// Width of the sidebar with the page list and the search field.
-const SIDEBAR_WIDTH: f32 = 200.0;
+const DIALOG_WIDTH: f32 = 900.0;
+const DIALOG_HEIGHT: f32 = 620.0;
+/// The least space left around the dialog in a small window.
+const DIALOG_MARGIN: f32 = 24.0;
+const NAV_WIDTH: f32 = 210.0;
+const HEADER_HEIGHT: f32 = 52.0;
 
-/// The pages of the Settings screen, in the order the sidebar lists them.
+/// The sections of the Settings screen, in the order the list shows them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SettingsSection {
     #[default]
     Appearance,
+    Editor,
+    Agent,
     Providers,
     Permissions,
     GmatEngine,
     Shortcuts,
     Data,
+    Updates,
     About,
 }
 
 impl SettingsSection {
-    /// Every page, in sidebar order.
-    pub const ALL: [SettingsSection; 7] = [
+    /// Every section, in list order.
+    pub const ALL: [SettingsSection; 10] = [
         SettingsSection::Appearance,
+        SettingsSection::Editor,
+        SettingsSection::Agent,
         SettingsSection::Providers,
         SettingsSection::Permissions,
         SettingsSection::GmatEngine,
         SettingsSection::Shortcuts,
         SettingsSection::Data,
+        SettingsSection::Updates,
         SettingsSection::About,
     ];
 
-    /// The text of the page's entry in the sidebar.
+    /// The text of the section's entry in the list, and its title.
     pub fn label(self) -> &'static str {
         match self {
             SettingsSection::Appearance => "Appearance",
+            SettingsSection::Editor => "Editor",
+            SettingsSection::Agent => "Agent",
             SettingsSection::Providers => "Providers",
             SettingsSection::Permissions => "Permissions",
             SettingsSection::GmatEngine => "GMAT engine",
             SettingsSection::Shortcuts => "Shortcuts",
             SettingsSection::Data => "Data",
+            SettingsSection::Updates => "Updates",
             SettingsSection::About => "About",
         }
     }
 
-    /// The index of the page in the Settings view, which lists the pages in `ALL` order.
-    pub fn page_ix(self) -> usize {
-        Self::ALL
-            .iter()
-            .position(|section| *section == self)
-            .unwrap_or(0)
+    /// The element id of the section's entry in the list.
+    pub(crate) fn nav_id(self) -> &'static str {
+        match self {
+            SettingsSection::Appearance => "settings-nav-appearance",
+            SettingsSection::Editor => "settings-nav-editor",
+            SettingsSection::Agent => "settings-nav-agent",
+            SettingsSection::Providers => "settings-nav-providers",
+            SettingsSection::Permissions => "settings-nav-permissions",
+            SettingsSection::GmatEngine => "settings-nav-engine",
+            SettingsSection::Shortcuts => "settings-nav-shortcuts",
+            SettingsSection::Data => "settings-nav-data",
+            SettingsSection::Updates => "settings-nav-updates",
+            SettingsSection::About => "settings-nav-about",
+        }
     }
 }
 
@@ -78,63 +109,69 @@ pub(crate) struct EngineView {
     pub(crate) engine: Option<String>,
     /// The GMAT install row: the install's folder, or why there is none.
     pub(crate) install: String,
+    /// True when `install` is the folder of a usable install.
+    pub(crate) install_found: bool,
     /// `None` while the check runs. Otherwise `Ok` when both paths can be used, or the reason.
     pub(crate) status: Option<Result<(), String>>,
+    /// The plugins the engine's startup file lists, read with the check.
+    pub(crate) plugins: Vec<String>,
 }
 
-/// The state of the Settings screen: the page in use, the toolkit state that shows it, and the
-/// GMAT engine check.
+/// The state of the Settings screen: the section in use, the saved settings and what the
+/// sections read in the background.
 #[derive(Default)]
 pub struct SettingsScreen {
+    pub(crate) section: SettingsSection,
     pub(crate) engine: EngineView,
-    state: Option<Entity<SettingsState>>,
+    /// The saved settings, as they are applied. Theme and field script names are held by the
+    /// resource book; `current_settings` puts the two together.
+    pub(crate) prefs: UiSettings,
+    pub(crate) saves: SaveOrder,
+    pub(crate) update: UpdateStatus,
+    pub(crate) data: DataView,
 }
 
 impl SettingsScreen {
-    /// The page on display. It follows the sidebar, so a click there is read back here.
-    pub(crate) fn shown(&self, cx: &App) -> SettingsSection {
-        self.state
-            .as_ref()
-            .and_then(|state| {
-                let page_ix = state.read(cx).selected_index().page_ix;
-                SettingsSection::ALL.get(page_ix).copied()
-            })
-            .unwrap_or_default()
+    /// The screen with the saved settings. A missing or unreadable file gives the defaults.
+    pub(crate) fn load() -> Self {
+        Self::load_from(ui_settings::default_path().as_deref())
     }
 
-    /// The toolkit state that holds the page in use. It is created the first time it is needed.
-    pub(crate) fn state(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<MainWindow>,
-    ) -> Entity<SettingsState> {
-        self.state
-            .get_or_insert_with(|| cx.new(|cx| SettingsState::new(window, cx)))
-            .clone()
+    /// Reads the saved choices. A host can start while the window is still being built, so the
+    /// saved plugin choice is set here and not in a later step.
+    pub(crate) fn load_from(path: Option<&Path>) -> Self {
+        let prefs: UiSettings = path
+            .and_then(|path| ui_settings::load(path).ok())
+            .unwrap_or_default();
+        // Only a saved choice changes what hosts start with.
+        if !prefs.plugins_off.is_empty() {
+            app_core::set_plugins_off(&prefs.plugins_off);
+        }
+        Self {
+            prefs,
+            ..Self::default()
+        }
     }
 
-    /// The toolkit state, if the screen has been opened at least once.
-    fn existing_state(&self) -> Option<Entity<SettingsState>> {
-        self.state.clone()
+    /// The section on display.
+    pub(crate) fn shown(&self) -> SettingsSection {
+        self.section
     }
 }
 
-/// Renders the Settings screen over the whole window. It has no dim margin around it.
+/// Renders the Settings dialog over a scrim. The scrim blocks the window below. A click on it
+/// does not close the dialog, so a typed key is not lost by a stray click.
 pub(crate) fn render_settings_overlay(
     view: &MainWindow,
     window: &mut Window,
     cx: &mut Context<MainWindow>,
 ) -> AnyElement {
-    let Some(state) = view.settings.existing_state() else {
-        return div().into_any_element();
-    };
-    let background = cx.theme().background;
-    let header = render_dialog_header(view, cx);
-    let pages = settings_pages(view, window, cx);
-    let settings = Settings::new("settings-screen")
-        .sidebar_width(px(SIDEBAR_WIDTH))
-        .state(&state)
-        .pages(pages);
+    let viewport = window.viewport_size();
+    let width = DIALOG_WIDTH.min(f32::from(viewport.width) - 2.0 * DIALOG_MARGIN);
+    let height = DIALOG_HEIGHT.min(f32::from(viewport.height) - 2.0 * DIALOG_MARGIN);
+    let nav = render_nav(view, cx);
+    let content = render_content(view, window, cx);
+    let theme = cx.theme();
 
     div()
         .id("provider-settings-overlay")
@@ -142,60 +179,167 @@ pub(crate) fn render_settings_overlay(
         .absolute()
         .inset_0()
         .occlude()
-        .bg(background)
+        .bg(theme.overlay)
+        .flex()
+        .items_center()
+        .justify_center()
         .child(
-            div()
+            h_flex()
                 .id("provider-settings-dialog-frame")
                 .test_support()
                 .role(Role::Dialog)
                 .aria_label("Settings")
-                .size_full()
-                .min_h_0()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .occlude()
-                .child(header)
-                .child(div().flex_1().min_h_0().min_w_0().child(settings)),
+                .w(px(width))
+                .h(px(height))
+                .items_stretch()
+                .overflow_hidden()
+                .bg(theme.background)
+                .border_1()
+                .border_color(theme.border)
+                .rounded(px(RADIUS_DIALOG))
+                .shadow_lg()
+                .child(nav)
+                .child(content),
         )
         .into_any_element()
 }
 
-/// The title and its close button. Escape also closes the screen.
-fn render_dialog_header(
+/// The list of sections, under the dialog's name.
+fn render_nav(view: &MainWindow, cx: &mut Context<MainWindow>) -> impl IntoElement + use<> {
+    let shown = view.settings.shown();
+    let entries: Vec<AnyElement> = SettingsSection::ALL
+        .into_iter()
+        .map(|section| nav_entry(section, section == shown, cx))
+        .collect();
+    let theme = cx.theme();
+    v_flex()
+        .id("settings-nav")
+        .w(px(NAV_WIDTH))
+        .flex_shrink_0()
+        .h_full()
+        .min_h_0()
+        .bg(theme.secondary)
+        // The dialog does not clip its children to its corners, so the list rounds its own.
+        .rounded_tl(px(RADIUS_DIALOG - 1.0))
+        .rounded_bl(px(RADIUS_DIALOG - 1.0))
+        .border_r_1()
+        .border_color(theme.border)
+        .child(
+            v_flex()
+                .id("settings-nav-list")
+                .size_full()
+                .overflow_y_scroll()
+                .px(px(8.0))
+                .py(px(14.0))
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .px(px(10.0))
+                        .pt(px(2.0))
+                        .pb(px(10.0))
+                        .text_size(px(TYPE_TITLE_SIZE))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Settings"),
+                )
+                .children(entries),
+        )
+}
+
+fn nav_entry(section: SettingsSection, on: bool, cx: &mut Context<MainWindow>) -> AnyElement {
+    let label = section.label();
+    // The shown entry gets a clear button, so hovering it does not paint over its tint.
+    let variant = if on {
+        ButtonVariant::Custom(ButtonCustomVariant::new(cx))
+    } else {
+        ButtonVariant::Ghost
+    };
+    let entry = Button::new(section.nav_id())
+        .with_variant(variant)
+        .with_size(Size::Large)
+        .w_full()
+        .h(px(30.0))
+        .px(px(10.0))
+        .justify_start()
+        .rounded(px(RADIUS_CONTROL))
+        .accessibility_label(label)
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.select_settings_section(section, window, cx);
+        }))
+        .child(div().w_full().text_size(px(TYPE_BODY_SIZE)).child(label));
+    // The tint is on the holder: a custom button color would be painted at 20% only.
+    let tint = cx.theme().list_active;
+    div()
+        .w_full()
+        .flex_shrink_0()
+        .rounded(px(RADIUS_CONTROL))
+        .when(on, |holder| holder.bg(tint))
+        .child(entry)
+        .into_any_element()
+}
+
+/// The section's title and the close button over the section itself. Escape also closes.
+fn render_content(
     view: &MainWindow,
+    window: &mut Window,
     cx: &mut Context<MainWindow>,
 ) -> impl IntoElement + use<> {
+    let section = view.settings.shown();
     let close_focus = view.provider_settings().read(cx).close_focus().clone();
-    let theme = cx.theme();
-    let title = div()
-        .text_size(px(TYPE_TITLE_SIZE))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme.foreground)
-        .child("Settings");
-    let (muted, border) = (theme.muted, theme.border);
-    let close = Button::new("provider-settings-close")
-        .small()
-        .ghost()
-        .icon(LucideIcon::Close)
-        .tooltip("Close settings (Esc)")
-        .accessibility_label("Close settings")
-        .track_focus(&close_focus)
-        .tab_stop(true)
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.close_provider_settings(window, cx);
-        }));
-    h_flex()
+    let close = icon_button(
+        "provider-settings-close",
+        Glyph::Close,
+        14.0,
+        "Close settings",
+    )
+    .ghost()
+    .track_focus(&close_focus)
+    .tab_stop(true)
+    .on_click(cx.listener(|this, _, window, cx| this.close_provider_settings(window, cx)));
+    let body = section_body(view, section, window, cx);
+    let header = h_flex()
         .w_full()
+        .h(px(HEADER_HEIGHT))
         .flex_shrink_0()
         .items_center()
         .justify_between()
-        .gap(px(SPACE_3))
-        .px(px(SPACE_4))
-        .py(px(SPACE_3))
-        .bg(muted)
+        .pl(px(24.0))
+        .pr(px(12.0))
         .border_b_1()
-        .border_color(border)
-        .child(title)
-        .child(close)
+        .border_color(cx.theme().border)
+        .child(
+            div()
+                .text_size(px(TYPE_TITLE_SIZE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(section.label()),
+        )
+        .child(close);
+    let scroller = if section == SettingsSection::Providers {
+        // The providers view scrolls by itself, so it gets the body's full height.
+        div()
+            .size_full()
+            .px(px(24.0))
+            .py(px(20.0))
+            .child(body)
+            .into_any_element()
+    } else {
+        v_flex()
+            .size_full()
+            .overflow_y_scrollbar()
+            .child(
+                div()
+                    .w_full()
+                    .px(px(24.0))
+                    .pt(px(20.0))
+                    .pb(px(28.0))
+                    .child(body),
+            )
+            .into_any_element()
+    };
+    v_flex()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .min_h_0()
+        .child(header)
+        .child(div().flex_1().min_h_0().min_w_0().child(scroller))
 }

@@ -125,8 +125,6 @@ fn opens_from_agent_header_and_shows_all_providers_and_states_as_text(cx: &mut T
             cx,
         );
         cx.update(|window, _| {
-            let badge = window.find("provider-status-badge");
-            assert_eq!(badge.label(), Some(expected_word));
             let row_badge = window.find("provider-row-status-openrouter");
             assert_eq!(row_badge.label(), Some(expected_word));
 

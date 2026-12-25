@@ -90,6 +90,7 @@ pub fn rule_rows(session: &ActionSession) -> Result<Vec<PermissionRuleRow>, Acti
             action: action.name.to_string(),
             rule: rules.rule_for(action.name).map(PermissionRule::label),
             can_loosen: action.risk == RiskClass::Edit,
+            risk: crate::agent_chat::panel_risk(action.risk).label(),
         })
         .collect())
 }

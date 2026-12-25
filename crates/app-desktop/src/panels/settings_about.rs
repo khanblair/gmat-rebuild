@@ -1,103 +1,95 @@
-//! The About page of the Settings screen: the app icon and name, the version rows, and two
-//! buttons that open the project website and its source code in the default browser.
+//! The About section of Settings: the name and version, what the app is, and buttons that open
+//! the website, the source code and the licences.
 
-use std::sync::Arc;
+use std::path::PathBuf;
 
 use gpui_kit::{
-    Image, ImageFormat, IntoElement, ParentElement, Styled,
-    component::{
-        ActiveTheme as _, Sizable as _, Theme,
-        button::Button,
-        h_flex,
-        setting::{SettingGroup, SettingItem, SettingPage},
-    },
-    div, img, px,
+    AnyElement, App, Context, FontWeight, IntoElement as _, ParentElement as _, Styled as _,
+    component::{ActiveTheme as _, button::Button, h_flex, v_flex},
+    div, px,
 };
-use ui::tokens::{SPACE_3, TYPE_HEAD_LINE, TYPE_HEAD_SIZE};
+use ui::tokens::{TYPE_BODY_SIZE, TYPE_HEAD_LINE, TYPE_HEAD_SIZE};
 
-use crate::panels::settings_overlay::SettingsSection;
-use crate::panels::settings_pages::info_row;
+use crate::gmat_install::SUPPORTED_VERSION;
+use crate::shell::MainWindow;
 
-/// The app icon, embedded in the binary.
-const ICON_SVG: &[u8] = include_bytes!("../../../../assets/brand/periapsis.svg");
-/// The edge of the icon on the About page, in points.
-const ICON_SIZE: f32 = 64.0;
 /// The project website, opened by the Website button.
 pub(crate) const WEBSITE_URL: &str = "https://khanblair.github.io/gmat-rebuild/";
 /// The source repository, opened by the Source code button.
 pub(crate) const SOURCE_URL: &str = "https://github.com/khanblair/gmat-rebuild";
+/// The licence notices as the repository holds them, for a build outside an app bundle.
+const NOTICES_URL: &str = "https://github.com/khanblair/gmat-rebuild/blob/main/NOTICE";
+/// The notices file, from the app binary's folder inside the app bundle.
+const BUNDLED_NOTICES: &str = "../Resources/THIRD-PARTY-NOTICES.txt";
 
-/// The app version, the GMAT reference and the licence, with the icon and the link buttons.
-pub(crate) fn about_page() -> SettingPage {
-    let version = env!("CARGO_PKG_VERSION").to_owned();
-    let icon = Arc::new(Image::from_bytes(ImageFormat::Svg, ICON_SVG.to_vec()));
-    SettingPage::new(SettingsSection::About.label())
-        .resettable(false)
-        .group(
-            SettingGroup::new()
-                .title("Periapsis")
-                .item(SettingItem::render(move |_, _, cx| {
-                    identity_row(icon.clone(), cx.theme())
-                })),
-        )
-        .group(
-            SettingGroup::new()
-                .title("Version")
-                .item(SettingItem::render(move |_, _, cx| {
-                    info_row("App version", version.clone(), cx.theme())
-                }))
-                .item(SettingItem::render(move |_, _, cx| {
-                    info_row("GMAT reference", "R2026a".to_owned(), cx.theme())
-                }))
-                .item(SettingItem::render(move |_, _, cx| {
-                    info_row("Licence", "Apache 2.0".to_owned(), cx.theme())
-                })),
-        )
-        .group(
-            SettingGroup::new()
-                .title("Links")
-                .item(SettingItem::render(move |_, _, _| link_buttons())),
-        )
-}
-
-/// The icon on the left and the app name beside it.
-fn identity_row(icon: Arc<Image>, theme: &Theme) -> gpui_kit::AnyElement {
-    h_flex()
+pub(crate) fn about_page(_: &MainWindow, cx: &mut Context<MainWindow>) -> AnyElement {
+    let theme = cx.theme();
+    v_flex()
         .w_full()
-        .min_w_0()
-        .gap(px(SPACE_3))
-        .px(px(SPACE_3))
-        .child(img(icon).w(px(ICON_SIZE)).h(px(ICON_SIZE)).flex_shrink_0())
+        .max_w(px(520.0))
+        .gap(px(8.0))
+        .text_size(px(TYPE_BODY_SIZE))
         .child(
             div()
-                .min_w_0()
                 .text_size(px(TYPE_HEAD_SIZE))
                 .line_height(px(TYPE_HEAD_LINE))
-                .text_color(theme.foreground)
-                .child("Periapsis"),
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(format!("Periapsis {}", env!("CARGO_PKG_VERSION"))),
         )
+        .child(div().whitespace_normal().child(format!(
+            "A Mac workbench for space mission design. It runs the engine of NASA's General \
+             Mission Analysis Tool (GMAT) {SUPPORTED_VERSION} behind a native interface, with an \
+             agent that can write, run and check missions."
+        )))
+        .child(
+            div()
+                .whitespace_normal()
+                .text_color(theme.muted_foreground)
+                .child(
+                    "Periapsis is not a NASA product. GMAT is open source software from NASA \
+                     Goddard Space Flight Center. Periapsis is licensed under Apache 2.0.",
+                ),
+        )
+        .child(link_buttons())
         .into_any_element()
 }
 
-/// The Website and Source code buttons. Each opens its address in the default browser.
-fn link_buttons() -> gpui_kit::AnyElement {
+fn bundled_notices() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let notices = exe.parent()?.join(BUNDLED_NOTICES);
+    notices.is_file().then_some(notices)
+}
+
+/// Opens the bundled notices file, or the repository's notice when there is none.
+fn open_notices(cx: &mut App) {
+    match bundled_notices() {
+        Some(path) => cx.open_with_system(&path),
+        None => cx.open_url(NOTICES_URL),
+    }
+}
+
+fn link_buttons() -> gpui_kit::Div {
     h_flex()
         .w_full()
-        .gap(px(SPACE_3))
-        .px(px(SPACE_3))
+        .flex_wrap()
+        .gap(px(8.0))
+        .pt(px(6.0))
         .child(
             Button::new("settings-about-website")
-                .small()
                 .outline()
                 .label("Website")
                 .on_click(|_, _, cx| cx.open_url(WEBSITE_URL)),
         )
         .child(
             Button::new("settings-about-source")
-                .small()
                 .outline()
                 .label("Source code")
                 .on_click(|_, _, cx| cx.open_url(SOURCE_URL)),
         )
-        .into_any_element()
+        .child(
+            Button::new("settings-about-licences")
+                .outline()
+                .label("Licences and notices")
+                .on_click(|_, _, cx| open_notices(cx)),
+        )
 }

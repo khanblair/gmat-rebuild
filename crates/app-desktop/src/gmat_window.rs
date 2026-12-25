@@ -31,13 +31,12 @@ impl MainWindow {
         .detach();
     }
 
-    /// A run, a start or a stop in progress, or an open settings change, blocks a new choice.
-    fn gmat_choice_blocked(&self) -> bool {
-        self.run_actions_blocked()
-            || self
-                .runner
-                .as_ref()
-                .is_some_and(|runner| runner.has_busy_run() || runner.op_task.is_some())
+    /// A run, a start or a stop in progress, an open session change, or a closing window
+    /// blocks a new choice. The Settings screen, where the choice is made, does not.
+    pub(crate) fn gmat_choice_blocked(&self) -> bool {
+        self.runner.as_ref().is_some_and(|runner| {
+            runner.is_closing() || runner.has_busy_run() || runner.op_task.is_some()
+        })
     }
 
     fn handle_gmat_folder_reply(
@@ -83,7 +82,7 @@ impl MainWindow {
 
     /// Builds the session again for the open mission, with the install in use. It runs on the
     /// background executor, and its result is dropped when the mission changed meanwhile.
-    fn rebuild_session(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn rebuild_session(&mut self, cx: &mut Context<Self>) {
         let Some(runner) = self.runner.as_mut() else {
             return;
         };
