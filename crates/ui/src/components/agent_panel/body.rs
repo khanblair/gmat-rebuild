@@ -1,12 +1,12 @@
 //! The parts of `AgentPanel` between its header and its chat box: the empty state or the
-//! conversation, and the Bypass banner. Also the tool call groups and the text field's hint.
+//! conversation. Also the tool call groups and the text field's hint.
 
 use std::{ops::Range, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, Context, Entity, InteractiveElement, IntoElement, ParentElement, Role,
     StatefulInteractiveElement as _, StyleRefinement, Styled, TestSupportExt as _, Window,
-    component::{ActiveTheme as _, Theme, message_scroller::MessageScroller},
+    component::{ActiveTheme as _, message_scroller::MessageScroller},
     div,
 };
 
@@ -18,7 +18,6 @@ use crate::{
         agent_panel_empty::{
             MissionContext, PickCallback, render_connect_state, render_suggestions,
         },
-        agent_panel_header::render_bypass_banner,
         agent_panel_notes::ErrorActions,
         agent_panel_rows::{
             AgentConversationRow, CloseCallback, GroupHeader, RowContext, ToolGroup,
@@ -113,28 +112,6 @@ impl AgentPanel {
         self.placeholder_shown.clone_from(&wanted);
         self.input_state
             .update(cx, |state, cx| state.set_placeholder(wanted, window, cx));
-    }
-
-    /// The Bypass banner, while that mode is on.
-    pub(super) fn render_banner(
-        &self,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if self.mode(cx) != PermissionMode::Bypass {
-            return None;
-        }
-        let panel = cx.entity().downgrade();
-        let use_ask: CloseCallback = Rc::new(move |_, cx| {
-            let _ = panel.update(cx, |this, cx| {
-                this.mode_menu
-                    .update(cx, |menu, cx| menu.set_mode(PermissionMode::Ask, cx));
-                cx.emit(AgentPanelEvent::ModeChanged {
-                    mode: PermissionMode::Ask,
-                });
-            });
-        });
-        Some(render_bypass_banner(use_ask, theme).into_any_element())
     }
 
     fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {

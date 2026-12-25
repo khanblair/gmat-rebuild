@@ -1,10 +1,10 @@
-//! The header of `AgentPanel` and the Bypass banner above its chat box.
+//! The header of `AgentPanel`.
 
 use gpui_kit::{
     App, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
     StatefulInteractiveElement as _, Styled, TestSupportExt as _,
     component::{
-        ActiveTheme as _, Disableable as _, Sizable as _, Theme,
+        ActiveTheme as _, Disableable as _, Sizable as _,
         button::{Button, ButtonVariants as _},
         h_flex,
     },
@@ -12,15 +12,10 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::{
-        agent_conversation_model::{AgentTurnState, BYPASS_WARNING},
-        agent_panel_rows::CloseCallback,
-    },
+    components::{agent_conversation_model::AgentTurnState, agent_panel_rows::CloseCallback},
     icons::Glyph,
-    kit::{btn, text_button},
-    tokens::{
-        AGENT_HEADER_HEIGHT, RADIUS_CARD, SPACE_2, SPACE_3, SPACE_4, SPACE_5, TYPE_DENSE_SIZE,
-    },
+    kit::text_button,
+    tokens::{AGENT_HEADER_HEIGHT, SPACE_3, SPACE_5, TYPE_DENSE_SIZE},
 };
 
 /// Header close button tooltip when the panel is shown as a compact overlay.
@@ -112,41 +107,4 @@ fn render_close_button(overlay: bool, handler: CloseCallback) -> impl IntoElemen
         .tooltip(agent_close_tooltip(overlay))
         .accessibility_label("Close agent panel")
         .on_click(move |_, window, cx| handler(window, cx))
-}
-
-/// The banner shown above the chat box in Bypass mode, with a way back to Ask.
-pub(crate) fn render_bypass_banner(
-    on_use_ask: CloseCallback,
-    theme: &Theme,
-) -> impl IntoElement + use<> {
-    let use_ask = btn("agent-use-ask", "Use Ask")
-        .outline()
-        .tab_stop(true)
-        .on_click(move |_, window, cx| on_use_ask(window, cx));
-    div().w_full().flex_shrink_0().px(px(SPACE_4)).child(
-        h_flex()
-            .id("agent-bypass-banner")
-            .test_support()
-            .role(Role::Alert)
-            .aria_label(BYPASS_WARNING)
-            .w_full()
-            .min_w_0()
-            .items_center()
-            .gap(px(SPACE_3))
-            .px(px(SPACE_4 - SPACE_2))
-            .py(px(SPACE_3))
-            .rounded(px(RADIUS_CARD))
-            .bg(theme.danger.opacity(0.14))
-            .text_color(theme.danger)
-            .child(Glyph::Warn.icon(14.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .whitespace_normal()
-                    .text_size(px(TYPE_DENSE_SIZE))
-                    .child(BYPASS_WARNING),
-            )
-            .child(use_ask),
-    )
 }

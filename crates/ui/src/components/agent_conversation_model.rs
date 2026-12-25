@@ -6,10 +6,6 @@ use crate::components::agent_model::{ApprovalRequest, ToolCallItem};
 use crate::components::plan_model::PlanRequest;
 use crate::components::question_model::QuestionRequest;
 
-/// Shown above the chat box while `bypass` is on.
-pub const BYPASS_WARNING: &str = "Bypass is on. Nothing asks first, so text in a script could \
-                                  make the agent delete files. Every action is still logged.";
-
 /// Permission mode matching `docs/security.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PermissionMode {

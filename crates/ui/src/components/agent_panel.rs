@@ -310,7 +310,6 @@ impl Render for AgentPanel {
         let body = self.render_body(cx);
         let allowances = self.render_allowances(&theme, cx);
         let rules_problem = self.rules_problem.clone().map(|m| danger_line(m, &theme));
-        let banner = self.render_banner(&theme, cx);
         let composer = self.render_composer(&theme, cx);
 
         v_flex()
@@ -332,7 +331,6 @@ impl Render for AgentPanel {
             )
             .children(allowances)
             .children(rules_problem)
-            .children(banner)
             .child(composer)
     }
 }
