@@ -46,6 +46,7 @@ pub mod permissions;
 mod python_hint;
 mod python_setup;
 pub mod run_check;
+mod run_delete;
 mod run_follow;
 pub mod run_log;
 pub mod run_plots;
@@ -65,6 +66,9 @@ mod script_sequence_edit;
 pub mod undo;
 mod workspace_guard;
 
+/// The engine plugins that every later host launch leaves out.
+pub use engine_client::{plugins_off, set_plugins_off};
 pub use help_library::{HelpBlock, HelpError, HelpHit, HelpLibrary, HelpPage, MAX_PAGE_BYTES};
 pub use help_topics::help_page_for;
 pub use python_hint::{PYTHON_HINT, is_python_message, with_python_hint};
+pub use run_delete::RunDeleteError;

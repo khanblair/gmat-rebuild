@@ -235,6 +235,17 @@ impl Folder<'_> {
         }
     }
 
+    /// Removes an empty folder directly inside this folder. A missing name is not an error.
+    /// A link is refused, so nothing outside the folder is removed.
+    pub(crate) fn remove_dir(&self, name: &OsStr) -> Result<(), HandleError> {
+        self.ready()?;
+        match sys(unlinkat(self.fd(), name, AtFlags::REMOVEDIR)) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(classify(err)),
+        }
+    }
+
     /// Lists the entries of this folder, without following links.
     pub(crate) fn list(&self) -> Result<Vec<(OsString, FileType)>, HandleError> {
         self.ready()?;

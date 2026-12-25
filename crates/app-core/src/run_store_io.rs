@@ -117,7 +117,7 @@ pub(crate) fn create_run_folder(
 }
 
 /// Maps a folder-handle error to a run store error for `path`.
-fn handle_error(path: &Path, err: HandleError) -> RunStoreError {
+pub(crate) fn handle_error(path: &Path, err: HandleError) -> RunStoreError {
     let path = path.to_path_buf();
     match err {
         HandleError::SymbolicLink => RunStoreError::SymbolicLink { path },

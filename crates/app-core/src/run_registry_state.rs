@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::JoinHandle;
 
+use super::RunRegistry;
 use super::registry_host::RunControl;
 use super::registry_summary::KeptSlot;
 use crate::run_store::RunStore;
@@ -158,6 +159,25 @@ impl<L> Drop for RegistryOwner<L> {
         for (_, thread) in threads {
             let _ = thread.join();
         }
+    }
+}
+
+impl<L> RunRegistry<L> {
+    /// Runs `work` only while no run is live or reserved, and holds the slots so that none can
+    /// start before it ends. The kept host of the last run is closed first, and the messages
+    /// held for ended runs are dropped. `None` when a run is live or reserved.
+    pub(crate) fn while_idle<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
+        let inner = &self.owner.inner;
+        let slots = lock(&inner.slots);
+        if *slots > 0 {
+            return None;
+        }
+        inner.close_kept_host();
+        lock(&inner.kept).clear();
+        lock(&inner.follow_errors).clear();
+        let result = work();
+        drop(slots);
+        Some(result)
     }
 }
 
