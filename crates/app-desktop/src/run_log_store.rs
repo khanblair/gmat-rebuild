@@ -132,27 +132,50 @@ fn drop_logged(messages: &mut Vec<EngineMessage>, logged: &HashSet<&str>) {
     });
 }
 
-/// An error row made from the run record has no receipt time. The log holds the same line, so
-/// the row takes its time, and the log's copy of a whole error row is not shown a second time.
-pub(crate) fn merge_logged_errors(shown: &mut [EngineMessage], logged: &mut Vec<EngineMessage>) {
-    for row in shown
-        .iter_mut()
-        .filter(|row| row.level == MessageLevel::Error)
-    {
-        // The log's copy may name the file in front of the same words.
-        let first = row.text.lines().next().map(str::trim).unwrap_or_default();
-        let same = logged
-            .iter()
-            .find(|line| !first.is_empty() && line.text.contains(first));
-        if let Some(line) = same {
+/// The rows of a run's record and its log lines as one list in the order things happened.
+///
+/// An error or warning row has no receipt time, but the log holds the same text, so the row
+/// takes that line's time and place, and the log's copy of a whole row is not shown a second
+/// time. Rows the log does not hold, such as the reason a run stopped, follow the log.
+pub(crate) fn merge_logged_errors(
+    shown: Vec<EngineMessage>,
+    logged: Vec<EngineMessage>,
+) -> Vec<EngineMessage> {
+    let places: Vec<Option<usize>> = shown.iter().map(|row| logged_at(row, &logged)).collect();
+    let whole: HashSet<String> = shown
+        .iter()
+        .filter(|row| row.level != MessageLevel::Info)
+        .map(|row| row.text.trim().to_owned())
+        .collect();
+    let mut rows: Vec<(usize, EngineMessage)> = Vec::with_capacity(shown.len() + logged.len());
+    let after = logged.len();
+    for (mut row, place) in shown.into_iter().zip(places) {
+        if let Some(line) = place.and_then(|at| logged.get(at)) {
             row.time.clone_from(&line.time);
         }
+        rows.push((place.unwrap_or(after), row));
     }
-    logged.retain(|line| {
-        !shown
-            .iter()
-            .any(|row| row.level == MessageLevel::Error && row.text.trim() == line.text.trim())
-    });
+    let kept = logged
+        .into_iter()
+        .enumerate()
+        .filter(|(_, line)| !whole.contains(line.text.trim()));
+    // A stable sort by place keeps a log line ahead of the rows that only quote it.
+    let mut merged: Vec<(usize, EngineMessage)> = kept.collect();
+    merged.append(&mut rows);
+    merged.sort_by_key(|(place, _)| *place);
+    merged.into_iter().map(|(_, row)| row).collect()
+}
+
+/// The log line that holds the text of an error or warning row: all of it, or failing that
+/// its first line, which two errors can share. The log's copy may name the file in front.
+fn logged_at(row: &EngineMessage, logged: &[EngineMessage]) -> Option<usize> {
+    if row.level == MessageLevel::Info {
+        return None;
+    }
+    let text = row.text.trim();
+    let first = text.lines().next().map(str::trim)?;
+    let holds = |part: &str| logged.iter().position(|line| line.text.contains(part));
+    holds(text).or_else(|| holds(first))
 }
 
 impl RunController {
@@ -202,9 +225,11 @@ impl RunController {
                 if let Some(store) = self.run_log(&run.id) {
                     let closing = take_closing(&mut shown.messages);
                     drop_logged(&mut shown.messages, &store.text_lines());
-                    let mut logged = store.engine_messages();
-                    merge_logged_errors(&mut shown.messages, &mut logged);
-                    shown.messages.extend(logged);
+                    let mut record = std::mem::take(&mut shown.messages);
+                    let started = record.iter().position(|row| row.text == RUN_STARTED);
+                    shown.messages.extend(started.map(|at| record.remove(at)));
+                    let merged = merge_logged_errors(record, store.engine_messages());
+                    shown.messages.extend(merged);
                     shown.messages.extend(closing);
                 }
                 shown

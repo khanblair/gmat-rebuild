@@ -129,7 +129,7 @@ fn messages_panel_shows_no_messages_yet_initially(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn messages_group_newest_first_errors_first_and_emit_line_on_keyboard(cx: &mut TestAppContext) {
+fn messages_group_newest_first_in_time_order_and_emit_line_on_keyboard(cx: &mut TestAppContext) {
     let (shell, cx) = open_window(cx, 1280.0, 800.0);
     let (opened, _sub) = subscribe_line_events(&shell, cx);
 
@@ -149,50 +149,52 @@ fn messages_group_newest_first_errors_first_and_emit_line_on_keyboard(cx: &mut T
         );
         assert_eq!(
             window.find("message-row-1").label(),
-            Some("Error: Cannot find Sat, line 12")
+            Some("Info: Loaded spacecraft, line 3")
         );
         assert_eq!(
             window.find("message-row-2").label(),
-            Some("Error: General error without line")
+            Some("Warning: Targeter off by 120 km, line 40")
         );
         assert_eq!(
             window.find("message-row-3").label(),
-            Some("Warning: Targeter off by 120 km, line 40")
+            Some("Error: Cannot find Sat, line 12")
         );
-        assert!(window.try_find("message-line-1").is_some());
-        assert!(window.try_find("message-line-2").is_none());
+        assert_eq!(
+            window.find("message-row-4").label(),
+            Some("Error: General error without line")
+        );
+        assert!(window.try_find("message-line-3").is_some());
+        assert!(window.try_find("message-line-4").is_none());
     });
 
-    // First down lands on error with line 12; enter emits it.
+    // First down lands on the information row with line 3; enter emits it.
     cx.simulate_keystrokes("down enter");
     settle(cx);
-    assert_eq!(*opened.borrow(), vec![("run-new".to_owned(), 12)]);
-
-    // Next down lands on error without line; enter emits nothing.
-    cx.simulate_keystrokes("down enter");
-    settle(cx);
-    assert_eq!(opened.borrow().len(), 1);
+    assert_eq!(*opened.borrow(), vec![("run-new".to_owned(), 3)]);
 
     // Next down lands on warning with line 40; space emits it.
     cx.simulate_keystrokes("down space");
     settle(cx);
     assert_eq!(
         *opened.borrow(),
-        vec![("run-new".to_owned(), 12), ("run-new".to_owned(), 40)]
+        vec![("run-new".to_owned(), 3), ("run-new".to_owned(), 40)]
     );
 
-    // Clicking a message row with a line emits it too.
-    let info_center = cx.update(|window, _| window.find("message-row-4").bounds().center());
-    cx.simulate_click(info_center, Modifiers::default());
+    // Next down lands on error with line 12; enter emits it.
+    cx.simulate_keystrokes("down enter");
     settle(cx);
-    assert_eq!(
-        *opened.borrow(),
-        vec![
-            ("run-new".to_owned(), 12),
-            ("run-new".to_owned(), 40),
-            ("run-new".to_owned(), 3)
-        ]
-    );
+    assert_eq!(opened.borrow().len(), 3);
+
+    // Next down lands on error without line; enter emits nothing.
+    cx.simulate_keystrokes("down enter");
+    settle(cx);
+    assert_eq!(opened.borrow().len(), 3);
+
+    // Clicking a message row with a line emits it too.
+    click_center(cx, "message-row-3");
+    let lines: Vec<usize> = opened.borrow().iter().map(|(_, line)| *line).collect();
+    assert_eq!(lines, [3, 40, 12, 12]);
+    assert!(opened.borrow().iter().all(|(run, _)| run == "run-new"));
 }
 
 /// Clicks the middle of the element with `id` and waits for the window to settle.

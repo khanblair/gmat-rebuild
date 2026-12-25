@@ -145,12 +145,13 @@ impl ActionSession {
             let config = with_data_dir(config, data.as_deref());
             self.runs.checker().check(config, EDIT_CHECK_LIMIT)
         };
-        let message = match load() {
+        let raw = match load() {
             Ok(_) => return Ok(EditVerdict::Accepted),
-            Err(CheckError::LoadError { message, .. }) => engine_text(&message),
+            Err(CheckError::LoadError { message, .. }) => message,
             Err(err) => return Err(err.to_string()),
         };
-        let named = named_edit(&message, edits);
+        let message = engine_text(&raw);
+        let named = named_edit(&raw, edits);
         if let Some(edit) = named.filter(|edit| !staged.unstaged_fields.contains(&edit.field)) {
             return Ok(refused(edit, message));
         }
@@ -161,9 +162,8 @@ impl ActionSession {
         let Some(first) = edits.first() else {
             return Err(message);
         };
-        // The message names no edited field, so the fault may be an old one. The edit is
-        // written unchecked only when the unedited copy fails in the same way. Anything else
-        // leaves the edit under suspicion.
+        // The message names no edited field, so the fault may be an old one, which only the
+        // unedited copy can show.
         if fs::write(&target, &staged.text).is_err() {
             return Ok(refused(first, message));
         }
@@ -173,6 +173,10 @@ impl ActionSession {
                 if plain(&engine_text(&old)) == plain(&message) =>
             {
                 Err(format!("The mission does not load as it is: {message}"))
+            }
+            // The mission already failed at a field being edited, so the user is repairing it.
+            Err(CheckError::LoadError { message: old, .. }) if repairs(&old, edits) => {
+                Err(format!("The mission still does not load: {message}"))
             }
             _ => Ok(refused(first, message)),
         }
@@ -203,12 +207,42 @@ fn refused(edit: &FieldEdit, message: String) -> EditVerdict {
     }
 }
 
-/// The edit that the engine's message names, by field and object.
+/// The edit that the engine's message names, by field and object. Both are looked for in
+/// one line, because a message with several errors names several of each.
 fn named_edit<'a>(message: &str, edits: &'a [FieldEdit]) -> Option<&'a FieldEdit> {
     edits.iter().find(|edit| {
-        message.contains(&format!("field \"{}\"", edit.field))
-            && message.contains(&format!("object \"{}\"", edit.name))
+        let field = format!("field \"{}\"", edit.field);
+        let object = format!("object \"{}\"", edit.name);
+        message
+            .lines()
+            .any(|line| line.contains(&field) && line.contains(&object))
     })
+}
+
+/// True when the load message of the unedited mission names an edited field, or quotes the
+/// script line that sets one.
+fn repairs(old: &str, edits: &[FieldEdit]) -> bool {
+    named_edit(old, edits).is_some()
+        || quoted_targets(old).any(|target| {
+            edits
+                .iter()
+                .any(|edit| target == format!("{}.{}", edit.name, edit.field))
+        })
+}
+
+/// The left side of each assignment among the script lines a message quotes, as GMAT
+/// writes them: `"  15: GMAT Sat.SMA = 7000;"`.
+fn quoted_targets(message: &str) -> impl Iterator<Item = &str> {
+    message
+        .lines()
+        .flat_map(|line| line.split('"').skip(1))
+        .filter_map(|quoted| {
+            let (number, script) = quoted.split_once(':')?;
+            number.trim().parse::<u32>().ok()?;
+            let script = script.trim_start();
+            let script = script.strip_prefix("GMAT ").unwrap_or(script);
+            Some(script.split_once('=')?.0.trim())
+        })
 }
 
 /// The engine's sentences from a load message, without its banners, the

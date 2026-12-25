@@ -9,14 +9,16 @@ use ui::components::{EngineMessage, MessageLevel};
 /// errors out of the list.
 const MAX_PREAMBLE_ROWS: usize = 40;
 
-/// Adds the error rows of every load error, then their start-up rows.
+/// Adds the start-up rows of every load error, then their error rows, which is the order the
+/// engine wrote them in.
 pub(crate) fn push_load_errors(out: &mut Vec<EngineMessage>, record: &RunRecord) {
     let mut preamble = Vec::new();
+    let mut errors = Vec::new();
     for error in &record.load_errors {
         let (before, blocks) = split(&error.message);
         preamble.extend(before);
         let lines: Vec<usize> = error.lines.iter().map(|&line| line as usize).collect();
-        push_blocks(out, blocks, &lines);
+        push_blocks(&mut errors, blocks, &lines);
     }
     if preamble.len() > MAX_PREAMBLE_ROWS {
         let rest = preamble.split_off(MAX_PREAMBLE_ROWS - 1).join("\n");
@@ -28,6 +30,7 @@ pub(crate) fn push_load_errors(out: &mut Vec<EngineMessage>, record: &RunRecord)
         line: None,
         time: None,
     }));
+    out.extend(errors);
 }
 
 /// Engine text as it is shown: without the `**** ERROR ****` banner and the interpreter's class
@@ -150,12 +153,12 @@ mod tests {
         assert_eq!(
             shown,
             [
+                (MessageLevel::Info, "Moderator is creating core engine..."),
+                (MessageLevel::Info, "Setting nutation file"),
                 (
                     MessageLevel::Error,
                     "Hardware Exception Thrown: Fuel volume exceeds tank capacity"
                 ),
-                (MessageLevel::Info, "Moderator is creating core engine..."),
-                (MessageLevel::Info, "Setting nutation file"),
             ]
         );
     }
@@ -188,6 +191,10 @@ mod tests {
         let start: Vec<String> = (0..100).map(|i| format!("line {i}")).collect();
         let out = rows(&format!("{}\nan Exception", start.join("\n")), &[]);
         assert_eq!(out.len(), 41);
-        assert!(out.last().expect("rows").text.ends_with("line 99"));
+        assert!(
+            out[39].text.ends_with("line 99"),
+            "the rest of the start-up text"
+        );
+        assert_eq!(out[40].level, MessageLevel::Error);
     }
 }

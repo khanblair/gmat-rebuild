@@ -1,4 +1,4 @@
-//! Plain data model, sorting, filtering, escaping, and row flattening for `MessageList`.
+//! Plain data model, run ordering, filtering, escaping, and row flattening for `MessageList`.
 
 use gpui_kit::{Hsla, assets::IconName as LucideIcon, component::Theme};
 
@@ -26,15 +26,6 @@ pub enum MessageLevel {
 
 impl MessageLevel {
     pub const ALL: &'static [Self] = &[Self::Error, Self::Warning, Self::Info];
-
-    /// Sort priority inside a run: errors first, then warnings, then info.
-    pub fn sort_rank(self) -> u8 {
-        match self {
-            Self::Error => 0,
-            Self::Warning => 1,
-            Self::Info => 2,
-        }
-    }
 
     /// Plain-English label shown beside the icon.
     pub fn label(self) -> &'static str {
@@ -295,8 +286,8 @@ pub fn sorted_message_runs_newest_first(runs: &[MessageRun]) -> Vec<&MessageRun>
     sorted
 }
 
-/// Groups runs newest first, sorts messages inside each run errors-first,
-/// applies `filter`, escapes control and direction characters, and skips runs
+/// Groups runs newest first, keeps the messages of each run in the order given,
+/// which is time order, applies `filter`, escapes control and direction characters, and skips runs
 /// with no matching messages.
 pub fn flatten_message_rows(
     runs: &[MessageRun],
@@ -318,7 +309,6 @@ pub fn flatten_message_rows(
         if matching.is_empty() {
             continue;
         }
-        matching.sort_by_key(|msg| msg.level.sort_rank());
 
         let mission = escape_visible_text(&run.mission_name);
         let started = escape_visible_text(&run.started_at);

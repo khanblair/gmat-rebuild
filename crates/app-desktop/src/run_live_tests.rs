@@ -100,7 +100,7 @@ fn not_converged_never_looks_completed_and_shows_reason(cx: &mut TestAppContext)
         );
         assert!(
             window
-                .find("message-row-1")
+                .find("message-row-2")
                 .label()
                 .unwrap_or("")
                 .contains("Warning:")
@@ -136,9 +136,9 @@ fn load_error_shows_line_numbers_and_escapes_engine_text(cx: &mut TestAppContext
                 .contains("Script failed to load")
         );
         assert!(window.try_find("messages-escaped-notice").is_some());
-        assert!(window.try_find("message-line-1").is_some());
         assert!(window.try_find("message-line-2").is_some());
-        let row1 = window.find("message-row-1");
+        assert!(window.try_find("message-line-3").is_some());
+        let row1 = window.find("message-row-2");
         let label1 = row1.label().expect("row 1 label");
         assert!(
             label1.contains("line 12") && label1.contains("\\u{202E}"),
@@ -147,7 +147,7 @@ fn load_error_shows_line_numbers_and_escapes_engine_text(cx: &mut TestAppContext
         assert!(!label1.contains('\u{202E}'));
         assert!(
             window
-                .find("message-row-2")
+                .find("message-row-3")
                 .label()
                 .unwrap_or("")
                 .contains("line 18")
@@ -271,7 +271,7 @@ fn messages_stay_bounded_and_keep_load_errors_visible(cx: &mut TestAppContext) {
         assert_eq!(list.total_counts().total, MAX_MESSAGES_PER_RUN);
         assert!(
             window
-                .find("message-row-1")
+                .find("message-row-2")
                 .label()
                 .unwrap_or("")
                 .contains("line 7")

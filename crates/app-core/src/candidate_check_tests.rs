@@ -20,6 +20,9 @@ GMAT Sat.ECC = 0.001;\n\
 GMAT Sat.DryMass = 850;\n\
 BeginMissionSequence;\n";
 
+#[path = "candidate_check_repair_tests.rs"]
+mod repair;
+
 const SMA_ERROR: &str = "**** ERROR **** Utility Exception: The value of \"0.001\" for field \
 \"ECC\" on object \"Sat\" is not an allowed value.\nThe allowed values are: [Real Number > 1 \
 when SMA < 0] in line:\n   \"  10: GMAT Sat.ECC = 0.001;\"\n\n\n========================================";

@@ -48,7 +48,7 @@ fn sample_runs() -> Vec<MessageRun> {
 }
 
 #[test]
-fn groups_newest_run_first_and_errors_first_within_run() {
+fn groups_newest_run_first_and_keeps_time_order_within_run() {
     let flat = flatten_message_rows(&sample_runs(), MessageFilter::All, MESSAGE_WRAP_COLS);
     assert_eq!(flat.total_counts.total, 5);
     assert_eq!(flat.total_counts.errors, 2);
@@ -71,10 +71,10 @@ fn groups_newest_run_first_and_errors_first_within_run() {
         keys,
         vec![
             "run:run-new:2 errors, 1 warning, 1 info",
+            "Info:Loaded spacecraft:Some(3)",
+            "Warning:Targeter slow to converge:Some(40)",
             "Error:First error:Some(12)",
             "Error:Second error:Some(19)",
-            "Warning:Targeter slow to converge:Some(40)",
-            "Info:Loaded spacecraft:Some(3)",
             "run:run-old:1 info",
             "Info:Mission completed:None",
         ]

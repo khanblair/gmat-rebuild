@@ -87,7 +87,7 @@ fn an_error_row_takes_the_time_of_its_logged_line_and_is_shown_once() {
         line: None,
         time: time.map(str::to_owned),
     };
-    let mut shown = vec![
+    let shown = vec![
         row(MessageLevel::Error, "Hardware Exception: too full", None),
         row(
             MessageLevel::Error,
@@ -95,7 +95,7 @@ fn an_error_row_takes_the_time_of_its_logged_line_and_is_shown_once() {
             None,
         ),
     ];
-    let mut logged = vec![
+    let logged = vec![
         row(MessageLevel::Info, "Creating core engine", Some("07:00:01")),
         row(
             MessageLevel::Info,
@@ -109,17 +109,94 @@ fn an_error_row_takes_the_time_of_its_logged_line_and_is_shown_once() {
         ),
     ];
 
-    merge_logged_errors(&mut shown, &mut logged);
+    let merged = merge_logged_errors(shown, logged);
 
-    assert_eq!(shown[0].time.as_deref(), Some("07:00:02"));
-    assert_eq!(shown[1].time.as_deref(), Some("07:00:03"));
-    // The whole error text is in the error row. A part of one stays in the log.
-    let left: Vec<&str> = logged.iter().map(|line| line.text.as_str()).collect();
+    // The whole error text is in the error row, which takes that line's place. A part of one
+    // stays in the log, ahead of the error.
     assert_eq!(
-        left,
+        order(&merged),
         [
-            "Creating core engine",
-            "1: a.script: Command Exception: bad"
+            ("Creating core engine", Some("07:00:01")),
+            ("Hardware Exception: too full", Some("07:00:02")),
+            ("1: a.script: Command Exception: bad", Some("07:00:03")),
+            ("Command Exception: bad\n   \"  4: A;\"", Some("07:00:03")),
         ]
     );
+}
+
+fn order(rows: &[EngineMessage]) -> Vec<(&str, Option<&str>)> {
+    rows.iter()
+        .map(|row| (row.text.as_str(), row.time.as_deref()))
+        .collect()
+}
+
+#[test]
+fn rows_of_one_second_stay_in_the_order_things_happened() {
+    let row = |level, text: &str, time: Option<&str>| EngineMessage {
+        level,
+        text: text.to_owned(),
+        line: None,
+        time: time.map(str::to_owned),
+    };
+    let at = Some("07:00:01");
+    let logged = vec![
+        row(MessageLevel::Info, "Creating core engine", at),
+        row(MessageLevel::Info, "Command Exception: bad", at),
+        row(MessageLevel::Info, "Closing down", at),
+    ];
+    let shown = vec![
+        row(MessageLevel::Error, "Host terminated unexpectedly", None),
+        row(MessageLevel::Error, "Command Exception: bad", None),
+    ];
+
+    let merged = merge_logged_errors(shown, logged);
+
+    assert_eq!(
+        order(&merged),
+        [
+            ("Creating core engine", at),
+            ("Command Exception: bad", at),
+            ("Closing down", at),
+            ("Host terminated unexpectedly", None),
+        ]
+    );
+    assert_eq!(merged[1].level, MessageLevel::Error);
+}
+
+#[test]
+fn warnings_and_errors_with_one_first_line_each_take_their_own_place() {
+    let row = |level, text: &str, time: Option<&str>| EngineMessage {
+        level,
+        text: text.to_owned(),
+        line: None,
+        time: time.map(str::to_owned),
+    };
+    let at = Some("07:00:01");
+    let first = "Cannot find the object in line:\n\"  4: A;\"";
+    let second = "Cannot find the object in line:\n\"  9: B;\"";
+    let warning = "*** WARNING *** the step is large";
+    let logged = ["Creating core engine", warning, first, "Reading on", second]
+        .map(|text| row(MessageLevel::Info, text, at))
+        .to_vec();
+    let shown = vec![
+        row(MessageLevel::Warning, warning, None),
+        row(MessageLevel::Error, first, None),
+        row(MessageLevel::Error, second, None),
+    ];
+
+    let merged = merge_logged_errors(shown, logged);
+
+    assert_eq!(
+        order(&merged),
+        [
+            ("Creating core engine", at),
+            (warning, at),
+            (first, at),
+            ("Reading on", at),
+            (second, at),
+        ]
+    );
+    let levels: Vec<MessageLevel> = merged.iter().map(|row| row.level).collect();
+    assert_eq!(levels[1], MessageLevel::Warning);
+    assert_eq!(levels[4], MessageLevel::Error);
 }

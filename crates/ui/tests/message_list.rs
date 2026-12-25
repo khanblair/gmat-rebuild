@@ -121,9 +121,9 @@ fn open_list(cx: &mut TestAppContext) -> &mut VisualTestContext {
 fn one_line_row_is_24_px_on_screen(cx: &mut TestAppContext) {
     let cx = open_list(cx);
     cx.update(|window, _| {
-        // Newest run first: row 0 is its header, row 1 its two-line error,
-        // row 2 its one-line warning.
-        let row = window.find("message-row-2").bounds();
+        // Newest run first: row 0 is its header, row 1 its one-line warning,
+        // row 2 its two-line error.
+        let row = window.find("message-row-1").bounds();
         assert_eq!(row.size.height, px(24.0));
     });
 }

@@ -356,7 +356,7 @@ fn ended_record_without_outcome_shows_reason_as_error_in_messages_panel(cx: &mut
         assert_eq!(counts.errors, 1);
         // "Run started." and "Run finished" frame the run.
         assert_eq!(counts.info, 2);
-        let msg = window.find("message-row-1");
+        let msg = window.find("message-row-2");
         assert!(msg.label().unwrap_or("").starts_with(&format!(
             "{}: Host terminated unexpectedly",
             MessageLevel::Error.label()
