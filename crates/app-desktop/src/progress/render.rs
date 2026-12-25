@@ -1,66 +1,154 @@
-//! Draws the solver progress list shown above the Messages list.
+//! Draws the solver strips shown above the Messages rows.
 //!
 //! Every line carries its text as the accessible label, so the status and the
 //! values are readable without color.
 
+use std::rc::Rc;
+
 use gpui_kit::{
-    AnyElement, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement, Role,
-    StatefulInteractiveElement as _, Styled, TestSupportExt as _,
-    assets::IconName as LucideIcon,
-    component::{Icon, Sizable as _, Theme, h_flex, v_flex},
+    AnyElement, App, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
+    Role, StatefulInteractiveElement as _, Styled, TestSupportExt as _, Window,
+    component::{Theme, button::ButtonVariants as _, h_flex, tooltip::Tooltip, v_flex},
     div, px,
 };
-use ui::tokens::{ICON_SMALL, SPACE_1, SPACE_2, SPACE_3, SPACE_5, TYPE_DENSE_SIZE};
+use ui::{
+    components::miss_sparkline,
+    icons::Glyph,
+    kit::icon_button,
+    tokens::{SPACE_1, SPACE_2, SPACE_5, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE},
+};
 
 use super::model::{ProgressView, SolverStatusView, SolverView, summary_line};
 
 /// Tallest the list may grow in the panel. Past this it scrolls.
 const LIST_MAX_PX: f32 = 220.0;
 
-/// The solver progress list for the current run.
-pub(crate) fn render_progress(view: &ProgressView, theme: &Theme) -> impl IntoElement + use<> {
-    let mut list = v_flex()
-        .w_full()
-        .min_w_0()
-        .gap(px(SPACE_2))
-        .child(text_line(
+/// Opens and closes the variable and goal lists under the strips.
+pub(crate) type ToggleDetails = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// The solver strips of the current run: one row per solver with its status, its goal misses
+/// and a button that shows its variables and goals.
+pub(crate) fn render_progress(
+    view: &ProgressView,
+    open: bool,
+    toggle: &ToggleDetails,
+    theme: &Theme,
+) -> impl IntoElement + use<> {
+    let mut list = v_flex().w_full().min_w_0();
+    for (index, solver) in view.solvers.iter().enumerate() {
+        list = list.child(render_strip(index, solver, open, toggle.clone(), theme));
+        if open {
+            list = list.child(render_solver(index, solver, theme));
+        }
+    }
+    // The count alone is in the accessible name. Anything left out is also written out.
+    let left_out = view.solvers_hidden > 0 || view.solvers_untracked > 0 || view.frames_dropped > 0;
+    let note = left_out.then(|| {
+        text_line(
             ElementId::Name("solver-progress-summary".into()),
             summary_line(view),
             theme.muted_foreground,
-        ));
-    for (index, solver) in view.solvers.iter().enumerate() {
-        list = list.child(render_solver(index, solver, theme));
-    }
+        )
+    });
     v_flex()
         .id("solver-progress")
         .test_support()
+        .aria_label(summary_line(view))
         .w_full()
         .min_w_0()
+        .flex_shrink_0()
         .max_h(px(LIST_MAX_PX))
         .overflow_y_scroll()
-        .px(px(SPACE_3))
-        .py(px(SPACE_2))
-        .bg(theme.muted)
         .border_b_1()
         .border_color(theme.border)
         .child(list)
+        .children(note)
 }
 
+fn render_strip(
+    index: usize,
+    solver: &SolverView,
+    open: bool,
+    toggle: ToggleDetails,
+    theme: &Theme,
+) -> impl IntoElement + use<> {
+    let head = format!(
+        "{} ({}), iteration {}",
+        solver.name, solver.kind, solver.iteration
+    );
+    let chevron = if open {
+        Glyph::ChevronDown
+    } else {
+        Glyph::ChevronRight
+    };
+    let name = if open {
+        "Hide solver values"
+    } else {
+        "Show solver values"
+    };
+    h_flex()
+        .w_full()
+        .min_w_0()
+        .items_center()
+        .gap(px(12.0))
+        .px(px(14.0))
+        .py(px(6.0))
+        .text_size(px(TYPE_DENSE_SIZE))
+        .child(
+            div()
+                .id(row_id(index, "head", 0))
+                .test_support()
+                .role(Role::Status)
+                .aria_label(head.clone())
+                .tooltip(move |window, cx| Tooltip::new(head.clone()).build(window, cx))
+                .flex_none()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child(format!("{} {}", command_of(&solver.kind), solver.name)),
+        )
+        .child(status_line(index, solver, theme))
+        .child(miss_sparkline(
+            solver.misses.clone(),
+            80.0,
+            18.0,
+            1.6,
+            theme.chart_1,
+        ))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_family(theme.mono_font_family.clone())
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(theme.muted_foreground)
+                .child(solver.miss_text.clone()),
+        )
+        .child(
+            icon_button(("solver-progress-toggle", index), chevron, 12.0, name)
+                .ghost()
+                .size(px(20.0))
+                .on_click(move |_, window, cx| toggle(window, cx)),
+        )
+}
+
+/// The command that drives this kind of solver: a corrector targets, the rest optimize.
+fn command_of(kind: &str) -> &'static str {
+    if kind == "DifferentialCorrector" {
+        "Target"
+    } else {
+        "Optimize"
+    }
+}
+
+/// The values behind one strip: objective, variables, goals and the engine's notes.
 fn render_solver(index: usize, solver: &SolverView, theme: &Theme) -> impl IntoElement + use<> {
     let mut block = v_flex()
         .w_full()
         .min_w_0()
         .gap(px(SPACE_1))
-        .pb(px(SPACE_2))
-        .child(text_line(
-            row_id(index, "head", 0),
-            format!(
-                "{} ({}), iteration {}",
-                solver.name, solver.kind, solver.iteration
-            ),
-            theme.foreground,
-        ))
-        .child(status_line(index, solver.status, theme));
+        .px(px(14.0))
+        .pb(px(SPACE_2));
     if let Some(objective) = &solver.objective {
         let line = format!("Objective: {objective}");
         block = block.child(text_line(
@@ -157,32 +245,30 @@ fn indented(child: impl IntoElement) -> AnyElement {
         .into_any_element()
 }
 
-fn status_line(index: usize, status: SolverStatusView, theme: &Theme) -> AnyElement {
-    let (icon, color): (LucideIcon, Hsla) = match status {
-        SolverStatusView::Converged => (LucideIcon::CircleCheck, theme.success),
-        SolverStatusView::NotConverged => (LucideIcon::TriangleAlert, theme.warning),
-        SolverStatusView::Running => (LucideIcon::Activity, theme.muted_foreground),
-        SolverStatusView::NoStatusReported => {
-            (LucideIcon::CircleQuestionMark, theme.muted_foreground)
-        }
+/// The status in words with its iteration count. The accessible name is the status alone.
+fn status_line(index: usize, solver: &SolverView, theme: &Theme) -> AnyElement {
+    let k = solver.iteration;
+    let status = solver.status;
+    let (words, color): (String, Hsla) = match status {
+        SolverStatusView::Converged => (format!("Converged in {k} iterations"), theme.success),
+        SolverStatusView::NotConverged => (
+            format!("Did not converge after {k} iterations"),
+            theme.warning,
+        ),
+        SolverStatusView::Running => (format!("Iteration {k}"), theme.primary),
+        SolverStatusView::NoStatusReported => (
+            format!("{} after {k} iterations", status.label()),
+            theme.muted_foreground,
+        ),
     };
-    h_flex()
+    div()
         .id(row_id(index, "status", 0))
         .test_support()
         .role(Role::Status)
         .aria_label(format!("Status: {}", status.label()))
-        .w_full()
-        .min_w_0()
-        .items_center()
-        .gap(px(SPACE_2))
-        .child(Icon::new(icon).with_size(px(ICON_SMALL)).text_color(color))
-        .child(
-            div()
-                .min_w_0()
-                .text_size(px(TYPE_DENSE_SIZE))
-                .text_color(color)
-                .child(status.label()),
-        )
+        .flex_none()
+        .text_color(color)
+        .child(words)
         .into_any_element()
 }
 

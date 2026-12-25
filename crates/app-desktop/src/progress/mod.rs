@@ -11,4 +11,4 @@ mod tests;
 mod window_tests;
 
 pub(crate) use model::ProgressView;
-pub(crate) use render::render_progress;
+pub(crate) use render::{ToggleDetails, render_progress};

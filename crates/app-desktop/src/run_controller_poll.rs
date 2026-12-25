@@ -1,15 +1,23 @@
 //! Background polling, window-close, and quit coordination for `RunController`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use app_core::actions::ActionSession;
 use app_core::run_progress::RunProgress;
-use gpui_kit::{AsyncApp, BackgroundExecutor, Context, Task, WeakEntity, Window};
+use app_core::runs::{RunOutcome as CoreOutcome, RunRecord};
+use gpui_kit::{App, AsyncApp, BackgroundExecutor, Context, Task, WeakEntity, Window};
 use ui::components::{MessageListState, MessageRun, RunOutcome, RunPhase, RunStatus};
 
-use crate::run_config::{map_run_status, messages_from_record};
-use crate::run_controller::{POLL_INTERVAL, PollOutcome, read_poll_once, read_progress_once};
+use crate::header_miss::miss_note;
+use crate::record_sheet::achieve_tolerances;
+use crate::record_sheet::run_duration;
+use crate::run_config::{map_run_status, run_rows};
+use crate::run_controller::{
+    POLL_INTERVAL, PollOutcome, RunController, read_poll_once, read_progress_once,
+};
 use crate::script_gate::AfterConfirm;
+use crate::script_pane::ScriptPane;
 use crate::shell::MainWindow;
 
 pub(crate) struct PollTarget {
@@ -156,6 +164,11 @@ impl MainWindow {
             runner.engine_version = Some(version);
         }
         let blocked = runner.blocked_reason();
+        let before = self.run_status.phase;
+        // An ended run shows the duration its record holds, as the record view does.
+        let elapsed = run_duration(&outcome.record)
+            .filter(|_| !outcome.live)
+            .or(elapsed);
         self.run_status = map_run_status(
             &outcome.record,
             outcome.live,
@@ -166,29 +179,27 @@ impl MainWindow {
         // A run that is no longer live is the last read, so the list refreshes even
         // when nothing new arrived.
         let mut changed = !outcome.live;
+        changed |= runner.follow_phase(before, self.run_status.phase);
         match outcome.log {
             Ok(read) => changed |= runner.apply_run_log(run_id, &read),
             Err(err) => runner.status_message = Some(err),
         }
-        if !outcome.live {
-            let pane = self.mission_pane.clone();
-            pane.update(cx, |pane, cx| pane.apply_run_result(&outcome.record, cx));
-        }
-        let messages = messages_from_record(
+        let messages = run_rows(
             &outcome.record,
             outcome.live,
             outcome.follow_error.as_deref(),
         );
         changed |= runner.store_message_run(MessageRun {
-            id: outcome.record.id,
+            id: outcome.record.id.clone(),
             mission_name,
-            started_at: outcome.record.started,
+            started_at: outcome.record.started.clone(),
             messages,
         });
         if !outcome.live {
             runner.poll_task = None;
             runner.status_message = Some(self.run_status.phase.label().to_owned());
         }
+        self.follow_run_script(&outcome.record, outcome.live, cx);
         self.refresh_after_poll(outcome.live, changed, cx);
         if !outcome.live {
             self.summary_run_ended(cx);
@@ -196,11 +207,34 @@ impl MainWindow {
         outcome.live
     }
 
+    /// Keeps the script of a live run, and for an ended one notes what it missed and marks the
+    /// script with its result.
+    fn follow_run_script(&mut self, record: &RunRecord, live: bool, cx: &mut Context<Self>) {
+        let pane = self.mission_pane.clone();
+        let Some(runner) = self.runner.as_mut() else {
+            return;
+        };
+        if live {
+            let shown = pane.read(cx);
+            if runner.run_script.is_none() && shown.shows_saved_digest(&record.script_sha256, cx) {
+                runner.run_script = Some(shown.editor().read(cx).text(cx).to_string());
+            }
+            return;
+        }
+        // The status read leaves the frames out of the record; they are read beside it.
+        let progress = runner.solver_progress.as_ref();
+        let progress = progress.unwrap_or(&record.solver_progress);
+        runner.miss_note = header_note(record, progress, pane.read(cx), cx);
+        pane.update(cx, |pane, cx| pane.apply_run_result(record, cx));
+    }
+
     /// Refreshes the message list when the poll changed it, and the output list when the
     /// run is no longer live.
     fn refresh_after_poll(&mut self, live: bool, changed: bool, cx: &mut Context<Self>) {
         if changed {
-            self.refresh_messages(live, cx);
+            // A paused run sends nothing, so it does not say that it is receiving.
+            let receiving = live && self.run_status.phase != RunPhase::Paused;
+            self.refresh_messages(receiving, cx);
         }
         if !live {
             self.refresh_output(cx);
@@ -211,6 +245,10 @@ impl MainWindow {
     /// Handles Cmd+Q (`Quit` action): stops any live, starting, or stopping run
     /// before closing the window and quitting the app.
     pub(crate) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Quitting now would drop the edit without a word.
+        if self.apply_holds("Quit again when it ends", cx) {
+            return;
+        }
         if !self.confirm_script_change(AfterConfirm::Quit, window, cx) {
             return;
         }
@@ -231,6 +269,9 @@ impl MainWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.apply_holds("Close the window when it ends", cx) {
+            return false;
+        }
         // Unsaved script text is asked about first; Cancel leaves the agent and runs alone.
         if !self.confirm_script_change(AfterConfirm::CloseWindow, window, cx) {
             return false;
@@ -258,6 +299,7 @@ impl MainWindow {
             }
         }
         self.agent_on_quit(cx);
+        self.remove_staged_copy_of_an_apply();
         let bg = cx.background_executor().clone();
         let wait = self.runner.as_mut().and_then(|runner| {
             runner.quit_after_close = true;
@@ -355,6 +397,37 @@ impl MainWindow {
             }
         });
     }
+}
+
+impl RunController {
+    /// The footer's word follows a new phase, such as a pause or a resume. True when it did,
+    /// so the Messages bar is drawn again.
+    fn follow_phase(&mut self, before: RunPhase, now: RunPhase) -> bool {
+        if now == before {
+            return false;
+        }
+        self.status_message = Some(now.label().to_owned());
+        true
+    }
+}
+
+/// What the header says a run that did not converge missed. The tolerances are read from the
+/// editor only while it shows the text that ran.
+fn header_note(
+    record: &RunRecord,
+    progress: &RunProgress,
+    pane: &ScriptPane,
+    cx: &App,
+) -> Option<String> {
+    if record.outcome != Some(CoreOutcome::NotConverged) {
+        return None;
+    }
+    let tolerances = if pane.shows_saved_digest(&record.script_sha256, cx) {
+        achieve_tolerances(&pane.editor().read(cx).text(cx))
+    } else {
+        HashMap::new()
+    };
+    miss_note(record, progress, &tolerances)
 }
 
 async fn poll_step(

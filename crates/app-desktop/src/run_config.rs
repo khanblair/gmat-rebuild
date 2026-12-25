@@ -11,9 +11,13 @@ use std::time::Duration;
 use app_core::run_check::RunChecker;
 use app_core::run_registry::RunLauncher;
 use app_core::runs::{RunOutcome as CoreOutcome, RunRecord, RunState as CoreState};
-use ui::components::{EngineMessage, MessageLevel, MessageRun, RunOutcome, RunPhase, RunStatus};
+use ui::components::{
+    EngineMessage, MessageLevel, MessageRun, RunOutcome, RunPhase, RunStatus, format_duration,
+};
 
 use crate::gmat_wiring::GmatLookup;
+use crate::record_sheet::run_duration;
+use crate::run_log_store::time_of_day;
 
 /// Maximum number of messages kept per run in the Messages panel.
 pub const MAX_MESSAGES_PER_RUN: usize = 200;
@@ -233,21 +237,12 @@ fn unconverged_solver_names(record: &RunRecord) -> Vec<String> {
         .collect()
 }
 
-/// Returns `(name, not_converged)` pairs from `record.solver_results`.
+/// Returns `(name, not_converged)` pairs of the solver results worth showing.
 fn solver_entries(record: &RunRecord) -> Vec<(String, bool)> {
-    let Ok(value) = serde_json::to_value(record) else {
-        return Vec::new();
-    };
-    let Some(items) = value.get("solver_results").and_then(|v| v.as_array()) else {
-        return Vec::new();
-    };
-    items
-        .iter()
-        .filter_map(|item| {
-            let name = item.get("name").and_then(|v| v.as_str())?.to_owned();
-            let not_converged =
-                item.get("status").and_then(|v| v.as_str()) == Some("not-converged");
-            Some((name, not_converged))
+    crate::solver_shown::shown_results(record)
+        .map(|result| {
+            let failed = result.status == engine_protocol::SolverStatus::NotConverged;
+            (result.name.clone(), failed)
         })
         .collect()
 }
@@ -320,7 +315,7 @@ fn status_detail(
     }
     match record.outcome {
         Some(CoreOutcome::NotConverged) => unconverged_summary(record),
-        Some(CoreOutcome::LoadError) => first_load_error_summary(record),
+        // A load error's text is long engine output. Messages shows it, the header does not.
         _ => None,
     }
 }
@@ -334,37 +329,36 @@ fn unconverged_summary(record: &RunRecord) -> Option<String> {
     }
 }
 
-fn first_load_error_summary(record: &RunRecord) -> Option<String> {
-    let err = record.load_errors.first()?;
-    if err.lines.is_empty() {
-        Some(err.message.clone())
-    } else {
-        let lines = err
-            .lines
-            .iter()
-            .map(u32::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        Some(format!("Line {lines}: {}", err.message))
-    }
-}
-
 /// Converts a run record and optional follow error into bounded plain messages.
 ///
 /// Errors are added first so load errors with line numbers are never evicted by
-/// lower-severity solver messages when the list hits `MAX_MESSAGES_PER_RUN`.
+/// lower-severity solver messages when the list hits `MAX_MESSAGES_PER_RUN`. The panel uses
+/// [`run_rows`], which adds the rows that open and close a run.
+#[cfg(test)]
 pub fn messages_from_record(
     record: &RunRecord,
     live: bool,
     follow_error: Option<&str>,
 ) -> Vec<EngineMessage> {
+    bound_messages(
+        record_messages(record, live, follow_error),
+        MAX_MESSAGES_PER_RUN,
+    )
+}
+
+fn record_messages(
+    record: &RunRecord,
+    live: bool,
+    follow_error: Option<&str>,
+) -> Vec<EngineMessage> {
     let mut all = Vec::new();
-    push_load_errors(&mut all, record);
+    crate::load_rows::push_load_errors(&mut all, record);
     if let Some(err) = follow_error.map(str::trim).filter(|t| !t.is_empty()) {
         all.push(EngineMessage {
             level: MessageLevel::Error,
-            text: err.to_owned(),
+            text: crate::load_rows::without_banner(err),
             line: None,
+            time: None,
         });
     }
     if let Some(reason) = record
@@ -375,35 +369,53 @@ pub fn messages_from_record(
     {
         all.push(EngineMessage {
             level: reason_level(record, live),
-            text: reason.to_owned(),
+            text: crate::load_rows::without_banner(reason),
             line: None,
+            time: None,
         });
     }
-    push_solver_messages(&mut all, record);
-    bound_messages(all, MAX_MESSAGES_PER_RUN)
+    push_solver_messages(&mut all, record, end_time(record, live));
+    all
 }
 
-fn push_load_errors(out: &mut Vec<EngineMessage>, record: &RunRecord) {
-    for err in &record.load_errors {
-        if err.lines.is_empty() {
-            out.push(EngineMessage {
-                level: MessageLevel::Error,
-                text: err.message.clone(),
-                line: None,
-            });
-            continue;
-        }
-        for &line in &err.lines {
-            out.push(EngineMessage {
-                level: MessageLevel::Error,
-                text: err.message.clone(),
-                line: Some(line as usize),
-            });
-        }
+/// The first row of every run.
+pub(crate) const RUN_STARTED: &str = "Run started.";
+
+/// The time the rows that close an ended run carry. A run that is still live has none.
+fn end_time(record: &RunRecord, live: bool) -> Option<String> {
+    let ended = record.ended.as_deref().filter(|_| !live);
+    ended.and_then(time_of_day)
+}
+
+/// The rows the Messages list holds for a run: when it started, its record's messages, and, once
+/// it ended, when it finished.
+pub(crate) fn run_rows(
+    record: &RunRecord,
+    live: bool,
+    follow_error: Option<&str>,
+) -> Vec<EngineMessage> {
+    let mut rows = vec![EngineMessage {
+        level: MessageLevel::Info,
+        text: RUN_STARTED.to_owned(),
+        line: None,
+        time: time_of_day(&record.started),
+    }];
+    // Two places are kept for the rows that open and close the run.
+    let record_rows = record_messages(record, live, follow_error);
+    rows.extend(bound_messages(record_rows, MAX_MESSAGES_PER_RUN - 2));
+    if let (Some(ended), Some(duration)) = (end_time(record, live), run_duration(record)) {
+        let outcome = map_outcome(record.outcome).label().to_lowercase();
+        rows.push(EngineMessage {
+            level: MessageLevel::Info,
+            text: format!("Run finished: {outcome}, {}.", format_duration(duration)),
+            line: None,
+            time: Some(ended),
+        });
     }
+    rows
 }
 
-fn push_solver_messages(out: &mut Vec<EngineMessage>, record: &RunRecord) {
+fn push_solver_messages(out: &mut Vec<EngineMessage>, record: &RunRecord, ended: Option<String>) {
     for (name, not_converged) in solver_entries(record) {
         let (level, state_text) = if not_converged {
             (MessageLevel::Warning, "did not converge")
@@ -414,6 +426,7 @@ fn push_solver_messages(out: &mut Vec<EngineMessage>, record: &RunRecord) {
             level,
             text: format!("Solver {name}: {state_text}"),
             line: None,
+            time: ended.clone(),
         });
     }
     if record.solver_results_dropped > 0 {
@@ -424,6 +437,7 @@ fn push_solver_messages(out: &mut Vec<EngineMessage>, record: &RunRecord) {
                 record.solver_results_dropped
             ),
             line: None,
+            time: ended.clone(),
         });
     }
 }
@@ -454,6 +468,7 @@ pub fn bound_messages(mut messages: Vec<EngineMessage>, max_items: usize) -> Vec
             total - kept
         ),
         line: None,
+        time: None,
     });
     messages
 }

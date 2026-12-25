@@ -8,7 +8,7 @@ use std::time::Instant;
 use gpui_kit::{Context, PathPromptOptions, Window};
 use ui::components::{MessageRun, RunOutcome, RunPhase, RunStatus};
 
-use crate::run_config::{RunAppConfig, messages_from_record};
+use crate::run_config::{RunAppConfig, run_rows};
 use crate::run_controller::{
     ActiveRun, OpenOutcome, RunController, StartupOutcome,
     stop_wait::{StartOutcome, StartSlot, StopCall, drop_session_detached},
@@ -173,7 +173,7 @@ impl MainWindow {
     /// Waits for any in-flight start, live run, or prior stop to finish, drops
     /// the previous session off the UI thread, and opens `path`.
     pub fn open_mission(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        if self.run_actions_blocked() {
+        if self.blocked_or_applying("Open the mission when it ends", cx) {
             return;
         }
         // The editor and the run controls must keep to one mission: unsaved text or a save in
@@ -265,8 +265,7 @@ impl MainWindow {
             .ok()
             .map(|mission| mission.workspace.join(&mission.relative_path));
         if let Some(stopped) = outcome.stopped_record {
-            let messages =
-                messages_from_record(&stopped.record, false, stopped.follow_error.as_deref());
+            let messages = run_rows(&stopped.record, false, stopped.follow_error.as_deref());
             if let Some(read) = &stopped.log {
                 runner.apply_run_log(&stopped.record.id, read);
             }
@@ -307,7 +306,7 @@ impl MainWindow {
 
     /// Starts the open mission through `ActionSession::run_as_user("run.start", ...)`.
     pub fn start_run(&mut self, cx: &mut Context<Self>) {
-        if self.run_actions_blocked() {
+        if self.blocked_or_applying("Run again when it ends", cx) {
             return;
         }
         let shown = self.runner.as_ref().and_then(|runner| {

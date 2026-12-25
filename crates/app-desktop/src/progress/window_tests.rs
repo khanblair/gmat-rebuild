@@ -28,7 +28,7 @@ fn solver_frames_of_a_run_show_the_latest_iteration_and_status(cx: &mut TestAppC
         let progress = runner.solver_progress.as_ref().expect("progress is kept");
         assert_eq!(progress.solvers.len(), 1);
         assert_eq!(
-            window.find("solver-progress-summary").label(),
+            window.find("solver-progress").label(),
             Some("Solver progress: 1 solver")
         );
         assert_eq!(
@@ -39,6 +39,16 @@ fn solver_frames_of_a_run_show_the_latest_iteration_and_status(cx: &mut TestAppC
             window.find("solver-progress-0-status-0").label(),
             Some("Status: Converged")
         );
+    });
+    // The values are behind the strip's chevron.
+    cx.update(|_, cx| {
+        shell.update(cx, |this, cx| {
+            this.panel_state.solver_details_open = true;
+            cx.notify();
+        });
+    });
+    settle(cx);
+    cx.update(|window, _| {
         assert_eq!(
             window.find("solver-progress-0-variables-1").label(),
             Some("TOI.Element1 = 1")

@@ -77,6 +77,7 @@ fn bound_messages_caps_length_and_adds_summary() {
             level: MessageLevel::Info,
             text: format!("msg {i}"),
             line: None,
+            time: None,
         })
         .collect();
     let bounded = bound_messages(items, MAX_MESSAGES_PER_RUN);

@@ -1,9 +1,12 @@
 //! Plain view data for the solver progress list. No GPUI types here, so the
 //! labels, caps and dropped counts can be tested without a window.
 
+use crate::goal_units::goal_unit;
 use app_core::run_progress::{RunProgress, SolverProgress};
 use engine_protocol::{SolverProgressFrame, SolverProgressGoal, SolverStatus};
 use ui::components::escape_visible_text;
+
+use crate::record_sheet::number;
 
 /// Most solvers drawn. Solvers past this are counted, not drawn.
 pub(crate) const MAX_SHOWN_SOLVERS: usize = 8;
@@ -44,7 +47,7 @@ impl SolverStatusView {
 }
 
 /// The newest frame of one solver, with its lists capped.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SolverView {
     pub(crate) name: String,
     pub(crate) kind: String,
@@ -59,10 +62,14 @@ pub(crate) struct SolverView {
     pub(crate) frames_dropped: u64,
     /// Notes the engine attached to the frame, such as a cut list.
     pub(crate) notes: Vec<&'static str>,
+    /// The largest goal miss of each kept frame, oldest first.
+    pub(crate) misses: Vec<f64>,
+    /// How far each drawn goal of the newest frame is from its target.
+    pub(crate) miss_text: String,
 }
 
 /// Everything the progress list draws for one run.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ProgressView {
     pub(crate) solvers: Vec<SolverView>,
     /// Solvers kept by the registry that are not drawn.
@@ -155,7 +162,34 @@ fn solver_view(solver: &SolverProgress) -> Option<SolverView> {
         }),
         frames_dropped: solver.dropped,
         notes: frame_notes(frame),
+        misses: solver.frames.iter().filter_map(largest_miss).collect(),
+        miss_text: miss_text(frame),
     })
+}
+
+fn largest_miss(frame: &SolverProgressFrame) -> Option<f64> {
+    frame
+        .goals
+        .iter()
+        .map(|goal| (goal.achieved - goal.desired).abs())
+        .filter(|miss| miss.is_finite())
+        .reduce(f64::max)
+}
+
+/// "RMAG miss 0.5, ECC miss 0.001", naming each goal by the last part of its name.
+fn miss_text(frame: &SolverProgressFrame) -> String {
+    let parts: Vec<String> = frame
+        .goals
+        .iter()
+        .take(MAX_SHOWN_VALUES)
+        .map(|goal| {
+            let short = goal.name.rsplit('.').next().unwrap_or(&goal.name);
+            let miss = number((goal.achieved - goal.desired).abs());
+            let unit = goal_unit(&goal.name).map_or_else(String::new, |unit| format!(" {unit}"));
+            format!("{} miss {miss}{unit}", display_text(short))
+        })
+        .collect();
+    parts.join(", ")
 }
 
 fn goal_line(goal: &SolverProgressGoal) -> String {

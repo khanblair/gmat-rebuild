@@ -1,9 +1,9 @@
 //! Unit tests for the window-side log store: no line twice, and the bounds.
 
 use app_core::run_log::{MAX_LOG_BYTES, MAX_LOG_LINES, RunMessage, RunMessages};
-use ui::components::MessageLevel;
+use ui::components::{EngineMessage, MessageLevel};
 
-use crate::run_log_store::RunLogStore;
+use crate::run_log_store::{RunLogStore, merge_logged_errors};
 
 fn read_of(seqs: std::ops::RangeInclusive<u64>, text_len: usize) -> RunMessages {
     RunMessages {
@@ -12,6 +12,7 @@ fn read_of(seqs: std::ops::RangeInclusive<u64>, text_len: usize) -> RunMessages 
             .map(|seq| RunMessage {
                 seq,
                 text: format!("{seq:>0width$}", width = text_len),
+                received: String::new(),
             })
             .collect(),
     }
@@ -76,4 +77,49 @@ fn a_gap_from_app_core_drops_is_counted() {
     assert_eq!(shown[0].level, MessageLevel::Warning);
     assert!(shown[0].text.starts_with("95 earlier engine messages"));
     assert_eq!(shown.len(), 1 + 15);
+}
+
+#[test]
+fn an_error_row_takes_the_time_of_its_logged_line_and_is_shown_once() {
+    let row = |level, text: &str, time: Option<&str>| EngineMessage {
+        level,
+        text: text.to_owned(),
+        line: None,
+        time: time.map(str::to_owned),
+    };
+    let mut shown = vec![
+        row(MessageLevel::Error, "Hardware Exception: too full", None),
+        row(
+            MessageLevel::Error,
+            "Command Exception: bad\n   \"  4: A;\"",
+            None,
+        ),
+    ];
+    let mut logged = vec![
+        row(MessageLevel::Info, "Creating core engine", Some("07:00:01")),
+        row(
+            MessageLevel::Info,
+            "Hardware Exception: too full",
+            Some("07:00:02"),
+        ),
+        row(
+            MessageLevel::Info,
+            "1: a.script: Command Exception: bad",
+            Some("07:00:03"),
+        ),
+    ];
+
+    merge_logged_errors(&mut shown, &mut logged);
+
+    assert_eq!(shown[0].time.as_deref(), Some("07:00:02"));
+    assert_eq!(shown[1].time.as_deref(), Some("07:00:03"));
+    // The whole error text is in the error row. A part of one stays in the log.
+    let left: Vec<&str> = logged.iter().map(|line| line.text.as_str()).collect();
+    assert_eq!(
+        left,
+        [
+            "Creating core engine",
+            "1: a.script: Command Exception: bad"
+        ]
+    );
 }

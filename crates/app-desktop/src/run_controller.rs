@@ -93,6 +93,11 @@ pub struct RunController {
     pub(crate) run_logs: Vec<RunLogStore>,
     /// Solver progress of the current run. `None` when it has none to show.
     pub(crate) solver_progress: Option<RunProgress>,
+    /// Which goal the last run missed, for the header. Set when a run does not converge.
+    pub(crate) miss_note: Option<String>,
+    /// The text of the script the open run runs, when the editor showed it. The header reads
+    /// solver iteration limits from it.
+    pub(crate) run_script: Option<String>,
     pub(crate) generation: u64,
     pub(crate) poll_task: Option<Task<()>>,
     pub(crate) op_task: Option<Task<()>>,
@@ -123,6 +128,8 @@ impl RunController {
             message_runs: Vec::new(),
             run_logs: Vec::new(),
             solver_progress: None,
+            miss_note: None,
+            run_script: None,
             generation: 0,
             poll_task: None,
             op_task: None,
@@ -236,6 +243,8 @@ impl RunController {
     /// Drops the progress of the previous run when a run or mission starts.
     pub(crate) fn clear_solver_progress(&mut self) {
         self.solver_progress = None;
+        self.miss_note = None;
+        self.run_script = None;
     }
 
     /// Initiates or chains onto a bounded stop+drop of any in-flight start,
