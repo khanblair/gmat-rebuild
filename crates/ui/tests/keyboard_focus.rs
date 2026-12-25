@@ -90,6 +90,16 @@ fn open_provider_settings(
 fn provider_save_is_a_tab_stop(cx: &mut TestAppContext) {
     let (settings, cx) = open_provider_settings(cx);
     let save = cx.update(|_, app| settings.read(app).save_focus().clone());
+    assert!(
+        !tab_reaches(cx, &save),
+        "Save with nothing to save is not a Tab stop"
+    );
+    // Save is a stop only when there is something to save.
+    cx.update(|window, app| {
+        let model = settings.read(app).model_input().clone();
+        model.update(app, |input, cx| input.set_value("a-model", window, cx));
+    });
+    settle(cx);
     assert!(tab_reaches(cx, &save), "Tab reaches Save");
     shift_tab_round_trip(cx, &save, false);
 }

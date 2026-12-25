@@ -1,39 +1,45 @@
 //! Keyboard-operable AI provider settings view with masked key entry.
 
+use std::collections::HashSet;
+
 use gpui_kit::{
     AnyElement, AppContext as _, Context, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, ParentElement, Render, Role, StatefulInteractiveElement as _,
     Styled, Subscription, TestSupportExt as _, Window,
     component::{
-        ActiveTheme as _, Disableable as _, Theme,
-        button::{Button, ButtonVariants as _},
-        h_flex,
+        ActiveTheme as _, Theme, h_flex,
         input::{InputContentType, InputEvent, InputState},
         scroll::ScrollableElement as _,
         v_flex,
     },
-    div,
-    prelude::FluentBuilder as _,
-    px,
+    div, px,
 };
 
 use crate::{
     components::{
         provider_settings_model::{
             ProviderEntry, ProviderKind, ProviderSettingsEvent, ProviderSettingsState,
-            ProviderStatus, SecretKey, base_url_warning,
+            base_url_warning,
         },
         provider_settings_rows::{
             ProviderRowCallbacks, render_base_url_warning, render_error_banner, render_field_group,
-            render_key_status_hint, render_muted_hint, render_privacy_notice,
-            render_provider_list_shell, render_provider_row, render_text_input,
+            render_muted_hint, render_privacy_notice, render_provider_list_shell,
+            render_provider_row, render_text_input,
         },
     },
-    tokens::{RADIUS_CARD, SPACE_2, SPACE_3, SPACE_4},
+    tokens::{RADIUS_CARD, SPACE_3, SPACE_4},
 };
 
+#[path = "provider_settings_actions.rs"]
+mod actions;
 #[path = "provider_settings_entry.rs"]
 mod entry;
+#[path = "provider_settings_picker.rs"]
+mod picker;
+#[path = "provider_settings_picker_view.rs"]
+mod picker_view;
+
+pub use picker::{ModelChoice, ModelList, ModelListRequest};
 
 /// Settings dialog body for choosing an AI provider, model, optional base URL, and key: one
 /// card per provider.
@@ -51,10 +57,14 @@ pub struct ProviderSettings {
     save_focus: FocusHandle,
     test_focus: FocusHandle,
     remove_focus: FocusHandle,
+    picker: picker::PickerState,
+    /// Providers whose saved settings passed a test.
+    tested: HashSet<ProviderKind>,
     _subs: Vec<Subscription>,
 }
 
 impl EventEmitter<ProviderSettingsEvent> for ProviderSettings {}
+impl EventEmitter<ModelListRequest> for ProviderSettings {}
 
 impl ProviderSettings {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -65,13 +75,13 @@ impl ProviderSettings {
                 .placeholder("Enter API key")
         });
         let model_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Enter model identifier"));
+            cx.new(|cx| InputState::new(window, cx).placeholder("Choose or type a model"));
         let base_url_input = cx
             .new(|cx| InputState::new(window, cx).placeholder("Optional: https://example.com/v1"));
 
         let subs = vec![
             cx.subscribe(&key_input, Self::on_input_change),
-            cx.subscribe(&model_input, Self::on_input_change),
+            cx.subscribe(&model_input, Self::on_model_input),
             cx.subscribe(&base_url_input, Self::on_input_change),
         ];
         let provider_focus = (0..ProviderKind::ALL.len())
@@ -89,6 +99,8 @@ impl ProviderSettings {
             save_focus: cx.focus_handle().tab_stop(true),
             test_focus: cx.focus_handle().tab_stop(true),
             remove_focus: cx.focus_handle().tab_stop(true),
+            picker: picker::PickerState::default(),
+            tested: HashSet::new(),
             _subs: subs,
         }
     }
@@ -100,7 +112,27 @@ impl ProviderSettings {
         cx: &mut Context<Self>,
     ) {
         if matches!(event, InputEvent::Change) {
+            self.clear_error(cx);
             cx.notify();
+        }
+    }
+
+    fn on_model_input(
+        &mut self,
+        _: Entity<InputState>,
+        event: &InputEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            InputEvent::Change => {
+                self.clear_error(cx);
+                self.model_typed(cx);
+            }
+            InputEvent::Blur => {
+                self.close_picker();
+                cx.notify();
+            }
+            _ => {}
         }
     }
 
@@ -165,7 +197,9 @@ impl ProviderSettings {
     }
 
     /// Clears the masked key input so entered text never lingers after save, switch, or close.
-    pub fn clear_key_input(&self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Each of these also leaves the model list, so it closes too.
+    pub fn clear_key_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_picker();
         self.key_input
             .update(cx, |input, cx| input.set_value("", window, cx));
     }
@@ -180,61 +214,6 @@ impl ProviderSettings {
             .update(cx, |input, cx| input.set_value(model, window, cx));
         self.base_url_input
             .update(cx, |input, cx| input.set_value(base_url, window, cx));
-    }
-
-    fn is_selected_testing(&self) -> bool {
-        matches!(
-            self.state.selected_entry().map(|e| &e.status),
-            Some(ProviderStatus::Testing)
-        )
-    }
-
-    fn selected_has_key(&self) -> bool {
-        self.state.selected_entry().is_some_and(|e| e.has_key)
-    }
-
-    pub fn save_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_selected_testing() {
-            return;
-        }
-        let provider = self.state.selected;
-        let raw_key = self.key_input.read(cx).value().to_string();
-        let model = self.model_input.read(cx).value().trim().to_owned();
-        let base_url_raw = self.base_url_input.read(cx).value().trim().to_owned();
-
-        // Always clear the key field before emitting so the secret never lingers in the view.
-        self.clear_key_input(window, cx);
-
-        let api_key = (!raw_key.trim().is_empty()).then(|| SecretKey::new(raw_key));
-        let base_url = (!base_url_raw.is_empty()).then_some(base_url_raw);
-        cx.emit(ProviderSettingsEvent::Save {
-            provider,
-            api_key,
-            model,
-            base_url,
-        });
-        cx.notify();
-    }
-
-    pub fn test_selected(&mut self, cx: &mut Context<Self>) {
-        if self.is_selected_testing() || !self.selected_has_key() {
-            return;
-        }
-        cx.emit(ProviderSettingsEvent::Test {
-            provider: self.state.selected,
-        });
-        cx.notify();
-    }
-
-    pub fn remove_key_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_selected_testing() || !self.selected_has_key() {
-            return;
-        }
-        self.clear_key_input(window, cx);
-        cx.emit(ProviderSettingsEvent::RemoveKey {
-            provider: self.state.selected,
-        });
-        cx.notify();
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -314,8 +293,9 @@ impl ProviderSettings {
             .formatted_error()
             .map(|text| render_error_banner(&text, theme).into_any_element());
         card.child(self.render_key_row(entry, theme, cx))
-            .children(error)
             .child(self.render_form_fields(entry, theme, cx))
+            .child(self.render_test_row(entry, theme, cx))
+            .children(error)
     }
 
     fn render_single_provider_row(
@@ -343,7 +323,7 @@ impl ProviderSettings {
         render_provider_row(entry, selected, focus_handle, theme, callbacks)
     }
 
-    /// The masked key input with Save, Test and Remove key, and what is known about the key.
+    /// The masked key input with Save and Remove key.
     fn render_key_row(
         &self,
         entry: &ProviderEntry,
@@ -357,45 +337,35 @@ impl ProviderSettings {
             format!("{name} API key"),
             Some(InputContentType::Password),
         );
-        v_flex()
+        h_flex()
             .w_full()
             .min_w_0()
-            .gap(px(SPACE_2))
-            .child(
-                h_flex()
-                    .w_full()
-                    .min_w_0()
-                    .items_center()
-                    .gap(px(SPACE_3))
-                    .child(div().flex_1().min_w_0().child(key_field))
-                    .children(self.render_actions(entry, theme, cx)),
-            )
-            .child(render_key_status_hint(entry.has_key, theme))
+            .items_center()
+            .gap(px(SPACE_3))
+            .child(div().flex_1().min_w_0().child(key_field))
+            .children(self.render_key_actions(entry, theme, cx))
     }
 
+    /// The model and the base URL, with what is known about the models under them.
     fn render_form_fields(
         &self,
         entry: &ProviderEntry,
         theme: &Theme,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let name = entry.provider.label();
-        let model_field = render_text_input(
-            &self.model_input,
-            "provider-model-input",
-            format!("{name} model"),
-            None,
-        );
+        let model_field = self.render_model_field(entry, theme, cx);
         let url_field = render_text_input(
             &self.base_url_input,
             "provider-base-url-input",
             format!("{name} base URL"),
             None,
         );
-        let model_hint = render_muted_hint(entry.provider.model_placeholder(), theme);
+        let model_hint = render_muted_hint("Empty: the app picks one.", theme);
         let url_hint = render_muted_hint(entry.provider.base_url_placeholder(), theme);
         let url_warning = base_url_warning(&self.base_url_input.read(cx).value())
             .map(|text| render_base_url_warning(&text, theme).into_any_element());
+        let models_line = self.render_models_line(entry, theme, cx);
 
         v_flex()
             .w_full()
@@ -408,7 +378,7 @@ impl ProviderSettings {
                     .items_start()
                     .gap(px(SPACE_3))
                     .child(div().flex_1().min_w_0().child(render_field_group(
-                        "Model",
+                        "Model (optional)",
                         model_field,
                         model_hint,
                         theme,
@@ -420,53 +390,14 @@ impl ProviderSettings {
                         theme,
                     ))),
             )
+            .children(models_line)
             .children(url_warning)
-    }
-
-    fn render_actions(
-        &self,
-        entry: &ProviderEntry,
-        theme: &Theme,
-        cx: &mut Context<Self>,
-    ) -> [Button; 3] {
-        let is_testing = matches!(entry.status, ProviderStatus::Testing);
-        let has_key = entry.has_key;
-        let label = entry.provider.label();
-        let save_btn = Button::new("provider-save")
-            .primary()
-            .label("Save")
-            .accessibility_label(format!("Save {label} settings"))
-            .track_focus(&self.save_focus)
-            .tab_stop(true)
-            .disabled(is_testing)
-            .on_click(cx.listener(|this, _, window, cx| this.save_selected(window, cx)));
-        let test_btn = Button::new("provider-test")
-            .outline()
-            .label("Test")
-            .accessibility_label(format!("Test {label}"))
-            .track_focus(&self.test_focus)
-            .tab_stop(true)
-            .disabled(is_testing || !has_key)
-            .on_click(cx.listener(|this, _, _, cx| this.test_selected(cx)));
-        let remove_btn = Button::new("provider-remove")
-            .ghost()
-            .label("Remove key")
-            // Danger color only when it can act: a set color would hide the disabled look.
-            .when(has_key && !is_testing, |button| {
-                button.text_color(theme.danger)
-            })
-            .accessibility_label(format!("Remove {label} key"))
-            .track_focus(&self.remove_focus)
-            .tab_stop(true)
-            .disabled(is_testing || !has_key)
-            .on_click(cx.listener(|this, _, window, cx| this.remove_key_selected(window, cx)));
-
-        [save_btn, test_btn, remove_btn]
     }
 }
 
 impl Render for ProviderSettings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.fill_model(window, cx);
         let theme = cx.theme().clone();
         let cards = self.render_cards(&theme, cx);
 

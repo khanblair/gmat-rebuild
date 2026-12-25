@@ -17,18 +17,12 @@ use gpui_kit::{
 };
 
 use crate::{
-    components::{
-        provider_settings_model::{ProviderEntry, ProviderStatus},
-        safe_text::wrap_text_columns,
-    },
+    components::provider_settings_model::{ProviderEntry, ProviderStatus},
     tokens::{
         CONTROL_HEIGHT, ICON_SMALL, RADIUS_CONTROL, SPACE_1, SPACE_2, SPACE_3, TYPE_BODY_SIZE,
         TYPE_DENSE_LINE, TYPE_DENSE_SIZE, TYPE_LABEL_SIZE,
     },
 };
-
-/// Wrap limit for error text so unbroken strings fit inside the detail pane at 960 px width.
-pub const PROVIDER_ERROR_WRAP_COLS: usize = 52;
 
 pub(crate) fn render_status_badge(
     id: ElementId,
@@ -162,7 +156,6 @@ pub(crate) fn render_error_banner(
     formatted_error: &str,
     theme: &Theme,
 ) -> impl IntoElement + use<> {
-    let lines = wrap_text_columns(formatted_error, PROVIDER_ERROR_WRAP_COLS);
     v_flex()
         .id("provider-error")
         .test_support()
@@ -194,25 +187,20 @@ pub(crate) fn render_error_banner(
                         .child("Provider error"),
                 ),
         )
+        // One block, so the text wraps at words and uses the width of the box.
         .child(
-            v_flex()
+            div()
                 .w_full()
                 .min_w_0()
-                .children(lines.into_iter().map(|chunk| {
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .line_height(px(TYPE_DENSE_LINE))
-                        .text_size(px(TYPE_DENSE_SIZE))
-                        .text_color(theme.danger)
-                        .child(chunk)
-                })),
+                .whitespace_normal()
+                .line_height(px(TYPE_DENSE_LINE))
+                .text_size(px(TYPE_DENSE_SIZE))
+                .text_color(theme.danger)
+                .child(formatted_error.to_owned()),
         )
 }
 
 pub(crate) fn render_base_url_warning(warning: &str, theme: &Theme) -> impl IntoElement + use<> {
-    let lines = wrap_text_columns(warning, PROVIDER_ERROR_WRAP_COLS);
     h_flex()
         .id("provider-base-url-warning")
         .test_support()
@@ -234,19 +222,15 @@ pub(crate) fn render_base_url_warning(warning: &str, theme: &Theme) -> impl Into
                     .text_color(theme.warning),
             ),
         )
+        // One block, so the text wraps at words and uses the width of the box.
         .child(
-            v_flex()
+            div()
                 .flex_1()
                 .min_w_0()
-                .children(lines.into_iter().map(|chunk| {
-                    div()
-                        .w_full()
-                        .min_w_0()
-                        .whitespace_normal()
-                        .text_size(px(TYPE_LABEL_SIZE))
-                        .text_color(theme.warning)
-                        .child(chunk)
-                })),
+                .whitespace_normal()
+                .text_size(px(TYPE_LABEL_SIZE))
+                .text_color(theme.warning)
+                .child(warning.to_owned()),
         )
 }
 
@@ -291,15 +275,12 @@ pub(crate) fn render_form_label(label: &'static str, theme: &Theme) -> impl Into
         .child(label)
 }
 
-pub(crate) fn render_key_status_hint(has_key: bool, theme: &Theme) -> AnyElement {
-    let text = if has_key {
-        "Key saved. It is never shown again; enter a new key to replace it."
-    } else {
-        "No key saved."
-    };
+pub(crate) fn render_key_status_hint(text: &'static str, theme: &Theme) -> AnyElement {
     div()
         .id("provider-key-status")
         .test_support()
+        .role(Role::Status)
+        .aria_label(text)
         .w_full()
         .min_w_0()
         .whitespace_normal()

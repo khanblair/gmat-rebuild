@@ -177,12 +177,11 @@ pub use panel_placeholder::{PlaceholderAction, panel_placeholder, panel_placehol
 pub use permission_rule_list::{ChangeRule, PermissionRuleRow, render_permission_rules};
 pub use plan_card::PlanCard;
 pub use plan_model::{PlanCardEvent, PlanRequest, PlanStatus};
-pub use provider_settings::ProviderSettings;
+pub use provider_settings::{ModelChoice, ModelList, ModelListRequest, ProviderSettings};
 pub use provider_settings_model::{
     ProviderEntry, ProviderKind, ProviderSettingsEvent, ProviderSettingsState, ProviderStatus,
     SecretKey, base_url_warning, parse_base_url,
 };
-pub use provider_settings_rows::PROVIDER_ERROR_WRAP_COLS;
 pub use question_card::QuestionCard;
 pub use question_model::{
     MAX_OPTION_DESCRIPTION_BYTES, MAX_OPTION_LABEL_BYTES, MAX_QUESTION_BYTES, MAX_QUESTION_OPTIONS,

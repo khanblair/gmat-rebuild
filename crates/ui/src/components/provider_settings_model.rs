@@ -55,16 +55,6 @@ impl ProviderKind {
         }
     }
 
-    pub fn model_placeholder(self) -> &'static str {
-        match self {
-            Self::Claude => "Example: claude-opus-4-6",
-            Self::OpenAi => "Example: gpt-5",
-            Self::OpenRouter => "Example: anthropic/claude-sonnet-4",
-            Self::DeepSeek => "Example: deepseek-reasoner",
-            Self::Gemini => "Example: gemini-2.5-pro",
-        }
-    }
-
     pub fn base_url_placeholder(self) -> &'static str {
         match self {
             Self::Claude => "Optional: https://api.anthropic.com",
@@ -80,6 +70,7 @@ impl ProviderKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProviderStatus {
     Empty,
+    Saving,
     Testing,
     Ready,
     Error { cause: String },
@@ -89,6 +80,7 @@ impl ProviderStatus {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Empty => "Empty",
+            Self::Saving => "Saving",
             Self::Testing => "Testing",
             Self::Ready => "Ready",
             Self::Error { .. } => "Error",
@@ -98,6 +90,7 @@ impl ProviderStatus {
     pub fn state_slug(&self) -> &'static str {
         match self {
             Self::Empty => "empty",
+            Self::Saving => "saving",
             Self::Testing => "testing",
             Self::Ready => "ready",
             Self::Error { .. } => "error",
@@ -107,7 +100,7 @@ impl ProviderStatus {
     pub fn icon(&self) -> LucideIcon {
         match self {
             Self::Empty => LucideIcon::CircleDashed,
-            Self::Testing => LucideIcon::Activity,
+            Self::Saving | Self::Testing => LucideIcon::Activity,
             Self::Ready => LucideIcon::CircleCheck,
             Self::Error { .. } => LucideIcon::CircleX,
         }
@@ -116,14 +109,14 @@ impl ProviderStatus {
     pub fn color(&self, theme: &Theme) -> Hsla {
         match self {
             Self::Empty => theme.muted_foreground,
-            Self::Testing => theme.primary,
+            Self::Saving | Self::Testing => theme.primary,
             Self::Ready => theme.success,
             Self::Error { .. } => theme.danger,
         }
     }
 
     pub fn uses_spinner(&self) -> bool {
-        matches!(self, Self::Testing)
+        matches!(self, Self::Saving | Self::Testing)
     }
 }
 
@@ -138,6 +131,11 @@ pub struct ProviderEntry {
 }
 
 impl ProviderEntry {
+    /// True while a save or a test of this provider runs.
+    pub fn is_busy(&self) -> bool {
+        self.status.uses_spinner()
+    }
+
     pub fn empty(provider: ProviderKind) -> Self {
         Self {
             provider,
@@ -261,6 +259,13 @@ pub enum ProviderSettingsEvent {
         model: String,
         base_url: Option<String>,
     },
+    /// Saves what is on screen, then tests it. A failed save tests nothing.
+    SaveAndTest {
+        provider: ProviderKind,
+        api_key: Option<SecretKey>,
+        model: String,
+        base_url: Option<String>,
+    },
     RemoveKey {
         provider: ProviderKind,
     },
@@ -278,9 +283,19 @@ impl fmt::Debug for ProviderSettingsEvent {
                 api_key,
                 model,
                 base_url,
+            }
+            | Self::SaveAndTest {
+                provider,
+                api_key,
+                model,
+                base_url,
             } => {
+                let name = match self {
+                    Self::Save { .. } => "Save",
+                    _ => "SaveAndTest",
+                };
                 let redacted = api_key.as_ref().map(|_| "[REDACTED]");
-                f.debug_struct("Save")
+                f.debug_struct(name)
                     .field("provider", provider)
                     .field("api_key", &redacted)
                     .field("model", model)

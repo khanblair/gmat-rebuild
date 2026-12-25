@@ -13,6 +13,10 @@ use crate::components::provider_settings_model::{
 impl ProviderSettings {
     /// Updates one provider's entry. The input fields keep what the user has typed.
     pub fn set_entry(&mut self, entry: ProviderEntry, cx: &mut Context<Self>) {
+        let old = self.state.entry(entry.provider);
+        if !entry.model.is_empty() && old.is_some_and(|old| old.model != entry.model) {
+            self.picker.fill = Some(entry.provider);
+        }
         self.state.replace_entry(entry);
         cx.notify();
     }
@@ -28,6 +32,8 @@ impl ProviderSettings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A model the app chose while the screen was closed is not something the user typed.
+        self.fill_model(window, cx);
         let typed = self.state.selected_entry().is_some_and(|entry| {
             &*self.model_input.read(cx).value() != entry.model.as_str()
                 || &*self.base_url_input.read(cx).value()
